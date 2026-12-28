@@ -4,17 +4,19 @@ import json
 import re
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 from conftest import ENV, VALID
 from jsonschema import Draft202012Validator
 
-from mela_company_desk import __version__
+from mela_company_desk import __version__, cli
 from mela_company_desk.cli import main
 from mela_company_desk.config.env import references
 from mela_company_desk.config.init import STARTERS, available
 from mela_company_desk.config.schema import schemas
+from mela_company_desk.providers import ProviderError
 
 ROOT = Path(__file__).parents[2]
 EXAMPLE = ROOT / "config.example"
@@ -50,6 +52,7 @@ def test_the_example_needs_its_variables_otherwise(capsys):
 
 
 def test_check_looks_at_every_enabled_source(folder, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_check_models", lambda config: None)
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("MELA_CONFIG_DIR", str(folder.root))
@@ -68,6 +71,30 @@ def test_check_looks_at_every_enabled_source(folder, monkeypatch, capsys):
     folder.write("data/c1.csv", "id,co\n1,2\n")
     assert main(["config", "check"]) == 1
     assert 'c1.csv has no column "name"' in capsys.readouterr().err
+
+
+def test_a_model_that_is_not_there_is_only_a_warning(folder, monkeypatch, capsys):
+    def provider(llm, name):
+        if name == "claude":
+            raise ProviderError("unset", "no key")
+        return SimpleNamespace(missing=lambda: None)
+    monkeypatch.setattr(cli, "provider", provider)
+    cli._check_models(folder.check()[0])
+    out, err = capsys.readouterr()
+    assert "providers.local: m is there" in out
+    assert "warning: llm.yaml: providers.claude: no key" in err
+
+
+@pytest.mark.parametrize(("args", "message"), [
+    (["ask", " "], "empty"),
+    (["ask", "q", "--provider", "lcal"], 'did you mean "local"?'),
+    (["ask", "q", "--as", "nobody"], 'no role "nobody"'),
+    (["ask", "q", "--lang", "en"], "should be one of: it"),
+    (["eval", "--cases", "nowhere.json"], "nowhere.json"),
+])
+def test_ask_and_eval_refuse_wrong_usage(folder, args, message, capsys):
+    assert main([*args, "--dir", str(folder.root)]) == 2
+    assert message in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("args", "code", "message"), [

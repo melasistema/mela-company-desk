@@ -1,4 +1,6 @@
-"""One row in ``audit.tool_calls`` per call. A call that cannot be recorded gives no result."""
+"""One row in ``audit.tool_calls`` per call, and one in ``audit.questions`` per question.
+
+What cannot be recorded gives no result."""
 
 from __future__ import annotations
 
@@ -28,6 +30,25 @@ def record(
     except psycopg.Error as e:
         raise DatabaseError(
             "the call could not be written to the audit, so its result is withheld: "
+            f"{e.diag.message_primary or type(e).__name__}") from None
+
+
+def record_question(
+    conn: psycopg.Connection, *, request_id: str, caller: str, provider: str, model: str,
+    steps: int, stop: str, tokens_in: int, tokens_out: int, duration_ms: int, checked: int,
+    corrected: int, flagged: int,
+) -> None:
+    """Without the question and the answer: what people ask can be personal data."""
+    try:
+        conn.execute(
+            "INSERT INTO audit.questions (request_id, caller, provider, model, steps, stop, "
+            "tokens_in, tokens_out, duration_ms, checked, corrected, flagged) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (request_id, caller, provider, _clean(model)[:200], steps, stop, tokens_in,
+             tokens_out, duration_ms, checked, corrected, flagged))
+    except psycopg.Error as e:
+        raise DatabaseError(
+            "the question could not be written to the audit, so its answer is withheld: "
             f"{e.diag.message_primary or type(e).__name__}") from None
 
 

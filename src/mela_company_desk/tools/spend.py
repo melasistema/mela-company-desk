@@ -6,6 +6,7 @@ are never added: every total, share and rank is within one currency.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal
 
 from psycopg import sql
@@ -182,9 +183,12 @@ def _trend(run: Run, args: Trend) -> Result:
         entry = suppliers.setdefault(key, {
             "company_id": row["company_id"], "company": row["company"],
             "currency": row["currency"], "periods": []})
+        if row["change"] is not None:
+            row["direction"] = _direction(row["net"], row["change"])
         entry["periods"].append({"period": labels[row["nth"]], "net": row["net"]} | {
-            name: row[name] for name in ("change", "change_pct", "unconfirmed_invoices",
-                                         "unconfirmed_net") if row.get(name) is not None})
+            name: row[name] for name in ("direction", "change", "change_pct",
+                                         "unconfirmed_invoices", "unconfirmed_net")
+            if row.get(name) is not None})
     result: Result = {
         "periods": [{k: v for k, v in w.items() if k != "nth"} for w in windows],
         "suppliers": [e for (_, id), e in suppliers.items() if id is not None],
@@ -196,6 +200,13 @@ def _trend(run: Run, args: Trend) -> Result:
     return with_notes(result, note,
                       run.text("note.same_company") if "may_be_same_as" in (found or {}) else None,
                       None if rows else run.text("note.no_invoices"))
+
+
+def _direction(net: Decimal, change: Decimal) -> str:
+    """In a word, so that no model has to read it from a sign."""
+    if net == change and net > 0:  # there was nothing before
+        return "new"
+    return "growing" if change > 0 else "shrinking" if change < 0 else "flat"
 
 
 _DOUBT = """unconfirmed_net is the part that may be counted twice until somebody confirms a match;
@@ -218,7 +229,7 @@ TOOLS: tuple[Tool[Any], ...] = (
         {_DOUBT}""", Ranking, _top(REVENUE), (REVENUE,)),
     Tool("spend_trend", f"""
         Compares spend across periods of equal length that end today, for each supplier and for all
-        together, with the change from one period to the one before. Use it for every question
-        about growth, decline or 'compared with before', instead of working out dates or
-        differences. {_DOUBT}""", Trend, _trend, (SPEND,)),
+        together, with the change from one period to the one before and its direction. Use it for
+        every question about growth, decline or 'compared with before', instead of working out
+        dates or differences. {_DOUBT}""", Trend, _trend, (SPEND,)),
 )

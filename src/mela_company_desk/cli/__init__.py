@@ -14,7 +14,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .. import __version__
+from .. import __version__, evaluation
+from ..agent.loop import Answer, ask
 from ..config import config_dir, inspect
 from ..config.errors import suggestion
 from ..config.init import GROUPS, StarterError, available, init
@@ -27,10 +28,11 @@ from ..db.migrate import migrate
 from ..db.settings import ROLES, Database, DatabaseError, database
 from ..demo import files
 from ..demo.load import remove, seed
-from ..i18n import negotiate
+from ..i18n import negotiate, t
 from ..identity import review
 from ..identity.load import Loaded, Total, check, load
 from ..metrics.views import definitions
+from ..providers import Provider, ProviderError, provider
 from ..tools import declared
 from ..tools.registry import Caller, Registry, Tool
 
@@ -130,6 +132,35 @@ def _parser() -> argparse.ArgumentParser:
             step.add_argument(name, metavar=name.upper(), help="a record, such as erp:V001")
         step.set_defaults(run=_settle, same=same)
 
+    model = argparse.ArgumentParser(add_help=False, parents=[folder])
+    model.add_argument("--provider", metavar="P", help="one of llm.yaml (default: its `default`)")
+    model.add_argument("--model", metavar="M", help="another model of that provider")
+    model.add_argument("--thinking", choices=["default", "off", "on", "auto"],
+                       help="whether a local model may think before it answers")
+    model.add_argument("--as", dest="roles", metavar="ROLE", action="append",
+                       help="ask with a role of roles.yaml; repeat for several "
+                            "(default: every tool is allowed)")
+    model.add_argument("--lang", metavar="L",
+                       help="the language to answer in, where the question does not show it")
+
+    question = commands.add_parser(
+        "ask", parents=[model], help="answer a question in plain language, from the data")
+    question.add_argument("question", help='such as "Who is our top supplier this year?"')
+    question.add_argument("--json", action="store_true",
+                          help="print everything, the results of the tools included")
+    question.set_defaults(run=_ask)
+
+    test = commands.add_parser(
+        "eval", parents=[model],
+        help="put a set of questions to a model and check its answers, to choose one by")
+    test.add_argument("--cases", metavar="FILE", default="eval/cases.json",
+                      help="the questions (default: %(default)s, about the demo company)")
+    test.add_argument("--only", metavar="ID", action="append", help="one of them; repeatable")
+    test.add_argument("--repeat", metavar="N", type=_times, default=1, help="ask each N times")
+    test.add_argument("--out", metavar="D", default="eval/reports",
+                      help="where the report goes (default: %(default)s/)")
+    test.set_defaults(run=_eval)
+
     call = commands.add_parser(
         "call", parents=[folder], help="run one tool, as the AI model would, and print its result")
     call.add_argument("tool", nargs="?", help="its name")
@@ -151,6 +182,12 @@ def _day(text: str) -> date:
         raise argparse.ArgumentTypeError(f'"{text}" is not a date like 2026-01-31') from None
 
 
+def _times(text: str) -> int:
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f'"{text}" is not a number of times')
+    return int(text)
+
+
 def _error(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
 
@@ -169,7 +206,24 @@ def _check(args: argparse.Namespace) -> int:
     enabled = [name for name, c in config.connectors.items() if c.enabled]
     print(f"{folder}: valid ({len(enabled)} of {len(config.connectors)} connectors enabled, "
           f"{len(config.tools)} declared tools)")
-    return 0 if args.offline else _check_sources(config, enabled)
+    if args.offline:
+        return 0
+    _check_models(config)
+    return _check_sources(config, enabled)
+
+
+def _check_models(config: Config) -> None:
+    """Only warnings: a model server may be off, and everything but `ask` works without."""
+    assert config.llm is not None
+    for name, settings in config.llm.providers.items():
+        try:
+            problem = provider(config.llm, name).missing()
+        except ProviderError as e:
+            problem = str(e)
+        if problem:
+            print(f"warning: llm.yaml: providers.{name}: {problem}", file=sys.stderr)
+        else:
+            print(f"llm.yaml: providers.{name}: {settings.model} is there")
 
 
 def _check_sources(config: Config, names: Sequence[str]) -> int:
@@ -477,6 +531,119 @@ def _decide(args: argparse.Namespace, action: Callable[[Database, Config], Loade
     return 0
 
 
+def _caller(args: argparse.Namespace, config: Config, name: str) -> Caller | None:
+    """None: --as or --lang is wrong, and it was said."""
+    assert config.company and config.roles
+    roles = None if args.roles is None else frozenset(args.roles)
+    known = config.roles.names()
+    for role in sorted(roles or ()):
+        if role not in known:
+            _error(f'roles.yaml has no role "{role}"{suggestion(role, known)}')
+            return None
+    if args.lang and args.lang not in config.company.languages:
+        _error(f"--lang should be one of: {', '.join(config.company.languages)}")
+        return None
+    return Caller(name, roles, negotiate(args.lang, config.company.languages))
+
+
+def _model(args: argparse.Namespace, config: Config) -> Provider | None:
+    """None: there is no such provider, and it was said."""
+    assert config.llm is not None
+    known = config.llm.providers
+    if args.provider and args.provider not in known:
+        _error(f'llm.yaml has no provider "{args.provider}"{suggestion(args.provider, known)}')
+        return None
+    return provider(config.llm, args.provider, args.model, args.thinking)
+
+
+def _ask(args: argparse.Namespace) -> int:
+    if not args.question.strip():
+        _error("the question is empty")
+        return 2
+    config = _config(args)
+    if config is None:
+        return 1
+    caller = _caller(args, config, "cli")
+    if caller is None:
+        return 2
+    try:
+        model = _model(args, config)
+        if model is None:
+            return 2
+        db = database()
+        answer = ask(args.question, config=config, db=db, registry=Registry(config, db),
+                     provider=model, caller=caller)
+    except (DatabaseError, ProviderError) as e:
+        _error(str(e))
+        return 1
+    if args.json:
+        print(json.dumps(answer.as_dict(), indent=2, ensure_ascii=False))
+    elif answer.ok:
+        _show_answer(answer)
+    else:
+        _error(answer.text)
+    return 0 if answer.ok else 1
+
+
+def _show_answer(answer: Answer) -> None:
+    print(answer.text)
+    print()
+    used = dict.fromkeys(
+        f"{call.tool} ({', '.join(call.covers)})" if call.covers else call.tool
+        for call in answer.calls if call.ok)
+    if used:
+        print(t(answer.language, "ask.sources"), "; ".join(used))
+    if unknown := answer.check.unknown:
+        print(t(answer.language, "ask.flagged", figures="; ".join(unknown)))
+    elif answer.check.checked:
+        print(t(answer.language, "ask.checked", count=answer.check.checked))
+
+
+def _eval(args: argparse.Namespace) -> int:
+    config = _config(args)
+    if config is None:
+        return 1
+    try:
+        cases = evaluation.read(Path(args.cases), args.only)
+    except evaluation.CasesError as e:
+        _error(str(e))
+        return 2
+    caller = _caller(args, config, "eval")
+    if caller is None:
+        return 2
+    try:
+        model = _model(args, config)
+        if model is None:
+            return 2
+        db = database()
+        registry = Registry(config, db)
+
+        def answer(case: evaluation.Case) -> Answer:
+            # Each is a question of its own in the audit.
+            asker = Caller(caller.name, frozenset(case.roles) if case.roles else caller.roles,
+                           caller.language)
+            return ask(case.question, config=config, db=db, registry=registry, provider=model,
+                       caller=asker)
+
+        runs = []
+        for case in cases * args.repeat:
+            runs.append(evaluation.run(case, answer))
+            print(evaluation.line(runs[-1]), flush=True)
+    except (DatabaseError, ProviderError) as e:
+        _error(str(e))
+        return 1
+    print(f"\n{model.name}, {model.model}\n{evaluation.summary(runs)}")
+    try:
+        path = evaluation.save(Path(args.out), runs, {
+            "provider": model.name, "model": model.model, "thinking": args.thinking})
+    except OSError as e:
+        print(f"warning: the report was not saved to {args.out} ({e.strerror}); "
+              "choose another folder with --out", file=sys.stderr)
+    else:
+        print(path)
+    return 0 if all(run.passed for run in runs) else 1
+
+
 def _call(args: argparse.Namespace) -> int:
     if args.list == bool(args.tool):
         _error("name one tool, or use --list")
@@ -484,23 +651,15 @@ def _call(args: argparse.Namespace) -> int:
     config = _config(args)
     if config is None:
         return 1
-    assert config.company and config.roles
-    roles = None if args.roles is None else frozenset(args.roles)
-    known = config.roles.names()
-    for role in sorted(roles or ()):
-        if role not in known:
-            _error(f'roles.yaml has no role "{role}"{suggestion(role, known)}')
-            return 2
-    if args.lang and args.lang not in config.company.languages:
-        _error(f"--lang should be one of: {', '.join(config.company.languages)}")
+    caller = _caller(args, config, "cli")
+    if caller is None:
         return 2
     try:
         registry = Registry(config, database())
         if args.list:
-            for tool in registry.tools(roles):
+            for tool in registry.tools(caller.roles):
                 _show(tool)
             return 0
-        caller = Caller("cli", roles, negotiate(args.lang, config.company.languages))
         outcome = registry.call(caller, args.tool, args.arguments)
     except DatabaseError as e:
         _error(str(e))

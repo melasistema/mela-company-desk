@@ -23,8 +23,10 @@ underneath.
 
 **Never make up a number.** The AI model chooses which question to ask the
 data and writes the sentence; every figure comes from fixed queries, and every
-figure in an answer is checked against them. A figure that does not match is
-flagged, and the weekly briefing falls back to its plain template instead.
+figure and date in an answer is checked against them. The AI may correct an
+answer once; what still does not match is flagged, and the weekly briefing falls
+back to its plain template instead. A small local model is held to the same check
+as a large hosted one.
 
 **One company, one record.** The same supplier in the CRM, the ERP and the
 invoice channel becomes one company, by rules you set, and an invoice that
@@ -63,8 +65,9 @@ use which tool.
 - **Vertical tools.** Each question type is a focused, typed, audited tool —
   never an AI writing its own SQL.
 - **Any model.** Claude through the official SDK, or any OpenAI-compatible
-  server: oMLX, llama.cpp, Ollama, vLLM. It runs fully on-premises if the data
-  must not leave the building.
+  server: oMLX, llama.cpp, Ollama, vLLM. With a local model it runs fully
+  on-premises. With a hosted one, the question and the figures that answer it are
+  sent to that provider.
 - **Documents** in pgvector with hybrid search, and roles enforced in the
   database query itself.
 - **A desktop app** in Tauri, and an HTTP API and CLI.

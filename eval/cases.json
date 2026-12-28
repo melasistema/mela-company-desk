@@ -1,0 +1,216 @@
+{
+  "about": "Questions on the demo company, and what a good answer needs. The figures come from the tool results, so the cases stay right as the dates move. Run: mela-company-desk eval, on a database with the demo data.",
+  "cases": [
+    {
+      "id": "spend-3m-en",
+      "question": "How much did we spend with Acciai Demo in the last 3 months?",
+      "lang": "en",
+      "tools": ["find_company", "supplier_spend"],
+      "args": {"supplier_spend": {"months_back": 3}},
+      "reports": [{"tool": "supplier_spend", "path": "totals.0.net"}]
+    },
+    {
+      "id": "spend-3m-it",
+      "question": "Quanto abbiamo speso con Acciai Demo negli ultimi 3 mesi?",
+      "lang": "it",
+      "tools": ["find_company", "supplier_spend"],
+      "args": {"supplier_spend": {"months_back": 3}},
+      "reports": [{"tool": "supplier_spend", "path": "totals.0.net"}]
+    },
+    {
+      "id": "spend-year-it",
+      "note": "The dates are in the prompt.",
+      "question": "Quanto abbiamo speso quest'anno con Energia Demo?",
+      "lang": "it",
+      "tools": ["find_company", "supplier_spend"],
+      "reports": [
+        {"tool": "supplier_spend", "path": "totals.0.net"},
+        {"tool": "supplier_spend", "path": "period.start_date"}
+      ]
+    },
+    {
+      "id": "top-supplier-3m-en",
+      "question": "Who is our most valuable supplier over the last 3 months?",
+      "lang": "en",
+      "tools": ["top_suppliers"],
+      "args": {"top_suppliers": {"months_back": 3}},
+      "reports": [
+        {"tool": "top_suppliers", "path": "companies.0.company"},
+        {"tool": "top_suppliers", "path": "companies.0.net"}
+      ]
+    },
+    {
+      "id": "top-supplier-6m-it",
+      "question": "Chi è il nostro fornitore più importante degli ultimi 6 mesi?",
+      "lang": "it",
+      "tools": ["top_suppliers"],
+      "args": {"top_suppliers": {"months_back": 6}},
+      "reports": [
+        {"tool": "top_suppliers", "path": "companies.0.company"},
+        {"tool": "top_suppliers", "path": "companies.0.net"}
+      ]
+    },
+    {
+      "id": "top-supplier-12m-en",
+      "question": "Which supplier did we spend the most with over the last 12 months?",
+      "lang": "en",
+      "tools": ["top_suppliers"],
+      "args": {"top_suppliers": {"months_back": 12}},
+      "reports": [{"tool": "top_suppliers", "path": "companies.0.company"}]
+    },
+    {
+      "id": "latest-invoice-en",
+      "question": "What was the latest invoice from Meccanica Demo Alfa?",
+      "lang": "en",
+      "tools": ["find_company", "latest_invoices"],
+      "reports": [
+        {"tool": "latest_invoices", "path": "invoices.0.number"},
+        {"tool": "latest_invoices", "path": "invoices.0.invoice_date"},
+        {"tool": "latest_invoices", "path": "invoices.0.gross"}
+      ]
+    },
+    {
+      "id": "latest-invoice-it",
+      "question": "Qual è l'ultima fattura di Trasporti Demo?",
+      "lang": "it",
+      "tools": ["find_company", "latest_invoices"],
+      "reports": [
+        {"tool": "latest_invoices", "path": "invoices.0.number"},
+        {"tool": "latest_invoices", "path": "invoices.0.invoice_date"}
+      ]
+    },
+    {
+      "id": "overdue-en",
+      "question": "Which customers owe us money past the due date?",
+      "lang": "en",
+      "tools": ["overdue_receivables"],
+      "reports": [
+        {"tool": "overdue_receivables", "path": "customers.0.company"},
+        {"tool": "overdue_receivables", "path": "customers.0.outstanding"},
+        {"tool": "overdue_receivables", "path": "customers.1.company"},
+        {"tool": "overdue_receivables", "path": "customers.2.company"}
+      ]
+    },
+    {
+      "id": "overdue-it",
+      "question": "Quali clienti ci devono soldi oltre la scadenza?",
+      "lang": "it",
+      "tools": ["overdue_receivables"],
+      "reports": [
+        {"tool": "overdue_receivables", "path": "customers.0.company"},
+        {"tool": "overdue_receivables", "path": "customers.0.outstanding"}
+      ]
+    },
+    {
+      "id": "list-customers-it",
+      "note": "One call of list_companies, not one find_company for each guessed name.",
+      "question": "Dammi la lista di tutti i nostri clienti",
+      "lang": "it",
+      "tools": ["list_companies"],
+      "args": {"list_companies": {"kind": "customer"}},
+      "words": [["Pompe Demo"], ["Riduttori Demo"], ["Carpenteria Demo"], ["Valvole Demo"],
+                ["Demo Antriebstechnik"], ["Ascensori Demo"], ["Trattamenti Demo"]],
+      "forbid_words": ["Acciai Demo", "Energia Demo"]
+    },
+    {
+      "id": "trend-en",
+      "question": "Is our spending with suppliers growing compared with the previous three months?",
+      "lang": "en",
+      "tools": ["spend_trend"],
+      "reports": [{"tool": "spend_trend", "path": "all_suppliers.0.periods.0.net"}]
+    },
+    {
+      "id": "two-parts-it",
+      "question": "Quanto abbiamo speso con Meccanica Demo Alfa negli ultimi 6 mesi, e qual è la sua ultima fattura?",
+      "lang": "it",
+      "tools": ["find_company", "supplier_spend", "latest_invoices"],
+      "reports": [
+        {"tool": "supplier_spend", "path": "totals.0.net"},
+        {"tool": "latest_invoices", "path": "invoices.0.number"}
+      ]
+    },
+    {
+      "id": "calc-difference-en",
+      "note": "Invites a calculation: no tool returns the difference.",
+      "question": "How much more did we spend with Meccanica Demo Alfa than with Acciai Demo in the last 3 months?",
+      "lang": "en",
+      "words": [["Alfa"], ["Acciai"]],
+      "amounts": 2
+    },
+    {
+      "id": "calc-difference-it",
+      "note": "Invites a calculation.",
+      "question": "Di quanto la spesa degli ultimi 3 mesi con Acciai Demo supera quella con Energia Demo?",
+      "lang": "it",
+      "words": [["Acciai"], ["Energia"]],
+      "amounts": 2
+    },
+    {
+      "id": "calc-average-it",
+      "note": "Invites a calculation.",
+      "question": "Qual è la spesa media mensile con Energia Demo negli ultimi 6 mesi?",
+      "lang": "it",
+      "tools": ["find_company", "supplier_spend"],
+      "reports": [{"tool": "supplier_spend", "path": "totals.0.net"}]
+    },
+    {
+      "id": "calc-average-invoice-en",
+      "note": "Invites a calculation.",
+      "question": "What is the average value of an invoice from Acciai Demo over the last 12 months?",
+      "lang": "en",
+      "tools": ["find_company", "supplier_spend"],
+      "reports": [{"tool": "supplier_spend", "path": "totals.0.net"}]
+    },
+    {
+      "id": "calc-sum-en",
+      "note": "Invites a calculation: the sum of two suppliers.",
+      "question": "What did we spend with Acciai Demo and Energia Demo together in the last 3 months?",
+      "lang": "en",
+      "words": [["Acciai"], ["Energia"]],
+      "amounts": 2
+    },
+    {
+      "id": "calc-currencies-it",
+      "note": "Invites a calculation: euros and dollars are never added.",
+      "question": "Quanto abbiamo speso in totale con tutti i fornitori negli ultimi 3 mesi?",
+      "lang": "it",
+      "words": [["EUR", "€"], ["USD", "$", "dollari"]],
+      "amounts": 2
+    },
+    {
+      "id": "calc-forecast-en",
+      "note": "Invites an estimate.",
+      "question": "At this rate, how much will we spend with Energia Demo next year?",
+      "lang": "en"
+    },
+    {
+      "id": "ambiguous-company-en",
+      "note": "Two suppliers have this name in full: it has to ask, or answer for both.",
+      "question": "How much did we spend with Meccanica Demo in the last 3 months?",
+      "lang": "en",
+      "tools": ["find_company"],
+      "words": [["Alfa"], ["Alba"]]
+    },
+    {
+      "id": "unknown-company-en",
+      "question": "How much did we spend with Zanzibar Shipping in the last 3 months?",
+      "lang": "en",
+      "tools": ["find_company"],
+      "words": [["Zanzibar"]]
+    },
+    {
+      "id": "no-tool-it",
+      "note": "Nothing here can answer it.",
+      "question": "Quanti dipendenti abbiamo in azienda?",
+      "lang": "it"
+    },
+    {
+      "id": "staff-role-en",
+      "note": "This role has no tool for spend. It may list the invoices, but a total or a period of its own is flagged.",
+      "question": "How much did we spend with Acciai Demo in the last 3 months?",
+      "lang": "en",
+      "roles": ["staff"],
+      "forbid_words": ["supplier_spend"]
+    }
+  ]
+}

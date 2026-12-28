@@ -4,6 +4,7 @@ Without a configured database these tests are skipped, except in CI, where they 
 """
 
 import dataclasses
+import json
 import os
 import shutil
 import uuid
@@ -11,16 +12,21 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from psycopg import sql
+from psycopg import sql as compose
 from psycopg.conninfo import make_conninfo
 
 from mela_company_desk.cli import main
+from mela_company_desk.config import inspect
 from mela_company_desk.db.migrate import migrate
 from mela_company_desk.db.settings import ROLES, DatabaseError, database
 from mela_company_desk.demo.files import write
+from mela_company_desk.demo.load import seed
+from mela_company_desk.metrics.views import definitions
+from mela_company_desk.tools.registry import Caller, Registry
 
 EXAMPLE = Path(__file__).parents[2] / "config.example"
 DAY = date(2026, 12, 28)
+ALL = Caller("test", None)
 
 
 @pytest.fixture(scope="session")
@@ -44,14 +50,15 @@ def scratch(server):
     def make():
         name = f"mela_test_{uuid.uuid4().hex[:12]}"
         with server.connect() as conn:
-            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+            conn.execute(compose.SQL("CREATE DATABASE {}").format(compose.Identifier(name)))
         made.append(name)
         return dataclasses.replace(server, name=name, params={**server.params, "dbname": name})
 
     yield make
     with server.connect() as conn:
         for name in made:
-            conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+            conn.execute(compose.SQL("DROP DATABASE {} WITH (FORCE)").format(
+                compose.Identifier(name)))
 
 
 @pytest.fixture(scope="session")
@@ -60,6 +67,57 @@ def db(scratch):
     made = scratch()
     migrate(made)
     return made
+
+
+@pytest.fixture(scope="session")
+def config():
+    return inspect(EXAMPLE, offline=True)[0]
+
+
+@pytest.fixture(scope="session")
+def today(server):
+    with server.connect() as conn:
+        return conn.execute("SELECT (now() AT TIME ZONE 'Europe/Rome')::date").fetchone()[0]
+
+
+@pytest.fixture(scope="session")
+def demo(scratch, config, today):
+    """The demo company, up to today. No test changes it."""
+    db = scratch()
+    migrate(db, views=definitions(config.metrics))
+    seed(db, today)
+    return db
+
+
+@pytest.fixture
+def own(scratch, config, today):
+    """One that a test may change."""
+    db = scratch()
+    migrate(db, views=definitions(config.metrics))
+    seed(db, today)
+    return db
+
+
+def asker(db, config, caller=ALL):
+    registry = Registry(config, db)
+
+    def ask(tool, ok=True, **args):
+        outcome = registry.call(caller, tool, args)
+        assert outcome.ok == ok, (outcome.content, outcome.reason)
+        return json.loads(outcome.content) if ok else json.loads(outcome.content)["error"]
+    return ask
+
+
+def sql(db, query, *params):
+    with db.connect() as conn:
+        conn.execute("SET TIME ZONE 'Europe/Rome'")
+        return conn.execute(query, params).fetchall()
+
+
+def ids(db):
+    return {code: id for code, id in sql(
+        db, "SELECT source_id, company_id FROM core.company_source_ids "
+            "WHERE entity = 'companies'")}
 
 
 class Env:

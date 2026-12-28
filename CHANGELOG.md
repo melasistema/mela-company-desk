@@ -73,6 +73,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   may use every tool.
 - Every tool call is recorded with who asked, what, and how long it took. If it
   cannot be recorded, no result is given.
+- `mela-company-desk ask` answers a question in plain language. A model, local or
+  hosted, chooses the tools and writes the words, in the language of the question.
+  Local models run behind any server with an OpenAI-compatible API, and Claude
+  through its official SDK. The model is told about the business from
+  `instructions.yaml`, and never of a tool the asker may not use.
+- Every figure and date in an answer is compared with what the tools returned. If
+  something does not match, the model may correct its answer once. What still does
+  not match is flagged, and the text is never changed. An id or a count does not
+  pass for an amount.
+- `mela-company-desk eval` puts a set of questions to a model and checks the answers
+  by fixed rules, to choose a model or change the instructions on evidence.
+- Every question is on record with the model, the time it took and the result of
+  the check, but without its text. If it cannot be recorded, no answer is given.
+- `config check` says whether each model of `llm.yaml` can be reached.
 - New settings: `invoices` in `identity.yaml` says which source's invoices count
   where two systems cannot be paired, `refers_to` in a connector whose ids it
   uses, and `missing` what happens to records that are gone from the source. A

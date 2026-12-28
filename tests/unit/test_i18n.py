@@ -43,6 +43,10 @@ def test_no_key_is_written_twice(path):
     ({"numbers": {"decimal": ",", "thousands": ","}}, "marks are the same"),
     ({"nouns": {"invoice": ["x"]}}, "nouns.invoice"),
     ({"nmae": "x"}, "nmae"),
+    ({"scales": {"Mille": 1000}}, "scales"),
+    ({"scales": {"one": 1}}, "scales.one"),
+    ({"months": ["january"]}, "months"),
+    ({"common_words": ["the"]}, "common_words"),
 ])
 def test_an_incomplete_language_is_refused(tmp_path, change, message):
     base = {"texts": {"a": "{n} rows"}, "nouns": {"invoice": ["invoice", "invoices"]}}

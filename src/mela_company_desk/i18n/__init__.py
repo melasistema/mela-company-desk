@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 REFERENCE = "en"
 
 _Text = Annotated[str, Field(min_length=1)]
+_Word = Annotated[str, Field(pattern=r"^[^\W\d_A-Z]+$")]
 
 
 class _Model(BaseModel):
@@ -48,6 +49,13 @@ class Language(_Model):
     english_name: _Text
     locale: Annotated[str, Field(pattern=r"^[a-z]{2,3}-[A-Z]{2}$")]
     numbers: Numbers
+    #: Words that multiply the figure before them: "2 million".
+    scales: dict[_Word, Annotated[int, Field(gt=1)]]
+    #: January to December. The first three letters are understood too.
+    months: Annotated[list[_Word], Field(min_length=12, max_length=12)]
+    #: Frequent words, to tell which language a text is in. One that several languages have
+    #: counts for none of them.
+    common_words: Annotated[list[_Word], Field(min_length=20)]
     #: One and many. A language with more plural forms needs a change here.
     nouns: dict[str, Annotated[list[_Text], Field(min_length=2, max_length=2)]]
     texts: dict[str, _Text]

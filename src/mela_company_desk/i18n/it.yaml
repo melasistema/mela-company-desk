@@ -2,10 +2,30 @@ name: Italiano
 english_name: Italian
 locale: it-IT
 numbers: { decimal: ",", thousands: "." }
+scales: { mila: 1000, milione: 1000000, milioni: 1000000, mln: 1000000, miliardo: 1000000000,
+          miliardi: 1000000000 }
+months: [gennaio, febbraio, marzo, aprile, maggio, giugno, luglio, agosto, settembre, ottobre,
+         novembre, dicembre]
+common_words:               # without "la" and "le", which French has too
+  [il, lo, gli, di, del, della, dello, dei, delle, che, è, per, con, "non", una, uno,
+   sono, dal, dalla, nel, nella, alla, ai, al, ha, hanno, questo, questa, ma, anche, come,
+   ecco, tutti, tutte, sia, quanto, quali, qual, quanti, quante, chi, abbiamo, nostro, nostri, da,
+   su, più, fattura, fatture, fornitore, fornitori, cliente, clienti, speso, spesa, ultimi,
+   ultima, mesi, anno]
 nouns:
   invoice: [fattura, fatture]
   supplier: [fornitore, fornitori]
 texts:
+  ask.no_tools: "Il tuo ruolo non può usare nessuno strumento, quindi non c'è nulla da cui rispondere."
+  ask.max_steps: "Nessuna risposta dopo {steps} passaggi. Prova con una domanda più precisa."
+  ask.no_answer: "Il modello non ha dato una risposta utilizzabile. Riprova, o usa altre parole."
+  ask.cut: >-
+    La risposta è stata interrotta al limite di lunghezza del modello. Prova con una domanda
+    più precisa.
+  ask.refused: "Il modello ha rifiutato di rispondere a questa domanda."
+  ask.sources: "Da:"
+  ask.checked: "Cifre e date trovate nei dati: {count}"
+  ask.flagged: "NON trovate nei dati, da verificare: {figures}"
   common.and: " e "
   note.unconfirmed: >-
     Una parte potrebbe essere contata due volte: per alcune di queste fatture nessuno ha

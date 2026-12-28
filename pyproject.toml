@@ -33,6 +33,9 @@ dependencies = [
     "defusedxml>=0.7",
     # Checks the SQL of a declared tool before it reaches the database.
     "sqlglot>=30,<31",
+    # The models: Claude, and every server with an OpenAI-compatible API.
+    "anthropic>=2,<3",
+    "openai>=3,<4",
 ]
 
 [project.optional-dependencies]

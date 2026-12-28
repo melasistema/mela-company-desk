@@ -18,9 +18,10 @@ RUN pip install --no-cache-dir -e ".[dev]"
 
 COPY config.example ./config.example
 COPY tests ./tests
+COPY eval/cases.json ./eval/cases.json
 
-# ruff, mypy and pytest keep their caches here.
-RUN chown app /srv/app
+# ruff, mypy and pytest keep their caches here, and `eval` its reports.
+RUN chown app /srv/app ./eval
 USER app
 
 # One image for every company: its config folder is mounted, never built in.

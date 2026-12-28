@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from conftest import EXAMPLE
+from conftest import ALL, asker, ids, sql
 
 from mela_company_desk.config import inspect
 from mela_company_desk.config.roles import Roles
@@ -19,63 +19,10 @@ from mela_company_desk.tools import NAMES
 from mela_company_desk.tools import registry as registry_module
 from mela_company_desk.tools.registry import Caller, Registry
 
-ALL = Caller("test", None)
-
-
-@pytest.fixture(scope="module")
-def config():
-    return inspect(EXAMPLE, offline=True)[0]
-
-
-@pytest.fixture(scope="module")
-def today(server):
-    with server.connect() as conn:
-        return conn.execute("SELECT (now() AT TIME ZONE 'Europe/Rome')::date").fetchone()[0]
-
-
-@pytest.fixture(scope="module")
-def demo(scratch, config, today):
-    """The demo company, up to today. No test here changes it."""
-    db = scratch()
-    migrate(db, views=definitions(config.metrics))
-    seed(db, today)
-    return db
-
-
-@pytest.fixture
-def own(scratch, config, today):
-    """One that a test may change."""
-    db = scratch()
-    migrate(db, views=definitions(config.metrics))
-    seed(db, today)
-    return db
-
 
 @pytest.fixture
 def ask(demo, config):
     return asker(demo, config)
-
-
-def asker(db, config, caller=ALL):
-    registry = Registry(config, db)
-
-    def ask(tool, ok=True, **args):
-        outcome = registry.call(caller, tool, args)
-        assert outcome.ok == ok, (outcome.content, outcome.reason)
-        return json.loads(outcome.content) if ok else json.loads(outcome.content)["error"]
-    return ask
-
-
-def sql(db, query, *params):
-    with db.connect() as conn:
-        conn.execute("SET TIME ZONE 'Europe/Rome'")
-        return conn.execute(query, params).fetchall()
-
-
-def ids(db):
-    return {code: id for code, id in sql(
-        db, "SELECT source_id, company_id FROM core.company_source_ids "
-            "WHERE entity = 'companies'")}
 
 
 def audit(db):

@@ -127,6 +127,44 @@ services:
 Demo companies all have "Demo" in their name and demo people are numbered, so
 that none can be taken for a real one. Keep it that way in new test data too.
 
+### Asking a question
+
+`ask` lets the model of `llm.yaml` choose the tools and write the answer:
+
+```bash
+docker compose exec app mela-company-desk ask "Who is our top supplier over the last 3 months?"
+docker compose exec app mela-company-desk ask "Quali clienti ci devono soldi?" --thinking off
+docker compose exec app mela-company-desk ask "..." --provider claude --json
+```
+
+Below the answer are the tools it used, with their periods, and the result of the
+check. The check compares figures and dates, not what they are said to mean. A
+right figure given to the wrong company passes, so read the two together.
+
+`config check` says whether each model can be reached. A model with a small
+context window fails on long results. The demo questions take about 5,000 tokens
+at each step, and a real company has longer lists.
+
+With a hosted provider, the question and the results of the tools leave the
+company. `audit.questions` keeps who asked, the model, the time and the numbers of
+the check, but not the question or the answer.
+
+### Measuring a model
+
+`eval` puts the questions of `eval/cases.json` to a model, on a database with the
+demo company, and says what passed and why the rest did not:
+
+```bash
+docker compose exec app mela-company-desk eval --thinking off
+docker compose exec app mela-company-desk eval --model another-model --repeat 3
+docker compose exec app mela-company-desk eval --only calc-average-it --only overdue-en
+```
+
+The same question can pass once and fail the next time, so compare models with
+`--repeat`. No model grades another: every check is code. The report is a JSON file
+in `eval/reports/`, inside the container unless you run it from the virtualenv. A
+company can keep questions of its own in another file and name it with `--cases`.
+
 ### Asking without a model
 
 `call` runs one tool and prints its JSON, exactly as a model would get it:
@@ -201,12 +239,12 @@ Several things follow:
 - **A text:** every file in `src/mela_company_desk/i18n/`. Written by a person,
   not machine-translated.
 - **A language:** copy `en.yaml` in that folder to `<code>.yaml` and translate
-  it. Nothing else lists the languages. A file that lacks a text is refused.
+  it. `common_words` tell which language a question is in, and `scales` and
+  `months` let the check read "2 million" and "3 May". Nothing else lists the languages. A file that lacks a text is refused.
   Then run `mela-company-desk config schema --dir config.example`. A noun has
   two forms, one and many; a language with more needs a code change first.
 - **A change to the prompt or a tool description:** run the eval before and
   after, and put both scores in the pull request.
-
 - **A change to the database:** a new numbered file in
   `src/mela_company_desk/db/migrations/`. An applied file is never edited:
   `db migrate` refuses it. A new field also goes into `db/canonical.py`, which

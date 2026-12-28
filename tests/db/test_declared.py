@@ -4,7 +4,7 @@ import dataclasses
 import json
 
 import pytest
-from test_tools import ALL, asker, config, demo, sql, today  # noqa: F401
+from conftest import ALL, asker, sql
 
 from mela_company_desk.config.tools import DeclaredTool
 from mela_company_desk.tools.registry import Registry

@@ -108,10 +108,13 @@ def _result(run: Run, result: Result, note: str | None = None) -> Result:
 TOOLS: tuple[Tool[Any], ...] = (
     Tool("find_company", """
         Finds companies by name, VAT number or code, and returns their ids. Call it first whenever
-        the user names a company: other tools need the id. If several match and the question does
-        not settle which one, ask the user. may_be_same_as names a record that may be the same
-        company; say so, because its figures are separate.""", FindCompany, _find),
+        the user names a company: other tools need the id. match 1.00 is a full match: if exactly
+        one company has it, that is the one meant, however close the others are. If several have
+        it, or none has and several are close, ask the user. may_be_same_as names a record that may
+        be the same company; say so, because its figures are separate.""", FindCompany, _find),
     Tool("list_companies", """
         Lists all suppliers, all customers or every company by name, and how many there are. To
-        look for one company use find_company.""", ListCompanies, _list),
+        look for one company use find_company. Call it once: total is the full number, and if
+        there is a next_offset, answer with this page, say how many of the total it shows, and
+        get the next page only if the user asks for it.""", ListCompanies, _list),
 )

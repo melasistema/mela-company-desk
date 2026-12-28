@@ -53,7 +53,7 @@ ALTER ROLE tool_reader SET idle_in_transaction_session_timeout = '10s';
 
 -- The audit: append. A run is also completed; a trigger keeps finished ones as they are.
 GRANT USAGE ON SCHEMA audit TO audit_writer;
-GRANT INSERT ON audit.tool_calls, audit.sync_runs, audit.load_runs TO audit_writer;
+GRANT INSERT ON audit.tool_calls, audit.questions, audit.sync_runs, audit.load_runs TO audit_writer;
 GRANT SELECT (id), UPDATE (finished_at, status, rows_read, rows_changed, rows_rejected,
               watermark, error)
     ON audit.sync_runs TO audit_writer;

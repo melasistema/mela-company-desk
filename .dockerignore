@@ -8,6 +8,7 @@
 !src
 !tests
 !config.example
+!eval/cases.json
 config.example/data
 **/__pycache__
 **/*.egg-info

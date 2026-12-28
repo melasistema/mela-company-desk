@@ -3,10 +3,26 @@ name: English               # as its own speakers write it
 english_name: English       # for the instruction to the model
 locale: en-GB               # number and date formats in the desktop app
 numbers: { decimal: ".", thousands: "," }
+scales: { thousand: 1000, million: 1000000, billion: 1000000000 }  # "2 million"
+months: [january, february, march, april, may, june, july, august, september, october,
+         november, december]
+common_words:               # to tell which language a text is in; whole words, lower case
+  [the, and, is, are, of, to, for, with, were, has, have, that, from, our, by, not, which,
+   what, who, it, be, "on", "or", this, how, much, many, we, did, they, does, there, their,
+   invoice, invoices, supplier, suppliers, customer, customers, spend, spent, last, latest,
+   months, year, over, between, all]
 nouns:                      # one, many
   invoice: [invoice, invoices]
   supplier: [supplier, suppliers]
 texts:
+  ask.no_tools: "Your role may not use any tool, so there is nothing to answer from."
+  ask.max_steps: "No answer after {steps} steps. Try a narrower question."
+  ask.no_answer: "The model gave no usable answer. Try again, or ask in other words."
+  ask.cut: "The answer was cut off at the model's length limit. Try a narrower question."
+  ask.refused: "The model declined to answer this question."
+  ask.sources: "From:"
+  ask.checked: "Figures and dates found in the data: {count}"
+  ask.flagged: "NOT found in the data, please verify: {figures}"
   common.and: " and "
   note.unconfirmed: >-
     Part of this may be counted twice: some of these invoices wait for somebody to confirm

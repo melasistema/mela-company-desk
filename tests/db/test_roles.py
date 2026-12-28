@@ -11,6 +11,9 @@ from mela_company_desk.metrics.views import definitions
 
 RUN = "INSERT INTO audit.sync_runs (run_id, connector, entity, full_sync) " \
       "VALUES ('r', 'erp', 'x', true)"
+QUESTION = "INSERT INTO audit.questions (request_id, provider, model, steps, stop, tokens_in, " \
+           "tokens_out, duration_ms, checked, corrected, flagged) " \
+           "VALUES ('r', 'p', 'm', 1, 'answered', 1, 1, 1, 1, 0, 0)"
 CALL = "INSERT INTO audit.tool_calls (request_id, tool_name, arguments, ok, duration_ms) " \
        "VALUES ('q', 't', '{}', true, 1)"
 COMPANY = "INSERT INTO core.companies (name) VALUES ('Role Test')"
@@ -34,6 +37,7 @@ def rows(db):
     ("core_writer", "DELETE FROM core.payments"),
     ("tool_reader", "SELECT * FROM core.companies"),
     ("audit_writer", CALL),
+    ("audit_writer", QUESTION),
     ("audit_writer", RUN),
 ])
 def test_may(db, role, statement):
@@ -58,6 +62,8 @@ def test_may(db, role, statement):
     ("audit_writer", "SELECT arguments FROM audit.tool_calls"),
     ("audit_writer", "UPDATE audit.tool_calls SET ok = false"),
     ("audit_writer", "DELETE FROM audit.tool_calls"),
+    ("audit_writer", "SELECT * FROM audit.questions"),
+    ("tool_reader", "SELECT * FROM audit.questions"),
     ("audit_writer", "DELETE FROM audit.sync_runs"),
     ("audit_writer", "UPDATE audit.sync_runs SET connector = 'other'"),
     ("audit_writer", "SELECT * FROM core.companies"),
