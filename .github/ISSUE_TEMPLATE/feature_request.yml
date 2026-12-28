@@ -1,0 +1,40 @@
+name: Feature request
+description: A question it should answer, a system it should read, or something it should do.
+labels: ["enhancement"]
+
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: >
+        The question people ask, or the system you want connected, in your own
+        words. Real examples help more than a proposed design.
+      placeholder: |
+        We use Odoo for purchasing and want "which supplier raised prices most
+        this year?" answered.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of change
+      options:
+        - A new question type (a tool or metric)
+        - A new source system (a connector)
+        - Documents
+        - Briefing or alerts
+        - Desktop app
+        - A language
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: Optional. What you do instead, and what it costs you.
+    validations:
+      required: false

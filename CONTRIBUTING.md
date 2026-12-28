@@ -1,0 +1,100 @@
+# Contributing
+
+Thank you for looking. Mela Company Desk is maintained by one person,
+Luca Visciola (Melasistema), and it is shaped by a few rules that matter more
+than any feature. This file is about those rules and about running the code.
+
+**Issues are welcome:** a bug, a question it gets wrong, a system you would
+like it to read. **Pull requests are welcome by agreement:** open an issue
+first and describe the change, so that no one spends a weekend on something
+that cannot be merged. For work on your own company's systems, write to
+**info@melasistema.com**.
+
+## Getting set up
+
+```bash
+git clone https://github.com/melasistema/mela-company-desk.git
+cd mela-company-desk
+
+cp .env.example .env               # secrets only; fill in what you use
+cp -r config.example config        # the fictional demo company
+
+docker compose up -d --build       # database, API, scheduler, indexer
+
+python3 -m venv .venv              # for the editor, lint and unit tests
+source .venv/bin/activate
+pip install -e ".[dev]"
+
+git config core.hooksPath .githooks   # once per clone; see "Commits" below
+```
+
+Then:
+
+```bash
+docker compose exec -T app pytest -q   # the whole suite, against the real database
+pytest tests/unit                      # what runs without Docker
+
+ruff check src tests                   # what CI lints
+mypy                                   # strict
+
+mela-company-desk config check         # validate a config folder
+```
+
+`ruff format` is deliberately **not** run over this project. Comments and
+docstrings are wrapped by hand, and the formatter would unwrap them.
+`ruff check` enforces the line limit.
+
+## The one rule that shapes everything
+
+**The model never computes a number.** Every figure comes from fixed,
+parameterized SQL inside a tool, over the canonical model; the model chooses
+the tools and writes the words, and every figure in its answer is checked.
+
+Several things follow:
+
+- A new question type gets a new, focused tool — in Python or declared in
+  `tools/*.yaml` — never a way for the model to write its own SQL.
+- A metric is defined once, in `metrics.yaml`, and every tool reads its view.
+- Connectors only read their source systems; tools only read the database.
+- A document the caller's roles may not read is never returned, counted or
+  hinted at. Its figures are quoted with title and page, never calculated with.
+- Every tool call is audited.
+- What is specific to one company belongs in its config folder, never in the
+  code. Secrets appear there only as `${ENV_VAR}`.
+
+## Adding things
+
+- **A connector:** a plugin under the `mela_company_desk.connectors` entry
+  point, with a fixture test from file to staging rows.
+- **A tool or a metric:** a DB test that checks the result against raw SQL,
+  and a case in `eval/cases.json`.
+- **A config key:** the pydantic model, `config.example/`, and a validation
+  test.
+- **A text:** every shipped locale — en, it, de — in `i18n/` and
+  `desktop/ui/i18n.js`. Written by a person, not machine-translated.
+- **A change to the prompt or a tool description:** run the eval before and
+  after, and put both scores in the pull request.
+
+## Commits
+
+Subjects follow [Conventional Commits](https://www.conventionalcommits.org/):
+`type(scope): subject`. The hook in `.githooks/commit-msg` refuses anything
+else, and CI runs the same script over a pull request. The scopes:
+
+    connectors, identity, metrics, tools, agent, providers, documents,
+    briefing, alerts, api, cli, desktop, i18n, config, db, eval, deps, release
+
+## Releases
+
+A release is a tag. Bump the version in `pyproject.toml` and
+`src/mela_company_desk/__init__.py`, head the CHANGELOG section with it in your
+own words, then:
+
+```bash
+git commit -am "chore(release): 0.2.0"
+git tag -a v0.2.0 -m "v0.2.0"
+git push && git push origin v0.2.0
+```
+
+The release workflow refuses a tag that disagrees with the package and uses
+the CHANGELOG section as the release notes.

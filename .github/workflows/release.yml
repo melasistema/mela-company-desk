@@ -1,0 +1,61 @@
+name: Release
+
+# Releasing is a tag. The maintainer bumps the version, writes the CHANGELOG
+# section in their own words, commits, and pushes the tag; this turns that tag
+# into a GitHub release with the section as its notes.
+#
+#     # bump pyproject.toml and src/mela_company_desk/__init__.py,
+#     # and head the CHANGELOG section with the new version
+#     git commit -am "chore(release): 0.2.0"
+#     git tag -a v0.2.0 -m "v0.2.0"
+#     git push && git push origin v0.2.0
+#
+# Nothing here writes to the repository or invents a version number. What it
+# does instead is refuse a tag that disagrees with the package.
+#
+# Later: publish to PyPI and attach the desktop builds, once there are any.
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    name: Cut the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag against the package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pyproject=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          init=$(grep -m1 '^__version__ = ' src/mela_company_desk/__init__.py | cut -d'"' -f2)
+
+          echo "tag             $version"
+          echo "pyproject.toml  $pyproject"
+          echo "__init__.py     $init"
+
+          if [ "$version" != "$pyproject" ] || [ "$version" != "$init" ]; then
+            echo "::error::the tag and the package disagree about the version" >&2
+            exit 1
+          fi
+
+      - name: Take the notes from the CHANGELOG
+        run: |
+          want="## [${GITHUB_REF_NAME#v}]"
+          awk -v want="$want" 'index($0,want)==1{f=1;next} \
+              f&&index($0,"## [")==1{exit} f&&/^\[[^]]+\]: /{exit} f' \
+              CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::error::CHANGELOG.md has no section headed $want" >&2
+            exit 1
+          fi
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

@@ -1,0 +1,81 @@
+# Mela Company Desk
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](pyproject.toml)
+
+**Ask your company a question. Get an answer whose every figure comes from your own books.**
+Mela Company Desk lets people ask, in plain language, how much was spent with a
+supplier, who owes money, what the latest invoice said or what a contract
+promises — and answers from the company's own CRM, ERP, e-invoices and
+documents, with an AI model of its choosing, local or hosted.
+
+> **Status: in development.** Nothing is released yet.
+
+---
+
+## What it will do
+
+**Fit the tools you already have.** A company describes its systems once, in
+config files: which CRM, which ERP, where the e-invoices arrive, which folders
+hold the documents. Connectors read each one — never write to it — into one
+model of the company, so the same questions work whatever the software
+underneath.
+
+**Never make up a number.** The AI model chooses which question to ask the
+data and writes the sentence; every figure comes from fixed queries, and every
+figure in an answer is checked against them. A figure that does not match is
+flagged, and the weekly briefing falls back to its plain template instead.
+
+**One company, one record.** The same supplier in the CRM, the ERP and the
+invoice channel becomes one company, by rules you set. Doubtful matches are
+proposed to a person, never merged on their own.
+
+**Documents, with the right people.** Contracts, offers, policies and e-mails
+are searchable with citations — title and page — and each folder is visible
+only to the roles allowed to read it.
+
+**Work on its own.** A Monday briefing for management, a nightly alert for
+duplicate invoices and bank accounts shared by two companies, and reminders
+when curated documents are due for review.
+
+**In your language.** English, Italian and German from the start, with
+numbers written the way each language writes them.
+
+**Everything on record.** Every question the AI asks the data is logged.
+
+## How it is built
+
+- **Connectors, not integrations rewritten per client.** SQL databases, REST
+  APIs, CSV/XLSX exports, e-invoices (FatturaPA/SDI, Peppol UBL, XRechnung,
+  ZUGFeRD) and file shares, each declared in YAML and read with read-only
+  credentials.
+- **One canonical model** in PostgreSQL, with a master record per company and
+  one definition per metric.
+- **Vertical tools.** Each question type is a focused, typed, audited tool —
+  never an AI writing its own SQL.
+- **Any model.** Claude through the official SDK, or any OpenAI-compatible
+  server: oMLX, llama.cpp, Ollama, vLLM. It runs fully on-premises if the data
+  must not leave the building.
+- **Documents** in pgvector with hybrid search, and roles enforced in the
+  database query itself.
+- **A desktop app** in Tauri, and an HTTP API and CLI.
+
+Python, PostgreSQL with pgvector, Docker Compose.
+
+## About
+
+Mela Company Desk is built by **Luca Visciola ([Melasistema](https://github.com/melasistema))**.
+It is open so that its approach can be read, run and judged: exact answers
+over company data, built tool by tool around how a business actually works.
+
+Every company runs on a different mix of systems and asks different
+questions. If you would like this — or tools like it — built and fitted to
+your company's own systems, get in touch at **info@melasistema.com**.
+
+## Security
+
+Please report vulnerabilities privately: see [`SECURITY.md`](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Luca Visciola (Melasistema)

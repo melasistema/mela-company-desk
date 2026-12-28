@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Secrets and local config
+.env
+/config/
+
+# AI-agent working files: kept on the maintainer's machine, never published
+/AGENTS.md
+/CLAUDE.md
+/plans/
+.claude/
+.cursor/
+.aider*
+
+# Runtime output
+/documents/
+/briefings/
+/eval/reports/
+
+# Desktop
+node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,65 @@
+#!/bin/sh
+#
+# Refuse a commit subject that is not a conventional commit.
+#
+# The version is bumped by hand and the changelog is written in prose. What the
+# convention buys is that at release time `git log <last tag>..HEAD --oneline`
+# is the list of what has to be accounted for, sorted by type into the sections
+# it is going to be written under.
+#
+# Install it once per clone (the maintainer does this, not an agent):
+#
+#     git config core.hooksPath .githooks
+#
+# CI runs this same script over the commits in a pull request, so the two
+# cannot drift apart.
+
+set -e
+
+subject=$(head -n 1 "$1")
+
+# Messages git writes itself, and the ones meant to be squashed away later.
+case "$subject" in
+    "Merge "*|"Revert "*|"fixup!"*|"squash!"*|"amend!"*)
+        exit 0
+        ;;
+esac
+
+scopes='connectors|identity|metrics|tools|agent|providers|documents|briefing|alerts|api|cli|desktop|i18n|config|db|eval|deps|release'
+
+# type(optional scope)optional !: subject
+pattern="^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\(($scopes)\))?!?: .+"
+
+if ! printf '%s' "$subject" | grep -Eq "$pattern"; then
+    printf '\nThis subject is not a conventional commit:\n\n    %s\n\n' "$subject" >&2
+    cat >&2 <<'MSG'
+Write it as `type(scope): subject`, where type is one of:
+
+    feat        a new capability          → a minor bump, under "Added"
+    fix         a defect repaired         → a patch bump, under "Fixed"
+    perf        the same result, faster   → a patch bump, under "Changed"
+    refactor    no change in behaviour    → "Changed"
+    style       whitespace, formatting    → "Changed"
+    docs        documentation only        → "Changed"
+    revert      an earlier commit undone  → "Removed"
+    build, chore, ci, test                → usually nothing the changelog records
+
+The scope is optional and names the part the commit touches:
+
+    connectors, identity, metrics, tools, agent, providers, documents,
+    briefing, alerts, api, cli, desktop, i18n, config, db, eval, deps, release
+
+Append `!` before the colon — or write `BREAKING CHANGE:` in the body — for a
+change that makes an existing config folder stop working.
+
+    feat(connectors): read Peppol UBL invoices
+    fix(identity): keep a suggested match out of the master record
+    feat(config)!: rename schedules.briefing.when to cron
+MSG
+    exit 1
+fi
+
+# Not fatal: git log --oneline and the changelog both read better under 72.
+if [ "${#subject}" -gt 72 ]; then
+    printf 'note: the subject is %s characters; under 72 reads better.\n' "${#subject}" >&2
+fi
