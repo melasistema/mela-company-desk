@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=.schema/instructions.schema.json
+# What the agent is told about this business. It adds to the fixed rules (figures only from
+# tools, document roles, read-only) and never replaces them.
+business: |
+  We machine metal parts for other manufacturers. Most of our costs are steel, tools,
+  energy and transport, bought from suppliers through purchase orders.
+vocabulary:
+  commessa: a sales order
+  conto lavoro: work a subcontractor does on our material
+guidance:
+  - when: the question is how purchasing costs develop over time
+    use: spend_by_month
+tools:
+  disabled: []              # names of tools this company does not want
+  descriptions:             # a tool's description, in the company's own words
+    spend_by_month: >-
+      Spend with all suppliers, subcontractors (conto lavoro) included, month by month.
+      Use for "come vanno i costi di acquisto".

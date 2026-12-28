@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=.schema/llm.schema.json
+# Models and limits. This one runs on your own machine; any OpenAI-compatible server works.
+default: local
+providers:
+  local:
+    kind: openai_compat
+    base_url: http://host.docker.internal:8000/v1
+    api_key: ${LOCAL_LLM_KEY}
+    model: qwen3-27b
+    thinking: auto          # default | off | on | auto
+    timeout: 180            # seconds for one model step
+limits: { max_agent_steps: 8, max_tool_rows: 200 }

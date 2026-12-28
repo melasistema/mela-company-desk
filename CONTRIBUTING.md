@@ -17,9 +17,9 @@ git clone https://github.com/melasistema/mela-company-desk.git
 cd mela-company-desk
 
 cp .env.example .env               # secrets only; fill in what you use
-cp -r config.example config        # the fictional demo company
+cp -r config.example config        # the fictional demo company, or see "Starters"
 
-docker compose up -d --build       # database, API, scheduler, indexer
+docker compose up -d --build       # the database and the app container
 
 python3 -m venv .venv              # for the editor, lint and unit tests
 source .venv/bin/activate
@@ -31,7 +31,7 @@ git config core.hooksPath .githooks   # once per clone; see "Commits" below
 Then:
 
 ```bash
-docker compose exec -T app pytest -q   # the whole suite, against the real database
+docker compose exec -T app pytest -q   # the whole suite, in the container
 pytest tests/unit                      # what runs without Docker
 
 ruff check src tests                   # what CI lints
@@ -43,6 +43,21 @@ mela-company-desk config check         # validate a config folder
 `ruff format` is deliberately **not** run over this project. Comments and
 docstrings are wrapped by hand, and the formatter would unwrap them.
 `ruff check` enforces the line limit.
+
+### Starters
+
+Instead of the demo company, a config folder can start from ready-made files
+for a type of business and the systems it uses:
+
+```bash
+mkdir -p config
+docker compose run --rm --user "$(id -u):$(id -g)" setup init --list
+docker compose run --rm --user "$(id -u):$(id -g)" setup init \
+    --business manufacturing --system erp-sql --system einvoice-fatturapa
+```
+
+The files are copied, never linked: edit them freely. An existing file is
+left alone, so a system can be added to a folder later in the same way.
 
 ## The one rule that shapes everything
 
@@ -69,7 +84,9 @@ Several things follow:
 - **A tool or a metric:** a DB test that checks the result against raw SQL,
   and a case in `eval/cases.json`.
 - **A config key:** the pydantic model, `config.example/`, and a validation
-  test.
+  test. Then run `mela-company-desk config schema --dir config.example`.
+- **A starter:** a folder under `src/mela_company_desk/starters/`, in
+  `business/` or `system/`, laid out like a config folder. No code changes.
 - **A text:** every shipped locale — en, it, de — in `i18n/` and
   `desktop/ui/i18n.js`. Written by a person, not machine-translated.
 - **A change to the prompt or a tool description:** run the eval before and

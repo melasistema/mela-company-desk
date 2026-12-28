@@ -1,0 +1,13 @@
+# Only what the image needs. An allowlist, so that .env, a real config folder and local
+# working files cannot end up in it by accident.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!.env.example
+!src
+!tests
+!config.example
+**/__pycache__
+**/*.egg-info
+**/.DS_Store

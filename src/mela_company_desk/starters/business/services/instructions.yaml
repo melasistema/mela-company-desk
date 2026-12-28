@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=.schema/instructions.schema.json
+# What the agent is told about this business. Edit it freely: it adds to the fixed rules
+# (figures only from tools, document roles, read-only) and never replaces them.
+business: |
+  We are a service company. We bill clients for projects and retainers, and our main costs
+  are people and subcontractors.
+vocabulary:
+  client: a customer
+  subcontractor: a supplier
+guidance:
+  - when: the question is which clients matter most
+    use: revenue_by_customer

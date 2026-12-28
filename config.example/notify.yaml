@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=.schema/notify.schema.json
+# Where alerts go.
+webhooks:
+  - url: ${ALERT_WEBHOOK_URL}   # Slack, Mattermost or Google Chat incoming webhook
+    languages: [it]
+    events: [duplicate_invoice, shared_iban, knowledge_overdue]

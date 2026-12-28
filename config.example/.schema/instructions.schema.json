@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Guidance": {
+      "additionalProperties": false,
+      "properties": {
+        "when": {
+          "minLength": 1,
+          "title": "When",
+          "type": "string"
+        },
+        "use": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Use",
+          "type": "string"
+        }
+      },
+      "required": [
+        "when",
+        "use"
+      ],
+      "title": "Guidance",
+      "type": "object"
+    },
+    "ToolChoices": {
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema__",
+          "default": []
+        },
+        "descriptions": {
+          "default": {},
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "title": "Descriptions",
+          "type": "object"
+        }
+      },
+      "title": "ToolChoices",
+      "type": "object"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema__": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "business": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Business"
+    },
+    "vocabulary": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "default": {},
+      "propertyNames": {
+        "minLength": 1
+      },
+      "title": "Vocabulary",
+      "type": "object"
+    },
+    "guidance": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Guidance"
+      },
+      "title": "Guidance",
+      "type": "array"
+    },
+    "tools": {
+      "$ref": "#/$defs/ToolChoices",
+      "default": {
+        "disabled": [],
+        "descriptions": {}
+      }
+    }
+  },
+  "title": "Instructions",
+  "type": "object"
+}

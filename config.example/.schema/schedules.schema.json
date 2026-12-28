@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AlertSchedule": {
+      "additionalProperties": false,
+      "properties": {
+        "when": {
+          "pattern": "^(daily|mon|tue|wed|thu|fri|sat|sun) ([01]\\d|2[0-3]):([0-5]\\d)$",
+          "type": "string"
+        },
+        "remind_days": {
+          "default": 7,
+          "minimum": 1,
+          "title": "Remind Days",
+          "type": "integer"
+        },
+        "knowledge_days": {
+          "default": 30,
+          "minimum": 0,
+          "title": "Knowledge Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "when"
+      ],
+      "title": "AlertSchedule",
+      "type": "object"
+    },
+    "BriefingSchedule": {
+      "additionalProperties": false,
+      "properties": {
+        "when": {
+          "pattern": "^(daily|mon|tue|wed|thu|fri|sat|sun) ([01]\\d|2[0-3]):([0-5]\\d)$",
+          "type": "string"
+        },
+        "languages": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UniqueList_Literal__en____it____de____MinLen_min_length_1_",
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider"
+        }
+      },
+      "required": [
+        "when"
+      ],
+      "title": "BriefingSchedule",
+      "type": "object"
+    },
+    "UniqueList_Literal__en____it____de____MinLen_min_length_1_": {
+      "items": {
+        "enum": [
+          "en",
+          "it",
+          "de"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "timezone": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Timezone"
+    },
+    "briefing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BriefingSchedule"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "alert": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AlertSchedule"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "documents_scan": {
+      "anyOf": [
+        {
+          "pattern": "^((daily|mon|tue|wed|thu|fri|sat|sun) ([01]\\d|2[0-3]):([0-5]\\d)|every ([1-9]\\d{0,3})(m|h))$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Documents Scan"
+    }
+  },
+  "title": "Schedules",
+  "type": "object"
+}

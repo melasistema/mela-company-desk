@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AnthropicProvider": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "anthropic",
+          "title": "Kind",
+          "type": "string"
+        },
+        "api_key": {
+          "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+          "title": "Api Key",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "minimum": 1,
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "timeout": {
+          "default": 180,
+          "exclusiveMinimum": 0,
+          "title": "Timeout",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "api_key",
+        "model"
+      ],
+      "title": "AnthropicProvider",
+      "type": "object"
+    },
+    "Embeddings": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "title": "Base Url",
+          "type": "string"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "dim": {
+          "minimum": 1,
+          "title": "Dim",
+          "type": "integer"
+        },
+        "query_prefix": {
+          "default": "",
+          "title": "Query Prefix",
+          "type": "string"
+        },
+        "document_prefix": {
+          "default": "",
+          "title": "Document Prefix",
+          "type": "string"
+        }
+      },
+      "required": [
+        "base_url",
+        "model",
+        "dim"
+      ],
+      "title": "Embeddings",
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_agent_steps": {
+          "default": 8,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Agent Steps",
+          "type": "integer"
+        },
+        "max_tool_rows": {
+          "default": 200,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Tool Rows",
+          "type": "integer"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "OpenAICompatProvider": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "openai_compat",
+          "title": "Kind",
+          "type": "string"
+        },
+        "base_url": {
+          "title": "Base Url",
+          "type": "string"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "thinking": {
+          "default": "default",
+          "enum": [
+            "default",
+            "off",
+            "on",
+            "auto",
+            true,
+            false
+          ],
+          "title": "Thinking"
+        },
+        "thinking_param": {
+          "default": "template",
+          "enum": [
+            "template",
+            "reasoning_effort"
+          ],
+          "title": "Thinking Param",
+          "type": "string"
+        },
+        "timeout": {
+          "default": 180,
+          "exclusiveMinimum": 0,
+          "title": "Timeout",
+          "type": "number"
+        },
+        "max_retries": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Max Retries",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "base_url",
+        "model"
+      ],
+      "title": "OpenAICompatProvider",
+      "type": "object"
+    },
+    "Provider": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/OpenAICompatProvider"
+        },
+        {
+          "$ref": "#/$defs/AnthropicProvider"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "default": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "title": "Default"
+    },
+    "providers": {
+      "minProperties": 1,
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{0,39}$": {
+          "$ref": "#/$defs/Provider"
+        }
+      },
+      "title": "Providers",
+      "type": "object"
+    },
+    "embeddings": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Embeddings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits",
+      "default": {
+        "max_agent_steps": 8,
+        "max_tool_rows": 200
+      }
+    }
+  },
+  "required": [
+    "default",
+    "providers"
+  ],
+  "title": "Llm",
+  "type": "object"
+}

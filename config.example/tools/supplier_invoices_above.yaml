@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+# One parameter of each type.
+name: supplier_invoices_above
+description: Supplier invoices above an amount since a date. Use for "which big invoices came in".
+params:
+  since: { type: date, description: The first invoice date to include. }
+  min_net: { type: decimal, min: 0, max: 10000000, default: 1000 }
+  name_contains: { type: string, max_length: 80, default: "%" }
+  newest_first: { type: boolean, default: true }
+  max_rows: { type: integer, min: 1, max: 100, default: 20 }
+sql: |
+  SELECT company, invoice_date, net
+  FROM core.v_supplier_spend
+  WHERE invoice_date >= :since AND net >= :min_net AND company ILIKE :name_contains
+  ORDER BY CASE WHEN :newest_first THEN invoice_date END DESC, net DESC
+  LIMIT :max_rows
+limit: 100

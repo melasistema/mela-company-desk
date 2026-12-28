@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "UniqueList_Literal__en____it____de____MinLen_min_length_1_": {
+      "items": {
+        "enum": [
+          "en",
+          "it",
+          "de"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "country": {
+      "pattern": "^[A-Z]{2}$",
+      "title": "Country",
+      "type": "string"
+    },
+    "vat_id": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Vat Id"
+    },
+    "currency": {
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency",
+      "type": "string"
+    },
+    "timezone": {
+      "title": "Timezone",
+      "type": "string"
+    },
+    "fiscal_year_start": {
+      "default": "01-01",
+      "pattern": "^\\d\\d-\\d\\d$",
+      "title": "Fiscal Year Start",
+      "type": "string"
+    },
+    "languages": {
+      "$ref": "#/$defs/UniqueList_Literal__en____it____de____MinLen_min_length_1_",
+      "minItems": 1
+    }
+  },
+  "required": [
+    "name",
+    "country",
+    "currency",
+    "timezone",
+    "languages"
+  ],
+  "title": "Company",
+  "type": "object"
+}

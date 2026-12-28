@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# The ERP, read from the files it exports every night.
+name: erp
+kind: file
+format: csv                 # csv | xlsx
+path: data/erp              # a relative path starts at the config folder
+delimiter: ";"
+encoding: utf-8
+schedule: daily 02:00
+entities:
+  companies:
+    file: fornitori*.csv
+    id: codice
+    fields:                 # canonical field: source column
+      name: ragione_sociale
+      vat_id: { from: piva, transform: [trim, upper] }
+      iban: { from: iban, transform: [trim, upper] }
+  purchase_orders:
+    file: ordini_acquisto*.csv
+    id: numero
+    fields:
+      company: fornitore
+      order_date: { from: data, transform: { date: "%d/%m/%Y" } }
+      total_net: { from: totale, transform: { decimal: "," } }
+      currency: { from: valuta, transform: [trim, { default: EUR }] }
+      status: { from: stato, transform: { map: { A: open, C: closed } } }

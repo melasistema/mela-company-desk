@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# Received e-invoices in the FatturaPA format, as files in a folder mounted read-only.
+name: sdi
+kind: einvoice
+format: fatturapa           # fatturapa | peppol_ubl | xrechnung | zugferd
+path: data/einvoices        # a relative path starts at the config folder
+direction: received         # received | issued
+schedule: every 15m

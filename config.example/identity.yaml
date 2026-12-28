@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=.schema/identity.schema.json
+# How records from several systems become one company.
+match:
+  - key: vat_id             # exact, after normalizing
+    confidence: 1.0
+  - key: iban
+    confidence: 0.9
+  - key: name               # similar names
+    min_similarity: 0.85
+    confidence: 0.7
+auto_link_above: 0.95       # a lower match is a suggestion for a person to confirm
+prefer_source: [erp, sdi, crm]   # whose name and address win, first to last

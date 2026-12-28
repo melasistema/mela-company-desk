@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "DocumentFolders": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "folders": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[^/\\\\.${}][^/\\\\${}]*$": {
+              "$ref": "#/$defs/RoleList"
+            }
+          },
+          "title": "Folders",
+          "type": "object"
+        }
+      },
+      "required": [
+        "path",
+        "folders"
+      ],
+      "title": "DocumentFolders",
+      "type": "object"
+    },
+    "RoleList": {
+      "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
+      "minItems": 1
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema__": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "documents": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DocumentFolders"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "api_keys": {
+      "default": {},
+      "patternProperties": {
+        "^[0-9a-f]{12}$": {
+          "$ref": "#/$defs/RoleList"
+        }
+      },
+      "title": "Api Keys",
+      "type": "object"
+    },
+    "default_roles": {
+      "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema__",
+      "default": []
+    }
+  },
+  "title": "Roles",
+  "type": "object"
+}

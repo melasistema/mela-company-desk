@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# An ERP's database. Give it a read-only user, and put your own tables and columns below.
+name: erp
+kind: sql
+connection: ${ERP_DATABASE_URL}
+schedule: every 15m
+entities:
+  companies:
+    query: SELECT code, name, vat_id, iban, updated_at FROM suppliers
+    id: code
+    watermark: updated_at
+    fields:
+      name: name
+      vat_id: { from: vat_id, transform: [trim, upper] }
+      iban: { from: iban, transform: [trim, upper] }
+  purchase_orders:
+    table: purchase_orders
+    id: number
+    fields:
+      company: supplier_code
+      order_date: order_date
+      total_net: total

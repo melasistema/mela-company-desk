@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=.schema/instructions.schema.json
+# What the agent is told about this business. Edit it freely: it adds to the fixed rules
+# (figures only from tools, document roles, read-only) and never replaces them.
+business: |
+  We are a manufacturer. Most of our costs are materials, components, energy and
+  transport, bought from suppliers through purchase orders.
+vocabulary:
+  spend: what we received in supplier invoices, net of VAT, credit notes deducted
+  order: a purchase order, unless the question is about customers
+guidance:
+  - when: the question is how purchasing costs develop over time
+    use: spend_by_month

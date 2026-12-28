@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=.schema/instructions.schema.json
+# What the agent is told about this business. Edit it freely: it adds to the fixed rules
+# (figures only from tools, document roles, read-only) and never replaces them.
+business: |
+  We are a retailer. We buy goods from suppliers and sell them on; sales vary a lot with the
+  season, so compare a period with the same one a year earlier.
+vocabulary:
+  sales: what we invoiced to customers, net of VAT, credit notes deducted
+guidance:
+  - when: the question is how sales develop over time
+    use: revenue_by_month

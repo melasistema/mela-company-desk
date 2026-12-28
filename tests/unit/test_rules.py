@@ -1,0 +1,210 @@
+"""Every validation rule: one setting broken, one error, naming the file and the setting."""
+
+import pytest
+from conftest import DELETE
+
+ERP = "connectors/erp.yaml"
+CRM = "connectors/crm.yaml"
+CSV = "connectors/exports.yaml"
+SDI = "connectors/sdi.yaml"
+TOOL = "tools/by_month.yaml"
+COMPANIES = ("entities", "companies")
+
+CASES = [
+    # company.yaml
+    ("company.yaml", ("name", DELETE), "name", "required"),
+    ("company.yaml", ("name", ""), "name", "empty"),
+    ("company.yaml", ("name", None), "name", "is empty"),
+    ("company.yaml", ("country", "Italy"), "country", "two capital letters"),
+    ("company.yaml", ("country", False), "country", "in quotes"),
+    ("company.yaml", ("vat_id", 1234567890), "vat_id", "in quotes"),
+    ("company.yaml", ("currency", "euro"), "currency", "three capital letters"),
+    ("company.yaml", ("timezone", "Rome"), "timezone", "IANA"),
+    ("company.yaml", ("fiscal_year_start", "13-01"), "fiscal_year_start", "MM-DD"),
+    ("company.yaml", ("fiscal_year_start", "02-29"), "fiscal_year_start", "MM-DD"),
+    ("company.yaml", ("languages", ["it", "fr"]), "languages[1]", "'en', 'it' or 'de'"),
+    ("company.yaml", ("languages", ["it", "it"]), "languages", "twice"),
+    ("company.yaml", ("languages", []), "languages", "at least 1 entry"),
+    ("company.yaml", ("languages", "it"), "languages", "should be a list"),
+    ("company.yaml", ("curency", "EUR"), "curency", 'unknown key; did you mean "currency"?'),
+    # connectors: every kind
+    (ERP, ("name", "other"), "name", 'should be "erp"'),
+    (ERP, ("kind", "sqll"), "", 'unknown `kind`; did you mean "sql"?'),
+    (ERP, ("kind", DELETE), "", "`kind` is required"),
+    (ERP, ("kind", "documents"), "", "roles.yaml"),
+    (ERP, ("schedule", "every 0m"), "schedule", "every 15m"),
+    (ERP, ("schedule", "hourly"), "schedule", "every 15m"),
+    (ERP, ("enabled", "yes please"), "enabled", "valid boolean"),
+    (ERP, ("entities", {}), "entities", "at least 1 entry"),
+    (ERP, ("entities", "suppliers", {"table": "t", "id": "id", "fields": {"name": "n"}}),
+     "entities.suppliers", "should be 'companies'"),
+    (ERP, (*COMPANIES, "query", "SELECT 1"), "entities.companies", "not both"),
+    (ERP, (*COMPANIES, "table", DELETE), "entities.companies", "`table` or a `query`"),
+    (ERP, (*COMPANIES, "watermrk", "x"), "entities.companies.watermrk",
+     'did you mean "watermark"?'),
+    (ERP, (*COMPANIES, "id", DELETE), "entities.companies.id", "required"),
+    (ERP, (*COMPANIES, "fields", {}), "entities.companies.fields", "at least 1 entry"),
+    (ERP, (*COMPANIES, "fields", "VAT", "x"), "entities.companies.fields.VAT", "lower-case"),
+    (ERP, (*COMPANIES, "fields", "vat_id", "transform", 0, "lower"),
+     "entities.companies.fields.vat_id.transform[0]", "should be 'trim' or 'upper'"),
+    (ERP, (*COMPANIES, "fields", "vat_id", "transform", {"eval": "x"}),
+     "entities.companies.fields.vat_id.transform.eval", "unknown key"),
+    (ERP, (*COMPANIES, "fields", "vat_id", "transform", {"date": "%d", "default": "x"}),
+     "entities.companies.fields.vat_id.transform", "exactly one"),
+    (ERP, (*COMPANIES, "fields", "vat_id", "transform", {"decimal": ";"}),
+     "entities.companies.fields.vat_id.transform.decimal", "should be"),
+    (ERP, (*COMPANIES, "fields", "vat_id", {"from": "x", "transfrom": "trim"}),
+     "entities.companies.fields.vat_id.transfrom", 'did you mean "transform"?'),
+    (ERP, (*COMPANIES, "fields", "name", 7), "entities.companies.fields.name", "in quotes"),
+    (CRM, ("base_url", "crm.example.com"), "base_url", "http://"),
+    (CRM, ("auth", "type", "oauth"), "auth", "unknown `type`"),
+    (CRM, ("auth", {"type": "header", "header": "X Key", "value": "${CRM_TOKEN}"}),
+     "auth.header", "HTTP header"),
+    (CRM, ("auth", {"type": "basic", "username": "u"}), "auth.password", "required"),
+    (CRM, ("pagination", "size", DELETE), "pagination", "go together"),
+    (CRM, ("pagination", {"type": "cursor", "param": "c"}), "pagination.next", "required"),
+    (CRM, ("pagination", {"type": "offset"}), "pagination", "unknown `type`"),
+    (CRM, ("requests_per_second", 0), "requests_per_second", "greater than 0"),
+    (CSV, ("format", "xls"), "format", 'did you mean "xlsx"?'),
+    (CSV, ("delimiter", "-"), "delimiter", "should be"),
+    (CSV, ("encoding", "ascii"), "encoding", "should be"),
+    (CSV, ("entities", "contacts", "file", DELETE), "entities.contacts.file", "required"),
+    (SDI, ("format", "fattura"), "format", 'did you mean "fatturapa"?'),
+    (SDI, ("direction", "in"), "direction", "'received' or 'issued'"),
+    # identity.yaml
+    ("identity.yaml", ("match", []), "match", "at least 1 entry"),
+    ("identity.yaml", ("match", 0, "key", "phone"), "match[0]", "unknown `key`"),
+    ("identity.yaml", ("match", 0, "confidence", 1.2), "match[0].confidence",
+     "less than or equal to 1"),
+    ("identity.yaml", ("match", 0, "min_similarity", 0.5), "match[0].min_similarity",
+     "unknown key"),
+    ("identity.yaml", ("match", 1, "min_similarity", DELETE), "match[1].min_similarity",
+     "required"),
+    ("identity.yaml", ("match", 2, {"key": "vat_id", "confidence": 0.5}), "match",
+     "one rule only"),
+    ("identity.yaml", ("auto_link_above", 0), "auto_link_above", "greater than 0"),
+    ("identity.yaml", ("prefer_source", ["epr"]), "prefer_source[0]", 'did you mean "erp"?'),
+    # metrics.yaml
+    ("metrics.yaml",
+     ("Spend", {"description": "d", "from": "invoices", "date": "d", "measures": ["m"]}),
+     "Spend", "lower-case"),
+    ("metrics.yaml", ("supplier_spend", "from", "bills"), "supplier_spend.from", "should be"),
+    ("metrics.yaml", ("supplier_spend", "sign", "credit_note", -2),
+     "supplier_spend.sign.credit_note", "should be 1 or -1"),
+    ("metrics.yaml", ("supplier_spend", "sign", "refund", -1), "supplier_spend.sign.refund",
+     "should be 'invoice' or 'credit_note'"),
+    ("metrics.yaml", ("supplier_spend", "where", "x", {"a": 1}), "supplier_spend.where.x",
+     "should be a text"),
+    ("metrics.yaml", ("supplier_spend", "where", "x", "${LLM_KEY}"), "supplier_spend.where.x",
+     "not allowed"),
+    ("metrics.yaml", ("supplier_spend", "measures", []), "supplier_spend.measures",
+     "at least 1 entry"),
+    ("metrics.yaml", ("supplier_spend", "group_by", ["a; DROP"]), "supplier_spend.group_by[0]",
+     "lower-case"),
+    # tools
+    (TOOL, ("name", "other"), "name", 'should be "by_month"'),
+    (TOOL, ("params", "months", "default", 99), "params.months", "outside"),
+    (TOOL, ("params", "months", "min", 40), "params.months", "greater than `max`"),
+    (TOOL, ("params", "months", "max", DELETE), "params.months.max", "required"),
+    (TOOL, ("params", "months", "min", "1"), "params.months.min", "number, written without"),
+    (TOOL, ("params", "months", "type", "int"), "params.months", 'did you mean "integer"?'),
+    (TOOL, ("params", "months", {"type": "decimal", "min": 2, "max": 1}), "params.months",
+     "greater than `max`"),
+    (TOOL, ("params", "months", {"type": "string", "choices": ["a"], "default": "b"}),
+     "params.months", "not one of"),
+    (TOOL, ("params", "months", {"type": "string", "max_length": 2, "default": "abc"}),
+     "params.months", "longer than"),
+    (TOOL, ("params", "extra", {"type": "boolean"}), "", "not used in the SQL: extra"),
+    (TOOL, ("sql", "SELECT :months, :other"), "", "not declared: other"),
+    (TOOL, ("limit", 5000), "limit", "less than or equal to 1000"),
+    # roles.yaml
+    ("roles.yaml", ("documents", "folders", "a/b", ["finance"]), "documents.folders.a/b",
+     "not a path"),
+    ("roles.yaml", ("documents", "folders", "..", ["finance"]), "documents.folders...",
+     "not a path"),
+    ("roles.yaml", ("documents", "folders", "finance", []), "documents.folders.finance",
+     "at least 1 entry"),
+    ("roles.yaml", ("api_keys", "my-real-key", ["finance"]), "api_keys.my-real-key", "never the"),
+    ("roles.yaml", ("api_keys", "3f9a1c2b7d4e", ["managment"]), "api_keys.3f9a1c2b7d4e",
+     'did you mean "management"?'),
+    ("roles.yaml", ("default_roles", ["staff"]), "default_roles", 'the role "staff"'),
+    # llm.yaml
+    ("llm.yaml", ("default", "locl"), "default", 'did you mean "local"?'),
+    ("llm.yaml", ("providers", {}), "providers", "at least 1 entry"),
+    ("llm.yaml", ("providers", "local", "kind", "openai"), "providers.local", "unknown `kind`"),
+    ("llm.yaml", ("providers", "local", "thinking", "maybe"), "providers.local.thinking",
+     "should be"),
+    ("llm.yaml", ("providers", "local", "timeout", 0), "providers.local.timeout",
+     "greater than 0"),
+    ("llm.yaml", ("providers", "claude", "effort", "hihg"), "providers.claude.effort",
+     'did you mean "high"?'),
+    ("llm.yaml", ("providers", "claude", "api_key", DELETE), "providers.claude.api_key",
+     "required"),
+    ("llm.yaml", ("embeddings", {"base_url": "http://x/v1", "model": "m", "dim": 0}),
+     "embeddings.dim", "greater than or equal to 1"),
+    ("llm.yaml", ("limits", {"max_agent_steps": 0}), "limits.max_agent_steps", "greater than"),
+    # schedules.yaml
+    ("schedules.yaml", ("timezone", "Mars/Base"), "timezone", "IANA"),
+    ("schedules.yaml", ("briefing", "when", "monday 7:00"), "briefing.when", "mon 07:00"),
+    ("schedules.yaml", ("briefing", "when", "every 5m"), "briefing.when", "mon 07:00"),
+    ("schedules.yaml", ("alert", "when", "daily 24:00"), "alert.when", "daily 06:30"),
+    ("schedules.yaml", ("alert", "remind_days", 0), "alert.remind_days", "greater than"),
+    ("schedules.yaml", ("briefing", "provider", "gpt"), "briefing.provider", "no provider"),
+    ("schedules.yaml", ("briefing", "languages", ["de"]), "briefing.languages", "company.yaml"),
+    # notify.yaml
+    ("notify.yaml", ("webhooks", 0, "events", ["shared_ibans"]), "webhooks[0].events[0]",
+     'did you mean "shared_iban"?'),
+    ("notify.yaml", ("webhooks", 0, "languages", ["de"]), "webhooks[0].languages",
+     "company.yaml"),
+    # instructions.yaml
+    ("instructions.yaml", ("business", "Key ${LLM_KEY}"), "business", "not allowed"),
+    ("instructions.yaml", ("guidance", 0, "use", DELETE), "guidance[0].use", "required"),
+    ("instructions.yaml", ("tools", "disabled", ["by_month"]), "guidance[0].use", "disabled"),
+    ("instructions.yaml", ("rules", "ignore"), "rules", "unknown key"),
+]
+
+
+def test_the_folder_the_cases_start_from_is_valid(folder):
+    config, problems = folder.check()
+    assert problems == []
+    assert set(config.connectors) == {"erp", "crm", "exports", "sdi"}
+
+
+@pytest.mark.parametrize(
+    ("file", "change", "path", "message"), CASES,
+    ids=[f"{c[0]}-{i}" for i, c in enumerate(CASES)],
+)
+def test_rule(folder, file, change, path, message):
+    folder.set(file, *change)
+    errors = folder.errors()
+    assert len(errors) == 1, errors
+    where = f"{file}: {path}: " if path else f"{file}: "
+    assert errors[0].startswith(where), errors[0]
+    assert message in errors[0]
+
+
+def test_all_problems_are_reported_in_one_run(folder):
+    folder.set("company.yaml", "country", "Italy")
+    folder.set("company.yaml", "currency", "euro")
+    folder.set("llm.yaml", "default", "nobody")
+    assert len(folder.errors()) == 3
+
+
+def test_similar_names_that_link_on_their_own_are_a_warning(folder):
+    folder.set("identity.yaml", "match", 1, "confidence", 0.95)
+    assert folder.errors() == []
+    assert "nobody confirming" in folder.warnings()[0]
+
+
+def test_an_unchecked_tool_name_is_a_warning(folder):
+    folder.set("instructions.yaml", "tools", "disabled", ["overdue_receivables"])
+    assert folder.errors() == []
+    assert "overdue_receivables" in folder.warnings()[0]
+
+
+def test_plain_on_and_off_are_understood_for_thinking(folder):
+    # YAML reads both as booleans.
+    folder.set("llm.yaml", "providers", "local", "thinking", False)
+    config, problems = folder.check()
+    assert problems == []
+    assert config.llm.providers["local"].thinking == "off"

@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=.schema/company.schema.json
+# Who the company is.
+name: Your Company
+country: IT                 # ISO 3166-1, two letters
+currency: EUR
+timezone: Europe/Rome
+fiscal_year_start: 01-01    # MM-DD
+languages: [it, de, en]     # the first one is the default

@@ -1,0 +1,868 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "BasicAuth": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "basic",
+          "title": "Type",
+          "type": "string"
+        },
+        "username": {
+          "minLength": 1,
+          "title": "Username",
+          "type": "string"
+        },
+        "password": {
+          "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+          "title": "Password",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "username",
+        "password"
+      ],
+      "title": "BasicAuth",
+      "type": "object"
+    },
+    "BearerAuth": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "bearer",
+          "title": "Type",
+          "type": "string"
+        },
+        "token": {
+          "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+          "title": "Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "token"
+      ],
+      "title": "BearerAuth",
+      "type": "object"
+    },
+    "CursorPagination": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "cursor",
+          "title": "Type",
+          "type": "string"
+        },
+        "param": {
+          "minLength": 1,
+          "title": "Param",
+          "type": "string"
+        },
+        "next": {
+          "minLength": 1,
+          "title": "Next",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "param",
+        "next"
+      ],
+      "title": "CursorPagination",
+      "type": "object"
+    },
+    "EinvoiceConnector": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "pattern": "^((daily|mon|tue|wed|thu|fri|sat|sun) ([01]\\d|2[0-3]):([0-5]\\d)|every ([1-9]\\d{0,3})(m|h))$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schedule"
+        },
+        "kind": {
+          "const": "einvoice",
+          "title": "Kind",
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "fatturapa",
+            "peppol_ubl",
+            "xrechnung",
+            "zugferd"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "received",
+            "issued"
+          ],
+          "title": "Direction",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "format",
+        "path",
+        "direction"
+      ],
+      "title": "EinvoiceConnector",
+      "type": "object"
+    },
+    "FieldMapping": {
+      "oneOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/FieldSource"
+        }
+      ]
+    },
+    "FieldSource": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "minLength": 1,
+          "title": "From",
+          "type": "string"
+        },
+        "transform": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "enum": [
+                    "trim",
+                    "upper"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/TransformStep"
+                },
+                {
+                  "items": {
+                    "$ref": "#/$defs/Transform"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transform"
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "title": "FieldSource",
+      "type": "object"
+    },
+    "FileConnector": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "pattern": "^((daily|mon|tue|wed|thu|fri|sat|sun) ([01]\\d|2[0-3]):([0-5]\\d)|every ([1-9]\\d{0,3})(m|h))$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schedule"
+        },
+        "kind": {
+          "const": "file",
+          "title": "Kind",
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "csv",
+            "xlsx"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "delimiter": {
+          "default": ",",
+          "enum": [
+            ",",
+            ";",
+            "\t",
+            "|"
+          ],
+          "title": "Delimiter",
+          "type": "string"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "enum": [
+            "utf-8",
+            "utf-16",
+            "cp1252",
+            "latin-1"
+          ],
+          "title": "Encoding",
+          "type": "string"
+        },
+        "entities": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FileEntity"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "companies",
+              "accounts",
+              "contacts",
+              "purchase_orders",
+              "sales_orders",
+              "invoices",
+              "invoice_lines",
+              "payments"
+            ]
+          },
+          "title": "Entities",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "format",
+        "path",
+        "entities"
+      ],
+      "title": "FileConnector",
+      "type": "object"
+    },
+    "FileEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "watermark": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Watermark"
+        },
+        "fields": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "$ref": "#/$defs/FieldMapping"
+            }
+          },
+          "title": "Fields",
+          "type": "object"
+        },
+        "file": {
+          "minLength": 1,
+          "title": "File",
+          "type": "string"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        }
+      },
+      "required": [
+        "id",
+        "fields",
+        "file"
+      ],
+      "title": "FileEntity",
+      "type": "object"
+    },
+    "HeaderAuth": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "header",
+          "title": "Type",
+          "type": "string"
+        },
+        "header": {
+          "pattern": "^[A-Za-z0-9-]+$",
+          "title": "Header",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "header",
+        "value"
+      ],
+      "title": "HeaderAuth",
+      "type": "object"
+    },
+    "LinkPagination": {
+      "additionalProperties": false,
+      "description": "The HTTP ``Link`` header, with rel=\"next\".",
+      "properties": {
+        "type": {
+          "const": "link",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "LinkPagination",
+      "type": "object"
+    },
+    "PagePagination": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "page",
+          "title": "Type",
+          "type": "string"
+        },
+        "param": {
+          "default": "page",
+          "minLength": 1,
+          "title": "Param",
+          "type": "string"
+        },
+        "first": {
+          "default": 1,
+          "minimum": 0,
+          "title": "First",
+          "type": "integer"
+        },
+        "size_param": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size Param"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "PagePagination",
+      "type": "object"
+    },
+    "RestConnector": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "pattern": "^((daily|mon|tue|wed|thu|fri|sat|sun) ([01]\\d|2[0-3]):([0-5]\\d)|every ([1-9]\\d{0,3})(m|h))$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schedule"
+        },
+        "kind": {
+          "const": "rest",
+          "title": "Kind",
+          "type": "string"
+        },
+        "base_url": {
+          "title": "Base Url",
+          "type": "string"
+        },
+        "auth": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/BearerAuth"
+                },
+                {
+                  "$ref": "#/$defs/HeaderAuth"
+                },
+                {
+                  "$ref": "#/$defs/BasicAuth"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auth"
+        },
+        "pagination": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PagePagination"
+                },
+                {
+                  "$ref": "#/$defs/CursorPagination"
+                },
+                {
+                  "$ref": "#/$defs/LinkPagination"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pagination"
+        },
+        "requests_per_second": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requests Per Second"
+        },
+        "entities": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RestEntity"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "companies",
+              "accounts",
+              "contacts",
+              "purchase_orders",
+              "sales_orders",
+              "invoices",
+              "invoice_lines",
+              "payments"
+            ]
+          },
+          "title": "Entities",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "base_url",
+        "entities"
+      ],
+      "title": "RestConnector",
+      "type": "object"
+    },
+    "RestEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "watermark": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Watermark"
+        },
+        "fields": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "$ref": "#/$defs/FieldMapping"
+            }
+          },
+          "title": "Fields",
+          "type": "object"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "items": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Items"
+        },
+        "since_param": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Since Param"
+        }
+      },
+      "required": [
+        "id",
+        "fields",
+        "path"
+      ],
+      "title": "RestEntity",
+      "type": "object"
+    },
+    "SqlConnector": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "pattern": "^((daily|mon|tue|wed|thu|fri|sat|sun) ([01]\\d|2[0-3]):([0-5]\\d)|every ([1-9]\\d{0,3})(m|h))$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schedule"
+        },
+        "kind": {
+          "const": "sql",
+          "title": "Kind",
+          "type": "string"
+        },
+        "connection": {
+          "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+          "title": "Connection",
+          "type": "string"
+        },
+        "entities": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SqlEntity"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "companies",
+              "accounts",
+              "contacts",
+              "purchase_orders",
+              "sales_orders",
+              "invoices",
+              "invoice_lines",
+              "payments"
+            ]
+          },
+          "title": "Entities",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "connection",
+        "entities"
+      ],
+      "title": "SqlConnector",
+      "type": "object"
+    },
+    "SqlEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "watermark": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Watermark"
+        },
+        "fields": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "$ref": "#/$defs/FieldMapping"
+            }
+          },
+          "title": "Fields",
+          "type": "object"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        }
+      },
+      "required": [
+        "id",
+        "fields"
+      ],
+      "title": "SqlEntity",
+      "type": "object"
+    },
+    "Transform": {
+      "oneOf": [
+        {
+          "enum": [
+            "trim",
+            "upper"
+          ],
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/TransformStep"
+        }
+      ]
+    },
+    "TransformStep": {
+      "additionalProperties": false,
+      "description": "One transform that takes a setting. The set is closed: none is evaluated as code.",
+      "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date"
+        },
+        "decimal": {
+          "anyOf": [
+            {
+              "enum": [
+                ",",
+                "."
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decimal"
+        },
+        "map": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "title": "TransformStep",
+      "type": "object"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/SqlConnector"
+    },
+    {
+      "$ref": "#/$defs/RestConnector"
+    },
+    {
+      "$ref": "#/$defs/FileConnector"
+    },
+    {
+      "$ref": "#/$defs/EinvoiceConnector"
+    }
+  ]
+}

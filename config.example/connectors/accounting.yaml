@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# An accounting database, read with a read-only user.
+name: accounting
+kind: sql
+enabled: false              # checked, but never run; the example has no database to reach
+connection: ${ERP_DATABASE_URL}
+schedule: every 15m
+entities:
+  payments:
+    query: SELECT id, invoice_no, paid_on, amount, updated_at FROM payments
+    id: id
+    watermark: updated_at
+    fields:
+      invoice: invoice_no
+      paid_on: paid_on
+      amount: amount

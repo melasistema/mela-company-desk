@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# Files an ERP exports to a folder. Put your own file and column names below.
+name: erp
+kind: file
+format: csv                 # csv | xlsx
+path: data/erp              # a relative path starts at the config folder
+delimiter: ";"
+schedule: every 1h
+entities:
+  companies:
+    file: suppliers*.csv
+    id: code
+    fields:
+      name: name
+      vat_id: { from: vat_id, transform: [trim, upper] }
+      iban: { from: iban, transform: [trim, upper] }
+  purchase_orders:
+    file: purchase_orders*.csv
+    id: number
+    fields:
+      company: supplier_code
+      order_date: { from: date, transform: { date: "%d/%m/%Y" } }
+      total_net: { from: total, transform: { decimal: "," } }

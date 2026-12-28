@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=.schema/llm.schema.json
+# Models and limits.
+default: local
+providers:
+  local:                    # any OpenAI-compatible server: oMLX, llama.cpp, Ollama, vLLM
+    kind: openai_compat
+    base_url: http://host.docker.internal:8000/v1
+    api_key: ${LOCAL_LLM_KEY}
+    model: qwen3-27b
+    thinking: auto          # default | off | on | auto
+    thinking_param: template
+    timeout: 180            # seconds for one model step
+    max_retries: 2
+  claude:
+    kind: anthropic
+    api_key: ${ANTHROPIC_API_KEY}
+    model: claude-opus-5-5
+    effort: medium
+    max_tokens: 16000
+embeddings:
+  base_url: http://host.docker.internal:8000/v1
+  api_key: ${LOCAL_LLM_KEY}
+  model: bge-m3
+  dim: 1024
+  query_prefix: ""          # some models want "query: " here and "passage: " below
+  document_prefix: ""
+limits: { max_agent_steps: 8, max_tool_rows: 200 }

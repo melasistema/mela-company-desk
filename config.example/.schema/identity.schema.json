@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ExactRule": {
+      "additionalProperties": false,
+      "description": "Equal after normalizing.",
+      "properties": {
+        "key": {
+          "enum": [
+            "vat_id",
+            "iban"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "confidence": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "key",
+        "confidence"
+      ],
+      "title": "ExactRule",
+      "type": "object"
+    },
+    "MatchRule": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ExactRule"
+        },
+        {
+          "$ref": "#/$defs/SimilarNameRule"
+        }
+      ]
+    },
+    "SimilarNameRule": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "const": "name",
+          "title": "Key",
+          "type": "string"
+        },
+        "min_similarity": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Min Similarity",
+          "type": "number"
+        },
+        "confidence": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "key",
+        "min_similarity",
+        "confidence"
+      ],
+      "title": "SimilarNameRule",
+      "type": "object"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema__": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "match": {
+      "items": {
+        "$ref": "#/$defs/MatchRule"
+      },
+      "minItems": 1,
+      "title": "Match",
+      "type": "array"
+    },
+    "auto_link_above": {
+      "default": 0.95,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Auto Link Above",
+      "type": "number"
+    },
+    "prefer_source": {
+      "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema__",
+      "default": []
+    }
+  },
+  "required": [
+    "match"
+  ],
+  "title": "Identity",
+  "type": "object"
+}

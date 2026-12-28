@@ -1,0 +1,176 @@
+"""The command, the example company, the schemas and the starters."""
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+from conftest import VALID
+from jsonschema import Draft202012Validator
+
+from mela_company_desk import __version__
+from mela_company_desk.cli import main
+from mela_company_desk.config.env import references
+from mela_company_desk.config.init import STARTERS, available
+from mela_company_desk.config.schema import schemas
+
+ROOT = Path(__file__).parents[2]
+EXAMPLE = ROOT / "config.example"
+
+
+@pytest.fixture(autouse=True)
+def no_variables(monkeypatch):
+    for line in (ROOT / ".env.example").read_text().splitlines():
+        if re.match(r"[A-Z_]+=", line):
+            monkeypatch.delenv(line.split("=")[0], raising=False)
+    monkeypatch.delenv("MELA_CONFIG_DIR", raising=False)
+
+
+def schema_for(name):
+    folder, _, _ = name.rpartition("/")
+    stem = folder.removesuffix("s") if folder else name.removesuffix(".yaml")
+    return Draft202012Validator(json.loads(schemas()[f"{stem}.schema.json"]))
+
+
+# -- check --------------------------------------------------------------------
+
+
+def test_the_example_is_valid_offline(capsys):
+    assert main(["config", "check", "--dir", str(EXAMPLE), "--offline"]) == 0
+    out, err = capsys.readouterr()
+    assert "valid (2 of 4 connectors enabled" in out
+    assert "error" not in err
+
+
+def test_the_example_needs_its_variables_otherwise(capsys):
+    assert main(["config", "check", "--dir", str(EXAMPLE)]) == 1
+    assert "LOCAL_LLM_KEY is not set" in capsys.readouterr().err
+
+
+def test_check_says_that_no_source_was_tested(folder, monkeypatch, capsys):
+    from conftest import ENV
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("MELA_CONFIG_DIR", str(folder.root))
+    assert main(["config", "check"]) == 0
+    assert capsys.readouterr().out.count("cannot test the source itself yet") == 4
+
+
+def test_a_broken_folder_exits_1(tmp_path, capsys):
+    shutil.copytree(EXAMPLE, tmp_path / "c")
+    path = tmp_path / "c" / "company.yaml"
+    path.write_text(path.read_text().replace("currency:", "curency:"))
+    assert main(["config", "check", "--dir", str(tmp_path / "c"), "--offline"]) == 1
+    err = capsys.readouterr().err
+    assert 'company.yaml: curency: unknown key; did you mean "currency"?' in err
+    assert "2 errors" in err
+
+
+@pytest.mark.parametrize("argv", [[], ["config"], ["config", "check", "--nope"]])
+def test_wrong_usage_exits_2(argv):
+    with pytest.raises(SystemExit) as e:
+        main(argv)
+    assert e.value.code == 2
+
+
+def test_version(capsys):
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert capsys.readouterr().out.strip() == __version__
+    assert f'version = "{__version__}"' in (ROOT / "pyproject.toml").read_text()
+
+
+# -- schema -------------------------------------------------------------------
+
+
+def test_the_committed_schemas_match_the_models():
+    committed = {p.name: p.read_text() for p in (EXAMPLE / ".schema").iterdir()}
+    assert committed == schemas(), "run: mela-company-desk config schema --dir config.example"
+
+
+def test_schema_out(tmp_path, capsys):
+    assert main(["config", "schema", "--out", str(tmp_path / "s")]) == 0
+    assert len(list((tmp_path / "s").iterdir())) == len(schemas()) == 10
+
+
+def test_the_schemas_accept_what_check_accepts():
+    files = [(p.relative_to(root).as_posix(), yaml.safe_load(p.read_text()))
+             for root in (EXAMPLE, *starters()) for p in root.rglob("*.yaml")]
+    assert len(files) > 20
+    for name, data in [*files, *VALID.items()]:
+        assert list(schema_for(name).iter_errors(data)) == [], name
+
+
+@pytest.mark.parametrize(("name", "key", "value"), [
+    ("company.yaml", "curency", "EUR"),
+    ("company.yaml", "country", "Italy"),
+    ("connectors/erp.yaml", "connection", "postgresql://h/db"),
+    ("connectors/erp.yaml", "schedule", "hourly"),
+    ("tools/by_month.yaml", "limit", 5000),
+])
+def test_the_schemas_refuse_what_check_refuses(name, key, value):
+    assert list(schema_for(name).iter_errors({**VALID[name], key: value}))
+
+
+# -- starters -----------------------------------------------------------------
+
+
+def starters():
+    return [STARTERS / "common", *(STARTERS / "business").iterdir(),
+            *(STARTERS / "system").iterdir()]
+
+
+@pytest.mark.parametrize("business", available("business"))
+@pytest.mark.parametrize("system", available("system"))
+def test_every_business_with_every_system(tmp_path, business, system, capsys):
+    argv = ["config", "init", "--dir", str(tmp_path), "--business", business, "--system", system]
+    assert main(argv) == 0
+    assert main(["config", "check", "--dir", str(tmp_path), "--offline"]) == 0
+    assert "1 of 1 connectors enabled, 1 declared tools" in capsys.readouterr().out
+    assert (tmp_path / ".schema" / "company.schema.json").is_file()
+
+
+def test_init_never_overwrites(tmp_path, capsys):
+    base = ["config", "init", "--dir", str(tmp_path)]
+    assert main([*base, "--business", "retail"]) == 0
+    (tmp_path / "company.yaml").write_text("mine")
+    assert main([*base, "--business", "retail", "--system", "crm-rest"]) == 0
+    assert (tmp_path / "company.yaml").read_text() == "mine"
+    assert (tmp_path / "connectors" / "crm.yaml").is_file()
+    assert "company.yaml (already there)" in capsys.readouterr().out
+
+
+def test_two_starters_for_the_same_file_write_nothing(tmp_path, capsys):
+    target = tmp_path / "new"
+    assert main(["config", "init", "--dir", str(target), "--business", "retail",
+                 "--system", "erp-sql", "--system", "erp-export"]) == 2
+    assert "both create connectors/erp.yaml" in capsys.readouterr().err
+    assert not target.exists()
+
+
+@pytest.mark.parametrize(("args", "message"), [
+    (["--business", "retial"], 'did you mean "retail"?'),
+    (["--business", "../common"], "no business starter"),
+    (["--system", "crm-rest"], "start it with --business"),
+    ([], "choose --business"),
+])
+def test_init_wrong_usage(tmp_path, args, message, capsys):
+    assert main(["config", "init", "--dir", str(tmp_path), *args]) == 2
+    assert message in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_init_list(capsys):
+    assert main(["config", "init", "--list"]) == 0
+    out = capsys.readouterr().out
+    assert "manufacturing" in out and "einvoice-fatturapa" in out
+
+
+def test_every_variable_we_ship_is_in_env_example():
+    listed = (ROOT / ".env.example").read_text()
+    for root in (EXAMPLE, *starters()):
+        for path in root.rglob("*.yaml"):
+            for name in references(path.read_text()):
+                assert f"\n{name}=" in listed, (path, name)

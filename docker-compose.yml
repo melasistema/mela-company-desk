@@ -1,0 +1,67 @@
+name: mela-company-desk
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-company}
+      POSTGRES_USER: ${POSTGRES_USER:-app_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # There is no API to serve yet, so this container waits for commands:
+  #     docker compose exec app mela-company-desk config check
+  #     docker compose exec app pytest -q
+  app:
+    build: .
+    image: mela-company-desk-app
+    restart: unless-stopped
+    init: true
+    command: ["sleep", "infinity"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MELA_CONFIG_DIR: /srv/config
+    depends_on:
+      db:
+        condition: service_healthy
+    # Lets the container reach an LLM server running on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - type: bind
+        source: ${MELA_CONFIG_DIR:-./config}
+        target: /srv/config
+        read_only: true
+        # A missing folder is an error, not a new empty one.
+        bind: { create_host_path: false }
+
+  # The only one that may write to the config folder. It runs once, when asked:
+  #     mkdir -p config
+  #     docker compose run --rm --user "$(id -u):$(id -g)" setup init --list
+  setup:
+    image: mela-company-desk-app
+    build: .
+    profiles: [setup]
+    entrypoint: ["mela-company-desk", "config"]
+    command: ["--help"]
+    environment:
+      MELA_CONFIG_DIR: /srv/config
+    volumes:
+      - type: bind
+        source: ${MELA_CONFIG_DIR:-./config}
+        target: /srv/config
+        bind: { create_host_path: false }
+
+volumes:
+  pgdata:

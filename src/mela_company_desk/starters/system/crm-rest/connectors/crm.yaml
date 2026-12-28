@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# A CRM with a JSON API. Use a token that can only read.
+name: crm
+kind: rest
+base_url: https://crm.example.com/api/v1
+auth: { type: bearer, token: "${CRM_API_TOKEN}" }
+pagination: { type: page, param: page, size_param: per_page, size: 100 }
+requests_per_second: 5
+schedule: every 30m
+entities:
+  accounts:
+    path: /accounts
+    items: data             # where the response holds the list
+    since_param: updated_since
+    id: id
+    watermark: updated_at
+    fields:
+      name: name
+      vat_id: { from: vat_number, transform: [trim, upper] }
+      email: email

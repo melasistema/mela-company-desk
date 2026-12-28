@@ -1,0 +1,74 @@
+[build-system]
+# 77 is the first release that reads `license` as an SPDX expression.
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mela-company-desk"
+version = "0.1.0"
+description = "Answer a company's business questions over its own data and documents, with every figure checked."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Luca Visciola (Melasistema)" }]
+keywords = ["erp", "crm", "e-invoice", "llm", "tool-calling", "postgresql", "pgvector"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business",
+]
+dependencies = ["pydantic>=2.9", "PyYAML>=6.0"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov",
+    "ruff",
+    "mypy",
+    "types-PyYAML",
+    # Holds the exported JSON Schema to the same answers `config check` gives.
+    "jsonschema",
+]
+
+[project.urls]
+Homepage = "https://github.com/melasistema/mela-company-desk"
+Repository = "https://github.com/melasistema/mela-company-desk"
+Changelog = "https://github.com/melasistema/mela-company-desk/blob/master/CHANGELOG.md"
+Issues = "https://github.com/melasistema/mela-company-desk/issues"
+
+[project.scripts]
+mela-company-desk = "mela_company_desk.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mela_company_desk = ["py.typed", "starters/**/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+# `ruff check` enforces the limit. `ruff format` is not run over this project:
+# the prose in comments and docstrings is wrapped by hand.
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+# The tests are not annotated; `src` is.
+files = ["src"]
+
+[tool.coverage.run]
+source = ["mela_company_desk"]
+omit = ["*/__main__.py"]

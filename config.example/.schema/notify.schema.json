@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____MinLen_min_length_1_": {
+      "items": {
+        "enum": [
+          "duplicate_invoice",
+          "shared_iban",
+          "knowledge_overdue"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "UniqueList_Literal__en____it____de____MinLen_min_length_1_": {
+      "items": {
+        "enum": [
+          "en",
+          "it",
+          "de"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "Webhook": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$",
+          "title": "Url",
+          "type": "string"
+        },
+        "languages": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UniqueList_Literal__en____it____de____MinLen_min_length_1_",
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "events": {
+          "$ref": "#/$defs/UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____MinLen_min_length_1_",
+          "minItems": 1
+        }
+      },
+      "required": [
+        "url",
+        "events"
+      ],
+      "title": "Webhook",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "webhooks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Webhook"
+      },
+      "title": "Webhooks",
+      "type": "array"
+    }
+  },
+  "title": "Notify",
+  "type": "object"
+}

@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=.schema/roles.schema.json
+# Who sees which documents.
+documents:
+  path: data/documents      # or a share mounted read-only, such as /mnt/nas/company
+  folders:
+    knowledge: [staff, finance, hr, management]
+    finance: [finance, management]
+    hr: [hr, management]
+api_keys:                   # by key id (shown at GET /me), never the key
+  "3f9a1c2b7d4e": [management]
+default_roles: [staff]      # for keys not listed above

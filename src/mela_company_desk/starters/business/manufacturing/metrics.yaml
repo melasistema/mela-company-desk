@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=.schema/metrics.schema.json
+# One definition per metric. Every tool reads the view it is compiled into.
+supplier_spend:
+  description: Net, VAT and gross received from suppliers, with credit notes netted off.
+  from: invoices
+  where: { direction: received }
+  sign: { credit_note: -1 }
+  date: invoice_date
+  measures: [net, vat, gross]
+  group_by: [company]
+
+customer_revenue:
+  description: Net, VAT and gross invoiced to customers, with credit notes netted off.
+  from: invoices
+  where: { direction: issued }
+  sign: { credit_note: -1 }
+  date: invoice_date
+  measures: [net, vat, gross]
+  group_by: [company]

@@ -5,3 +5,23 @@ All notable changes to this project are documented here. The format follows
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+- A company is described in a folder of YAML files: who it is, its source
+  systems, how records are matched, its metrics, its own tools, document roles,
+  AI models, schedules, alerts, and what the AI is told about the business.
+- `mela-company-desk config check` validates that folder and reports every
+  problem in one run, by file and setting. Unknown keys are refused with a
+  suggestion, secrets are accepted only as `${ENV_VAR}`, and no message repeats
+  a value it found. `--offline` checks a folder with no secrets at hand. The
+  source systems themselves are not contacted yet.
+- `mela-company-desk config init` starts a folder from starters for a type of
+  business (manufacturing, retail, services) and for its systems (an ERP
+  database or its exports, a CRM with a REST API, FatturaPA e-invoices). The
+  files are copied and then belong to the company; none is ever overwritten.
+- `mela-company-desk config schema` writes a JSON Schema for each file, so an
+  editor can autocomplete and check it.
+- `config.example/`, a fictional company that shows the settings in use.
+- A Docker setup with PostgreSQL, pgvector and the application. One image
+  serves every company: the config folder is mounted, read-only.

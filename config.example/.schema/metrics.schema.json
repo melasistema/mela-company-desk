@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Metric": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "from": {
+          "enum": [
+            "companies",
+            "accounts",
+            "contacts",
+            "purchase_orders",
+            "sales_orders",
+            "invoices",
+            "invoice_lines",
+            "payments"
+          ],
+          "title": "From",
+          "type": "string"
+        },
+        "where": {
+          "default": {},
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "integer",
+                    "boolean"
+                  ]
+                },
+                {
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer",
+                      "boolean"
+                    ]
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              ]
+            }
+          },
+          "title": "Where",
+          "type": "object"
+        },
+        "sign": {
+          "additionalProperties": {
+            "enum": [
+              1,
+              -1
+            ],
+            "type": "integer"
+          },
+          "default": {},
+          "propertyNames": {
+            "enum": [
+              "invoice",
+              "credit_note"
+            ]
+          },
+          "title": "Sign",
+          "type": "object"
+        },
+        "date": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Date",
+          "type": "string"
+        },
+        "measures": {
+          "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
+          "minItems": 1
+        },
+        "group_by": {
+          "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema__",
+          "default": []
+        }
+      },
+      "required": [
+        "description",
+        "from",
+        "date",
+        "measures"
+      ],
+      "title": "Metric",
+      "type": "object"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema__": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "patternProperties": {
+    "^[a-z][a-z0-9_]{0,39}$": {
+      "$ref": "#/$defs/Metric"
+    }
+  },
+  "title": "Metrics",
+  "type": "object"
+}
