@@ -43,8 +43,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `mela-company-desk sync` reads the source systems into staging tables, which
   keep each source's own records apart. A sync is all or nothing per source, and
   it never deletes. A row it cannot read is left out and named by file, line and
-  field, and its last good version stays. Every run is on record. Loading
-  the records into the canonical model comes next.
+  field, and its last good version stays. Every run is on record.
+- `sync` ends by loading the canonical model: one row per real company and one
+  per real invoice, whatever number of systems know them. Records with the same
+  VAT number or tax code become one company, and two different VAT numbers never
+  do. An invoice that comes from the ERP and as an e-invoice counts once, with
+  its amounts from one source. A sync that finds nothing new changes nothing, and
+  if a load fails, everything stays as it was.
+- Matches that are not certain, such as the same IBAN or a similar name, are
+  never made alone. `mela-company-desk identity review` lists them with the
+  invoices that count twice if they are the same, and `identity accept` and
+  `identity reject` settle them for good. `identity link` and `identity separate`
+  do it for any two records.
+- New settings: `invoices` in `identity.yaml` says which source's invoices count
+  where two systems cannot be paired, `refers_to` in a connector whose ids it
+  uses, and `missing` what happens to records that are gone from the source. A
+  connector that refers to records it does not provide now needs `refers_to`.
 - Exported CSV and XLSX files can be a source. The columns are matched to the
   canonical model in the config: with several columns as one id, fixed values,
   amounts added up over the lines of an invoice, and rows to leave out. An

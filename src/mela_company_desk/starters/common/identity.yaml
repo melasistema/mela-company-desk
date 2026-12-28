@@ -3,6 +3,8 @@
 match:
   - key: vat_id             # exact, after normalizing
     confidence: 1.0
+  - key: tax_id             # the tax code (codice fiscale), for whoever has no VAT number
+    confidence: 1.0
   - key: iban
     confidence: 0.9
   - key: name               # similar names
@@ -10,3 +12,10 @@ match:
     confidence: 0.7
 auto_link_above: 0.95       # a lower match is a suggestion for a person to confirm
 prefer_source: []           # connector names; whose name and address win, first to last
+
+# Which connectors' invoices count, if one system has them all but its invoices cannot be paired
+# with those of the others (no supplier's number, another date). The others then only add what it
+# lacks. Do not write the e-invoice channel here: foreign suppliers do not send through it.
+# invoices:
+#   count_received_from: [erp]
+#   count_issued_from: [erp]

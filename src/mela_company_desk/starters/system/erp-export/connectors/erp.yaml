@@ -6,6 +6,7 @@ format: csv                 # csv | xlsx
 path: data/erp              # a relative path starts at the config folder
 delimiter: ";"
 schedule: every 1h
+missing: keep               # or remove, if the files always hold everything
 entities:
   companies:
     file: suppliers*.csv

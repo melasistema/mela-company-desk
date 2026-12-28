@@ -1,7 +1,7 @@
 """Every validation rule: one setting broken, one error, naming the file and the setting."""
 
 import pytest
-from conftest import DELETE
+from conftest import DELETE, VALID
 
 ERP = "connectors/erp.yaml"
 CRM = "connectors/crm.yaml"
@@ -58,6 +58,14 @@ CASES = [
         "company": "c", "direction": {"value": "sent"}, "doc_type": "t", "number": "n",
         "invoice_date": "d", "net": "n", "vat": "v", "gross": "g"}}),
      "entities.invoices.fields.direction", "one of: received, issued"),
+    (CSV, ("refers_to", DELETE), "refers_to", "contacts refer to companies"),
+    (CSV, ("refers_to", "exports"), "refers_to", "another connector"),
+    (CSV, ("refers_to", "epr"), "refers_to", 'did you mean "erp"?'),
+    (CSV, ("entities", {"payments": {"file": "p.csv", "id": "id", "fields": {
+        "invoice": "i", "paid_on": "d", "amount": "a"}}}), "refers_to",
+     "erp does not provide invoices"),
+    (CSV, ("missing", "delete"), "missing", "'keep' or 'remove'"),
+    (SDI, ("missing", "remove"), "missing", "unknown key"),
     (SDI, ("include_types", ["TD01"]), "include_types[0]", "should be"),
     (ERP, (*COMPANIES, "id", DELETE), "entities.companies.id", "required"),
     (ERP, (*COMPANIES, "fields", {}), "entities.companies.fields", "at least 1 entry"),
@@ -109,6 +117,14 @@ CASES = [
      "one rule only"),
     ("identity.yaml", ("auto_link_above", 0), "auto_link_above", "greater than 0"),
     ("identity.yaml", ("prefer_source", ["epr"]), "prefer_source[0]", 'did you mean "erp"?'),
+    ("identity.yaml", ("invoices", {"count_received_from": ["epr"]}),
+     "invoices.count_received_from[0]", 'did you mean "erp"?'),
+    ("identity.yaml", ("invoices", {"count_received_from": ["erp"]}),
+     "invoices.count_received_from[0]", "erp does not provide received invoices"),
+    ("identity.yaml", ("invoices", {"count_issued_from": ["sdi"]}),
+     "invoices.count_issued_from[0]", "sdi does not provide issued invoices"),
+    ("identity.yaml", ("invoices", {"count_received_from": []}),
+     "invoices.count_received_from", "at least 1 entry"),
     # metrics.yaml
     ("metrics.yaml",
      ("Spend", {"description": "d", "from": "invoices", "date": "d", "measures": ["m"]}),
@@ -243,6 +259,19 @@ def test_similar_names_that_link_on_their_own_are_a_warning(folder):
     folder.set("identity.yaml", "match", 1, "confidence", 0.95)
     assert folder.errors() == []
     assert "nobody confirming" in folder.warnings()[0]
+
+
+def test_a_crm_account_is_a_company_to_refer_to(folder):
+    folder.set("connectors/exports.yaml", "refers_to", "crm")
+    assert folder.errors() == []
+
+
+def test_the_same_kind_of_order_in_two_connectors_is_a_warning(folder):
+    order = VALID["connectors/erp.yaml"]["entities"]["purchase_orders"]
+    folder.set("connectors/exports.yaml", "entities", "purchase_orders", {
+        "file": "o.csv", "id": order["id"], "fields": order["fields"]})
+    assert folder.errors() == []
+    assert "erp has purchase_orders too" in folder.warnings()[0]
 
 
 def test_an_unchecked_tool_name_is_a_warning(folder):

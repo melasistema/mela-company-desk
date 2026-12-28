@@ -6,6 +6,10 @@ They are generated on each machine and never committed, so that no invoice is in
 An ERP exports everything it knows as CSV, and the suppliers' invoices of the last three months
 are there a second time, as FatturaPA files. That is how it is in a real company, and the two
 have to end up as one invoice.
+
+Two of them cannot be paired without a person, so that there is something to review: the ERP
+lacks the VAT number of Pulizie Demo, and has one invoice of Trasporti Demo under the day it was
+registered.
 """
 
 from __future__ import annotations
@@ -63,6 +67,10 @@ EXPORTS: Mapping[str, tuple[str, Mapping[str, str]]] = {
 }
 
 
+NO_VAT_ID = "V012"
+REGISTERED_LATER = "V004-003"
+
+
 class NotOurs(Exception):
     """The folder holds files that this generator did not write."""
 
@@ -74,7 +82,8 @@ def write(folder: Path, as_of: date) -> int:
     may be a company's own, and invented invoices must not end up among them.
     """
     data = build(as_of)
-    files = {f"erp/{name}": _export(data[entity], columns)
+    known = in_erp(data)
+    files = {f"erp/{name}": _export(known[entity], columns)
              for name, (entity, columns) in EXPORTS.items()}
     files |= {f"einvoices/{name}": xml for name, xml in einvoices(data, as_of).items()}
 
@@ -97,6 +106,18 @@ def write(folder: Path, as_of: date) -> int:
         (folder / name).write_bytes(content)
     _list(manifest, set(files))
     return len(files)
+
+
+def in_erp(data: Dataset) -> Dataset:
+    """The data as the ERP has it."""
+    def changed(row: Row) -> Row:
+        if row["source_id"] == NO_VAT_ID:
+            return row | {"vat_id": None}
+        if row["source_id"] == REGISTERED_LATER and isinstance(row["invoice_date"], date):
+            return row | {"invoice_date": row["invoice_date"] + timedelta(days=4)}
+        return row
+    return data | {entity: [changed(row) for row in data[entity]]
+                   for entity in ("companies", "invoices")}
 
 
 def _list(manifest: Path, names: set[str]) -> None:

@@ -27,8 +27,10 @@ figure in an answer is checked against them. A figure that does not match is
 flagged, and the weekly briefing falls back to its plain template instead.
 
 **One company, one record.** The same supplier in the CRM, the ERP and the
-invoice channel becomes one company, by rules you set. Doubtful matches are
-proposed to a person, never merged on their own.
+invoice channel becomes one company, by rules you set, and an invoice that
+arrives through two systems counts once. Doubtful matches are proposed to a
+person, never merged on their own, and until somebody answers you are told how
+much may be counted twice.
 
 **Documents, with the right people.** Contracts, offers, policies and e-mails
 are searchable with citations — title and page — and each folder is visible

@@ -8,7 +8,7 @@ from psycopg.conninfo import make_conninfo
 
 from mela_company_desk.cli import main
 from mela_company_desk.db.canonical import ENTITIES, SQL_TYPES, column
-from mela_company_desk.db.migrate import Migration, migrate, migrations
+from mela_company_desk.db.migrate import Migration, _apply, migrate, migrations
 from mela_company_desk.db.settings import ROLES, DatabaseError
 
 ALL = [m.name for m in migrations()]
@@ -88,3 +88,18 @@ def test_the_tables_match_the_canonical_model(db, entity):
         assert all(f"'{choice}'" in checks for choice in f.choices)
         if f.entity:
             assert f"FOREIGN KEY ({name}_id) REFERENCES core.{f.entity}(id)" in checks
+
+
+def test_invoices_that_were_there_before_0004_keep_their_source(scratch):
+    db = scratch()
+    with db.connect() as conn:
+        _apply(conn, migrations()[:3])
+        conn.execute("INSERT INTO core.companies (name) VALUES ('Test Supply S.r.l.')")
+        conn.execute(
+            "INSERT INTO core.invoices (source, source_id, company_id, direction, doc_type, "
+            "number, invoice_date, net, vat, gross, currency) SELECT 'demo', 'F1', id, "
+            "'received', 'invoice', '1', '2026-01-01', 1, 0, 1, 'EUR' FROM core.companies")
+        assert migrate(db).applied == ALL[3:]
+        assert conn.execute("SELECT source, source_id FROM core.invoice_source_ids "
+                            "JOIN core.invoices USING (source, source_id) "
+                            "WHERE invoice_id = id").fetchall() == [("demo", "F1")]

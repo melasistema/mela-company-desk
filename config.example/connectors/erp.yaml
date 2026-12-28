@@ -7,6 +7,9 @@ path: data/erp              # a relative path starts at the config folder
 delimiter: ";"
 encoding: utf-8
 schedule: daily 02:00
+# What `sync --full` no longer finds: keep it, or remove it. An export of the latest months only
+# must keep it.
+missing: keep
 entities:
   companies:
     file: anagrafica*.csv

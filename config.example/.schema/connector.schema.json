@@ -272,6 +272,28 @@
           "default": null,
           "title": "Schedule"
         },
+        "refers_to": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Refers To"
+        },
+        "missing": {
+          "default": "keep",
+          "enum": [
+            "keep",
+            "remove"
+          ],
+          "title": "Missing",
+          "type": "string"
+        },
         "kind": {
           "const": "file",
           "title": "Kind",
@@ -521,6 +543,28 @@
           "default": null,
           "title": "Schedule"
         },
+        "refers_to": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Refers To"
+        },
+        "missing": {
+          "default": "keep",
+          "enum": [
+            "keep",
+            "remove"
+          ],
+          "title": "Missing",
+          "type": "string"
+        },
         "kind": {
           "const": "rest",
           "title": "Kind",
@@ -723,6 +767,28 @@
           ],
           "default": null,
           "title": "Schedule"
+        },
+        "refers_to": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Refers To"
+        },
+        "missing": {
+          "default": "keep",
+          "enum": [
+            "keep",
+            "remove"
+          ],
+          "title": "Missing",
+          "type": "string"
         },
         "kind": {
           "const": "sql",

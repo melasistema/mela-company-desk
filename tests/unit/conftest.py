@@ -84,6 +84,7 @@ VALID = {
     },
     "connectors/exports.yaml": {
         "name": "exports", "kind": "file", "format": "csv", "path": "data",
+        "refers_to": "erp",
         "entities": {"contacts": {
             "file": "c*.csv", "id": "id", "fields": {"company": "co", "name": "name"}}},
     },

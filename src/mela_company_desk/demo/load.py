@@ -130,3 +130,5 @@ def _insert(conn: psycopg.Connection, data: Dataset) -> None:
             ids[entity] = dict(conn.execute(
                 sql.SQL("SELECT source_id, id FROM core.{} WHERE source = %s").format(
                     sql.Identifier(entity)), (SOURCE,)).fetchall())
+        cur.execute("INSERT INTO core.invoice_source_ids (source, source_id, invoice_id) "
+                    "SELECT source, source_id, id FROM core.invoices")

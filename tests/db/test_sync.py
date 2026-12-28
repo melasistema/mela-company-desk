@@ -1,79 +1,27 @@
 """``sync``: from the sources into staging, on a real database."""
 
 import os
+import re
 import shutil
-from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 import yaml
+from conftest import DAY
 from psycopg.conninfo import make_conninfo
 
-from mela_company_desk.cli import main
 from mela_company_desk.config.connectors import ConnectorBase
 from mela_company_desk.connectors import registry
 from mela_company_desk.connectors.base import RawRecord, SourceInfo, StagingRow
 from mela_company_desk.db.canonical import ENTITIES
-from mela_company_desk.db.migrate import migrate
 from mela_company_desk.demo.dataset import build
-from mela_company_desk.demo.files import with_einvoice, write
-
-EXAMPLE = Path(__file__).parents[2] / "config.example"
-DAY = date(2026, 12, 28)
-
-
-class Env:
-    def __init__(self, db, root, capsys):
-        self.db, self.root, self.capsys = db, root, capsys
-
-    def sync(self, *args, code=0):
-        self.capsys.readouterr()
-        assert main(["sync", "--dir", str(self.root), *(args or ["--all"])]) == code
-        return self.capsys.readouterr()
-
-    def rows(self, query, role="staging_writer"):
-        with self.db.connect(role) as conn:
-            return conn.execute(query).fetchall()
-
-    def state(self):
-        """Everything in staging, except which run it was."""
-        tables = [t for (t,) in self.rows(
-            "SELECT tablename FROM pg_tables WHERE schemaname = 'staging' ORDER BY 1")]
-        return {t: sorted(map(str, self.rows(f"SELECT * FROM staging.{t}"))) for t in tables}
-
-    def last(self, connector="erp"):
-        """entity → (status, read, changed, rejected, error) of the latest run."""
-        return {entity: tuple(rest) for entity, *rest in self.rows(
-            "SELECT entity, status, rows_read, rows_changed, rows_rejected, error "
-            "FROM audit.sync_runs WHERE run_id = (SELECT run_id FROM audit.sync_runs "
-            f"WHERE connector = '{connector}' ORDER BY id DESC LIMIT 1)")}
-
-    def edit(self, file, old, new, count=1):
-        path = self.root / "data" / file
-        text = path.read_text()
-        assert old in text
-        path.write_text(text.replace(old, new, count))
-
-
-@pytest.fixture
-def env(scratch, tmp_path, monkeypatch, capsys):
-    db = scratch()
-    migrate(db)
-    monkeypatch.setenv("DATABASE_URL", make_conninfo(**db.params))
-    # Another part of the config needs these, and sync does not.
-    for name in ("LOCAL_LLM_KEY", "ANTHROPIC_API_KEY", "ALERT_WEBHOOK_URL"):
-        monkeypatch.delenv(name, raising=False)
-    # Files a developer has generated in the example have other dates.
-    shutil.copytree(EXAMPLE, tmp_path / "config", ignore=shutil.ignore_patterns("data"))
-    write(tmp_path / "config/data", DAY)
-    return Env(db, tmp_path / "config", capsys)
+from mela_company_desk.demo.files import in_erp, with_einvoice, write
 
 
 def test_the_example_arrives_as_the_demo_company(env):
     out = env.sync().out
     assert "erp:    540 invoices read, 540 changed\n" in out
-    data = build(DAY)
+    data = in_erp(build(DAY))
     for entity in ("companies", "contacts", "purchase_orders", "sales_orders", "invoices",
                    "invoice_lines", "payments"):
         names = list(ENTITIES[entity])
@@ -84,6 +32,7 @@ def test_the_example_arrives_as_the_demo_company(env):
         assert found == expected, entity
 
     # What comes through SDI as well has the same figures there.
+    data = build(DAY)
     vat_ids = {r["source_id"]: r["vat_id"] for r in data["companies"]}
     numbers = {r["source_id"]: r["number"] for r in data["purchase_orders"]}
     fields = ("company", "number", "invoice_date", "due_date", "doc_type", "net", "vat", "gross",
@@ -97,14 +46,14 @@ def test_the_example_arrives_as_the_demo_company(env):
 
     assert env.last()["invoices"] == ("ok", 540, 540, 0, None)
     assert set(env.last("sdi")) == {"companies", "invoices", "invoice_lines"}
-    assert env.rows("SELECT count(*) FROM core.companies", "tool_reader") == [(0,)]
 
 
 def test_a_second_run_changes_nothing_and_an_edit_changes_one_row(env):
     env.sync()
     before = env.state()
     out = env.sync().out
-    assert out.count(" 0 changed") == len(out.splitlines()) == 10
+    assert out.count(" 0 changed") == 10 + 8  # staging, and core
+    assert not re.search(r"\b[1-9]\d* (changed|removed)", out)
     assert env.state() == before
     env.edit("erp/contatti.csv", "Demo Contact V001", "Somebody Else")
     assert "21 contacts read, 1 changed" in env.sync("erp").out

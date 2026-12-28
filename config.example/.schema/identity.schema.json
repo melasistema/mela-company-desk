@@ -8,6 +8,7 @@
         "key": {
           "enum": [
             "vat_id",
+            "tax_id",
             "iban"
           ],
           "title": "Key",
@@ -25,6 +26,38 @@
         "confidence"
       ],
       "title": "ExactRule",
+      "type": "object"
+    },
+    "Invoices": {
+      "additionalProperties": false,
+      "description": "Which connectors' invoices count. The others only complete them. Unset: all of them.",
+      "properties": {
+        "count_received_from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "count_issued_from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Invoices",
       "type": "object"
     },
     "MatchRule": {
@@ -72,6 +105,13 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "additionalProperties": false,
@@ -94,6 +134,13 @@
     "prefer_source": {
       "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema__",
       "default": []
+    },
+    "invoices": {
+      "$ref": "#/$defs/Invoices",
+      "default": {
+        "count_received_from": null,
+        "count_issued_from": null
+      }
     }
   },
   "required": [

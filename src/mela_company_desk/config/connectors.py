@@ -116,6 +116,16 @@ class ConnectorBase(Model):
     schedule: Schedule | None = None
 
 
+class MappedConnector(ConnectorBase):
+    """A kind whose file says what it provides, entity by entity."""
+
+    #: The connector whose ids this one uses for what it does not provide itself, such as an
+    #: accounting package that has payments and the invoice numbers of the ERP.
+    refers_to: Name | None = None
+    #: What happens in ``core`` to a record that a full sync no longer finds.
+    missing: Literal["keep", "remove"] = "keep"
+
+
 class SqlEntity(IncrementalMapping):
     table: Raw | None = None
     query: Raw | None = None
@@ -127,7 +137,7 @@ class SqlEntity(IncrementalMapping):
         return self
 
 
-class SqlConnector(ConnectorBase):
+class SqlConnector(MappedConnector):
     kind: Literal["sql"]
     connection: Secret
     entities: Annotated[dict[Entity, SqlEntity], Field(min_length=1)]
@@ -185,7 +195,7 @@ class RestEntity(IncrementalMapping):
     since_param: Raw | None = None
 
 
-class RestConnector(ConnectorBase):
+class RestConnector(MappedConnector):
     kind: Literal["rest"]
     base_url: Url
     auth: Annotated[
@@ -221,7 +231,7 @@ class FileEntity(EntityMapping):
     sheet: Raw | None = None
 
 
-class FileConnector(ConnectorBase):
+class FileConnector(MappedConnector):
     kind: Literal["file"]
     format: Literal["csv", "xlsx"]
     #: A folder. A relative path starts at the config folder.

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -22,9 +22,11 @@ from ..connectors.base import Setting, SourceError
 from ..connectors.registry import connector
 from ..connectors.sync import Result, describe, sync
 from ..db.migrate import migrate
-from ..db.settings import ROLES, DatabaseError, database
+from ..db.settings import ROLES, Database, DatabaseError, database
 from ..demo import files
 from ..demo.load import remove, seed
+from ..identity import review
+from ..identity.load import Loaded, Total, check, load
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -91,13 +93,35 @@ def _parser() -> argparse.ArgumentParser:
     demo.set_defaults(run=_seed)
 
     run = commands.add_parser(
-        "sync", parents=[folder], help="read the source systems into the database")
+        "sync", parents=[folder],
+        help="read the source systems, and load what they hold as one company's data")
     which = run.add_mutually_exclusive_group(required=True)
     which.add_argument("connector", nargs="?", help="the name of one connector")
     which.add_argument("--all", action="store_true", help="every enabled connector")
     run.add_argument("--full", action="store_true",
                      help="read everything again, and note which records are gone")
     run.set_defaults(run=_sync)
+
+    identity = commands.add_parser(
+        "identity", help="records that may be the same company or invoice")
+    steps = identity.add_subparsers(metavar="ACTION", required=True)
+    steps.add_parser("review", help="list the matches that wait for a person"
+                     ).set_defaults(run=_review)
+
+    decision = argparse.ArgumentParser(add_help=False, parents=[folder])
+    decision.add_argument("--by", metavar="NAME", help="who decided, for the record")
+    for action, same, text in (("accept", True, "they are the same"),
+                               ("reject", False, "they are not, and are not suggested again")):
+        step = steps.add_parser(action, parents=[decision], help=text)
+        step.add_argument("numbers", metavar="N", type=int, nargs="+",
+                          help="a number that `identity review` shows")
+        step.set_defaults(run=_answer, same=same)
+    for action, same, text in (("link", True, "any two records are the same"),
+                               ("separate", False, "any two records are not the same")):
+        step = steps.add_parser(action, parents=[decision], help=text)
+        for name in ("a", "b"):
+            step.add_argument(name, metavar=name.upper(), help="a record, such as erp:V001")
+        step.set_defaults(run=_settle, same=same)
     return parser
 
 
@@ -270,10 +294,13 @@ def _sync(args: argparse.Namespace) -> int:
     failed = False
     try:
         db = database()
+        check(db)
         for name in names:
             result = sync(db, config.connectors[name], Setting(config.company, folder), args.full)
             _report(result)
             failed = failed or result.error is not None
+        # Also after a failure: what the last good sync left in staging is still there.
+        _report_load(load(db, config))
     except DatabaseError as e:
         _error(str(e))
         return 1
@@ -298,3 +325,111 @@ def _report(result: Result) -> None:
         print(f"warning: {name}: {more}{where}", file=sys.stderr)
     if result.error is not None:
         _error(f"{name}: {result.error}; nothing of it was changed")
+
+
+def _report_load(result: Loaded) -> None:
+    for entity, count in result.counts.items():
+        print(f"core: {count.rows:6} {entity}, {count.changed} changed"
+              + (f", {count.removed} removed" if count.removed else ""))
+    joined = [f"{number} {entity}" for entity, number in result.joined.items() if number]
+    if joined:
+        print(f"core: known by more than one record: {', '.join(joined)}")
+    if result.orders_not_found:
+        print(f"core: {result.orders_not_found} invoices name an order that was not found")
+    for source, number in sorted(result.kept.items()):
+        print(f"core: kept {number} records that are gone from {source}")
+    for source in result.unknown_sources:
+        print(f"warning: core: {source} has data here and no file in connectors/; it was kept",
+              file=sys.stderr)
+    for problem in result.problems[:_SHOWN]:
+        print(f"warning: core: {problem}", file=sys.stderr)
+    if len(result.problems) > _SHOWN:
+        print(f"warning: core: {len(result.problems) - _SHOWN} more like these; "
+              "see audit.load_runs", file=sys.stderr)
+    if result.not_counted:
+        print(f"core: not counted, because no counting source has them: "
+              f"{_totals(result.not_counted)}"
+              + (f"; {result.not_counted_alike} look like one that has another number or date"
+                 if result.not_counted_alike else ""))
+    if result.suggestions:
+        print(f"core: {_plural(result.suggestions, 'match', 'matches')} to confirm: "
+              "mela-company-desk identity review"
+              + (f"\ncore: until then these may be counted twice: {_totals(result.doubtful)}"
+                 if result.doubtful else ""))
+
+
+def _plural(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
+
+
+def _totals(totals: Mapping[tuple[str, str], Total]) -> str:
+    return "; ".join(f"{_plural(total.invoices, 'invoice', 'invoices')} {direction}, "
+                     f"net {total.net:.2f} {currency}"
+                     for (direction, currency), total in sorted(totals.items(), reverse=True))
+
+
+_REASONS = {
+    "vat_id": "the same VAT number", "tax_id": "the same tax code", "iban": "the same IBAN",
+    "name": "a similar name", "account": "one belongs to the other in the CRM",
+    "amounts": "the same amounts, with another number or date",
+    "number": "the same number, with another date or other amounts",
+}
+_BUT = {"_other_tax_id": ", but different tax codes", "_several": ", but others fit as well"}
+
+
+def _review(args: argparse.Namespace) -> int:
+    try:
+        waiting = review.pending(database())
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    if not waiting:
+        print("no match is waiting")
+        return 0
+    for match in waiting:
+        reason, but = match.reason, ""
+        for ending, text in _BUT.items():
+            if reason.endswith(ending):
+                reason, but = reason.removesuffix(ending), text
+        sure = "" if match.confidence is None else f" (confidence {match.confidence:g})"
+        print(f"{match.number:4}  {_REASONS.get(reason, reason)}{but}{sure}")
+        for side in (match.a, match.b):
+            print(f"      {side.key.source}:{side.key.source_id}  {_describe(side)}")
+        if match.doubtful:
+            print(f"      counted twice if they are the same: {_totals(match.doubtful)}")
+    print("If they are the same: mela-company-desk identity accept N. "
+          "If not: mela-company-desk identity reject N")
+    return 0
+
+
+def _describe(side: review.Side) -> str:
+    row = side.row
+    if side.key.entity == "invoices":
+        return (f"{side.company}: {row.get('number')} of {row.get('invoice_date')}, "
+                f"gross {row.get('gross')} {row.get('currency') or ''}".rstrip())
+    vat_id = f"VAT {row['vat_id']}" if row.get("vat_id") else "no VAT number"
+    return ", ".join(str(v) for v in (row.get("name"), row.get("city"), vat_id) if v)
+
+
+def _answer(args: argparse.Namespace) -> int:
+    return _decide(args, lambda db, config: review.answer(
+        db, config, args.numbers, args.same, args.by))
+
+
+def _settle(args: argparse.Namespace) -> int:
+    return _decide(args, lambda db, config: review.settle(
+        db, config, args.a, args.b, args.same, args.by))
+
+
+def _decide(args: argparse.Namespace, action: Callable[[Database, Config], Loaded]) -> int:
+    config, problems = inspect(config_dir(args.dir), offline=True)
+    if errors := [p for p in problems if p.level == "error"]:
+        for problem in errors:
+            print(f"error: {problem}", file=sys.stderr)
+        return 1
+    try:
+        _report_load(action(database(), config))
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    return 0

@@ -6,7 +6,14 @@ from collections.abc import Iterable, Iterator
 
 from ..db.canonical import ENTITIES, MEASURES, Field
 from ..demo import SOURCE as DEMO
-from .connectors import EinvoiceConnector, EntityMapping, FieldSource, TransformStep
+from .connectors import (
+    ConnectorBase,
+    EinvoiceConnector,
+    EntityMapping,
+    FieldSource,
+    MappedConnector,
+    TransformStep,
+)
 from .errors import Problem, suggestion
 from .loader import Config
 
@@ -16,6 +23,8 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
     one mistake in a file is not reported again wherever the file is named."""
     return [
         *_mappings(config),
+        *_references(config, connectors),
+        *_orders(config),
         *_metrics(config),
         *_identity(config, connectors),
         *_providers(config),
@@ -57,6 +66,55 @@ def _mappings(config: Config) -> Iterator[Problem]:
                        if field.must_be_mapped and f not in mapping.fields]
             if missing:
                 yield Problem(file, path, f"{entity} also needs: {', '.join(missing)}")
+
+
+#: A company is also known by its CRM account.
+_FOUND_IN = {"companies": ("companies", "accounts")}
+
+
+def _provides(connector: ConnectorBase) -> set[str]:
+    if isinstance(connector, EinvoiceConnector):
+        return {"companies", "invoices", "invoice_lines"}
+    return set(getattr(connector, "entities", {}))
+
+
+def _references(config: Config, connectors: set[str]) -> Iterator[Problem]:
+    """A record that refers to another one says whose ids it uses, if they are not its own."""
+    for name, connector in config.connectors.items():
+        if not isinstance(connector, MappedConnector):
+            continue
+        file, own = f"connectors/{name}.yaml", _provides(connector)
+        needed: dict[str, str] = {}
+        for entity in getattr(connector, "entities", {}):
+            for field in ENTITIES[entity].values():
+                if (field.entity and field.must_be_mapped
+                        and not own.intersection(_FOUND_IN.get(field.entity, (field.entity,)))):
+                    needed.setdefault(field.entity, entity)
+        other = connector.refers_to
+        if other is None:
+            for target, entity in needed.items():
+                yield Problem(file, "refers_to",
+                              f"is required: {entity} refer to {target}, which this connector does "
+                              "not provide; name the connector whose ids they are")
+        elif other == name:
+            yield Problem(file, "refers_to", "should be another connector")
+        elif other not in connectors:
+            yield Problem(file, "refers_to", _unknown("connector", other, connectors))
+        elif other in config.connectors:
+            theirs = _provides(config.connectors[other])
+            for target in needed:
+                if theirs and not theirs.intersection(_FOUND_IN.get(target, (target,))):
+                    yield Problem(file, "refers_to", f"{other} does not provide {target}")
+
+
+def _orders(config: Config) -> Iterator[Problem]:
+    for entity in ("purchase_orders", "sales_orders"):
+        names = [name for name, c in config.connectors.items()
+                 if c.enabled and entity in _provides(c)]
+        for name in names[1:]:
+            yield Problem(f"connectors/{name}.yaml", f"entities.{entity}",
+                          f"{names[0]} has {entity} too; the same order in both would count twice",
+                          "warning")
 
 
 def _source(source: FieldSource, field: Field) -> Iterator[str]:
@@ -110,6 +168,19 @@ def _identity(config: Config, connectors: set[str]) -> Iterator[Problem]:
         if name not in connectors:
             yield Problem("identity.yaml", f"prefer_source[{i}]",
                           _unknown("connector", name, connectors))
+    for direction in ("received", "issued"):
+        path = f"invoices.count_{direction}_from"
+        for i, name in enumerate(config.identity.invoices.counted(direction) or []):
+            if name not in connectors:
+                yield Problem("identity.yaml", f"{path}[{i}]",
+                              _unknown("connector", name, connectors))
+                continue
+            connector = config.connectors.get(name)
+            provides = _provides(connector) if connector else set()
+            if (provides and "invoices" not in provides) or (
+                    getattr(connector, "direction", direction) != direction):
+                yield Problem("identity.yaml", f"{path}[{i}]",
+                              f"{name} does not provide {direction} invoices")
     for i, rule in enumerate(config.identity.match):
         if rule.key == "name" and rule.confidence >= config.identity.auto_link_above:
             yield Problem(

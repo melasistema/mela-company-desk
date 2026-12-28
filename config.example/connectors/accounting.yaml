@@ -5,6 +5,7 @@ kind: sql
 enabled: false              # checked, but never run; the example has no database to reach
 connection: ${ERP_DATABASE_URL}
 schedule: every 15m
+refers_to: erp              # the invoice numbers in it are the ids of that connector
 entities:
   payments:
     query: SELECT id, invoice_no, paid_on, amount, updated_at FROM payments

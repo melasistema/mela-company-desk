@@ -22,8 +22,7 @@ cp -r config.example config        # the fictional demo company, or see "Starter
 docker compose up -d --build       # the database and the app container
 docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files   # its source files
 docker compose exec app mela-company-desk db migrate   # its tables and roles
-docker compose exec app mela-company-desk db seed      # the demo company's data
-docker compose exec app mela-company-desk sync --all   # the same company, from its files
+docker compose exec app mela-company-desk sync --all   # read them, and load the demo company
 
 python3 -m venv .venv              # for the editor, lint and unit tests
 source .venv/bin/activate
@@ -52,6 +51,10 @@ docstrings are wrapped by hand, and the formatter would unwrap them.
 
 ### Demo data
 
+There are two ways to get the demo company into the database, and a database
+holds one of them at a time. `sync` reads it from files, as in real use (see
+"Reading the sources"). `db seed` needs no files and leaves nothing to review.
+
 `db seed` fills a local database with two years of a fictional company's
 orders, invoices and payments, dated back from today. It includes situations
 with a known answer, such as late payers and an invoice sent twice; they are
@@ -63,7 +66,8 @@ docker compose exec app mela-company-desk db seed --remove    # take it out
 ```
 
 It refuses a database that holds any other data. Every demo row has the source
-`demo`, a name no connector may use.
+`demo`, a name no connector may use, and `sync` refuses to load anything beside
+them until they are removed.
 
 ### Reading the sources
 
@@ -88,7 +92,27 @@ docker compose exec app mela-company-desk sync erp --full     # and note what is
 ```
 
 Rows that could not be read are in `staging.<connector>_rejected`, and every run
-is in `audit.sync_runs`. Nothing goes from `staging` into `core` yet.
+is in `audit.sync_runs`.
+
+### One company, one invoice
+
+Every `sync` ends by loading `core` from all of `staging`, by the rules in
+`identity.yaml`, and `audit.load_runs` keeps the result. Matches that are not
+certain wait for a person:
+
+```bash
+docker compose exec app mela-company-desk identity review
+docker compose exec app mela-company-desk identity accept 1 2     # they are the same
+docker compose exec app mela-company-desk identity reject 3       # they are not
+docker compose exec app mela-company-desk identity separate erp:V012 sdi:IT00000120007
+```
+
+The demo files hold two on purpose: a supplier whose VAT number the ERP lacks,
+and an invoice that the ERP has under the day it was registered.
+
+`core` is worked out again on every load, except for what people decided. That is
+only in `core.match_decisions`, so a backup has to include the database and not
+just the sources.
 
 A folder outside the config folder has to be mounted into the container,
 read-only. Put it in a `docker-compose.override.yml`:
