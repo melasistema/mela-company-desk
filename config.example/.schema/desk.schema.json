@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Tool",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "args": {
+          "default": {},
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "title": "Args",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "Button": {
+      "oneOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/Action"
+        }
+      ]
+    },
+    "Section": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/Titles"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/Button"
+          },
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "actions"
+      ],
+      "title": "Section",
+      "type": "object"
+    },
+    "Titles": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "en",
+          "it"
+        ]
+      },
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "sections": {
+      "items": {
+        "$ref": "#/$defs/Section"
+      },
+      "minItems": 1,
+      "title": "Sections",
+      "type": "array"
+    },
+    "company_page": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Button"
+      },
+      "title": "Company Page",
+      "type": "array"
+    }
+  },
+  "required": [
+    "sections"
+  ],
+  "title": "Desk",
+  "type": "object"
+}

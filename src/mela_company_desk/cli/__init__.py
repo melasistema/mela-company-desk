@@ -11,10 +11,11 @@ import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .. import __version__, evaluation
+from .. import __version__, evaluation, i18n
 from ..agent.loop import Answer, ask
 from ..config import config_dir, inspect
 from ..config.errors import suggestion
@@ -34,6 +35,7 @@ from ..identity.load import Loaded, Total, check, load
 from ..metrics.views import definitions
 from ..providers import Provider, ProviderError, provider
 from ..tools import declared
+from ..tools.desk import Desk, Order
 from ..tools.registry import Caller, Registry, Tool
 
 
@@ -172,6 +174,24 @@ def _parser() -> argparse.ArgumentParser:
                            "(default: every tool is allowed)")
     call.add_argument("--lang", metavar="L", help="the language of the notes in the result")
     call.set_defaults(run=_call)
+
+    desk = commands.add_parser(
+        "desk", parents=[folder],
+        help="the buttons of desk.yaml: list them, or show the list behind one")
+    desk.add_argument("button", nargs="?", help="its name; without one, the buttons are listed")
+    desk.add_argument("arguments", nargs="?", default="{}", metavar="JSON",
+                      help="what it asks for, such as '{\"days\": 60}'")
+    desk.add_argument("--sort", metavar="COLUMN", help="sort by this column, by its name in --json")
+    desk.add_argument("--desc", action="store_true", help="the highest first")
+    output = desk.add_mutually_exclusive_group()
+    output.add_argument("--page", metavar="N", type=_times, default=1, help="100 rows each")
+    output.add_argument("--csv", metavar="FILE", help="write the whole list to a new file")
+    desk.add_argument("--json", action="store_true", help="print it as the app gets it")
+    desk.add_argument("--as", dest="roles", metavar="ROLE", action="append",
+                      help="try it with a role of roles.yaml; repeat for several "
+                           "(default: every button is allowed)")
+    desk.add_argument("--lang", metavar="L", help="the language of titles, headings and notes")
+    desk.set_defaults(run=_desk)
     return parser
 
 
@@ -673,6 +693,123 @@ def _call(args: argparse.Namespace) -> int:
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
+
+
+def _desk(args: argparse.Namespace) -> int:
+    if args.desc and not args.sort:
+        _error("--desc goes with --sort")
+        return 2
+    if args.csv and args.json:
+        _error("choose --csv or --json")
+        return 2
+    try:
+        arguments = json.loads(args.arguments)
+    except ValueError:
+        arguments = None
+    if not isinstance(arguments, dict):
+        _error("the arguments should be a JSON object, such as '{\"days\": 60}'")
+        return 2
+    config = _config(args)
+    if config is None:
+        return 1
+    if config.desk is None:
+        _error(f"{config.dir} has no desk.yaml, which says what buttons there are")
+        return 1
+    caller = _caller(args, config, "cli")
+    if caller is None:
+        return 2
+    order = Order(args.sort, args.desc) if args.sort else None
+    try:
+        desk = Desk(config, Registry(config, database()))
+        if not args.button:
+            layout = desk.layout(caller)
+            if args.json:
+                print(json.dumps(layout, indent=2, ensure_ascii=False, default=str))
+            else:
+                _show_buttons(layout, caller.language)
+            return 0
+        if args.csv:
+            # Before the query: a file that cannot be written should not cost one.
+            if Path(args.csv).exists():
+                _error(f"{args.csv} is already there; choose another name")
+                return 1
+            outcome = desk.export(caller, args.button, arguments, order)
+        else:
+            outcome = desk.run(caller, args.button, arguments, args.page, order)
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    if not outcome.ok:
+        error = json.loads(outcome.content)["error"]
+        _error(error)
+        if outcome.reason and outcome.reason != error:
+            print(f"       {outcome.reason}", file=sys.stderr)
+        return 1
+    if args.csv:
+        try:
+            with open(args.csv, "x", encoding="utf-8", newline="") as file:
+                file.write(outcome.content)
+        except OSError as e:
+            _error(f"cannot write {args.csv} ({e.strerror})")
+            return 1
+        print(args.csv)
+    elif args.json:
+        print(json.dumps(json.loads(outcome.content), indent=2, ensure_ascii=False))
+    else:
+        _show_list(json.loads(outcome.content), caller.language)
+    return 0
+
+
+def _show_buttons(layout: Mapping[str, Any], language: str) -> None:
+    groups = [(section["title"], section["buttons"]) for section in layout["sections"]]
+    if layout["company_page"]:
+        groups.append((t(language, "desk.company_page"), layout["company_page"]))
+    for title, buttons in groups:
+        print(title)
+        for button in buttons:
+            asks = ", ".join(
+                param["name"] + ("" if param["required"] else "?") for param in button["params"])
+            print(f"  {button['name']}  {button['title']}" + (f"  ({asks})" if asks else ""))
+
+
+#: Characters of one cell in the terminal. --csv and --json have them all.
+_WIDEST = 40
+
+
+def _show_list(found: Mapping[str, Any], language: str) -> None:
+    columns = found["columns"]
+
+    def cell(value: Any, kind: str) -> str:
+        if value is None:
+            return ""
+        if kind == "boolean":
+            return t(language, "common.yes" if value else "common.no")
+        if kind == "number":
+            return i18n.number(Decimal(str(value)), language)
+        text = ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+        # A name from a source must not break the lines, or steer the terminal.
+        text = "".join(c if c.isprintable() else " " for c in text)
+        return text if len(text) <= _WIDEST else text[:_WIDEST - 1] + "…"
+
+    print(found["title"])
+    rows = [[column["title"] for column in columns]]
+    rows += [[cell(row[c["name"]], c["type"]) for c in columns] for row in found["rows"]]
+    widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
+    right = [column["type"] in ("number", "integer", "company") for column in columns]
+    if found["rows"]:
+        for row in rows:
+            print("  ".join(text.rjust(width) if to_right else text.ljust(width) for
+                            text, width, to_right in zip(row, widths, right, strict=True)).rstrip())
+    print(i18n.count(language, found["count"], "row")
+          + (f", {t(language, 'desk.page', page=found['page'], pages=found['pages'])}"
+             if found["pages"] > 1 else ""))
+    titles = {column["name"]: column["title"] for column in columns}
+    for total in found["totals"]:
+        sums = ", ".join(f"{titles[name]} {cell(value, 'number')}"
+                         for name, value in total["sums"].items())
+        print(f"{t(language, 'desk.total', currency=total['currency'] or '').rstrip()}: {sums}")
+    for note in found.get("notes", []):
+        print(note)
 
 
 def _show(tool: Tool[Any]) -> None:

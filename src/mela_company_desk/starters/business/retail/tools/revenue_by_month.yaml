@@ -1,11 +1,14 @@
 # yaml-language-server: $schema=../.schema/tool.schema.json
 name: revenue_by_month
+title: { en: Revenue by month, it: Fatturato per mese }
 description: Revenue from all customers, month by month. Use for "how are sales developing".
 params:
-  months_back: { type: integer, min: 1, max: 36, default: 12 }
+  months_back: { type: integer, min: 1, max: 36, default: 12, title: { en: Last months, it: Ultimi mesi } }
 sql: |
-  SELECT date_trunc('month', invoice_date)::date AS month, currency, sum(net) AS net
+  SELECT date_trunc('month', invoice_date)::date AS month, currency, sum(net) AS net,
+      bool_or(unconfirmed) AS unconfirmed
   FROM core.v_customer_revenue
   WHERE invoice_date >= (current_date - make_interval(months => :months_back))
   GROUP BY 1, 2 ORDER BY 1, 2
 limit: 40
+totals: [net]

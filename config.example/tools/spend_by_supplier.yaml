@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+name: spend_by_supplier
+title: { en: Spend by supplier, it: Spesa per fornitore }
+for: desk
+description: What we spent with each supplier over some months, credit notes deducted.
+params:
+  months_back: { type: integer, min: 1, max: 120, default: 12, title: { en: Last months, it: Ultimi mesi } }
+sql: |
+  SELECT company_id, company, count(*) FILTER (WHERE doc_type = 'invoice') AS invoices,
+      sum(net) AS net, sum(vat) AS vat, sum(gross) AS gross, currency,
+      bool_or(unconfirmed) AS unconfirmed
+  FROM core.v_supplier_spend
+  WHERE invoice_date >= (current_date - make_interval(months => :months_back))
+  GROUP BY company_id, company, currency ORDER BY net DESC, company_id
+totals: [net, vat, gross]

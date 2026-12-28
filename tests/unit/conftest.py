@@ -62,6 +62,13 @@ VALID = {
         "guidance": [{"when": "it is about months", "use": "by_month"}],
         "tools": {"disabled": [], "descriptions": {"by_month": "Spend by month."}},
     },
+    "desk.yaml": {
+        "sections": [{"title": {"it": "Acquisti"}, "actions": [
+            "by_month",
+            {"tool": "top_suppliers", "title": {"it": "Primi"}, "args": {"months_back": 12}}]}],
+        "company_page": [
+            {"tool": "supplier_spend", "title": {"it": "Spesa"}, "args": {"months_back": 12}}],
+    },
     "connectors/erp.yaml": {
         "name": "erp", "kind": "sql", "connection": "${ERP_URL}", "schedule": "every 15m",
         "entities": {
@@ -99,8 +106,9 @@ VALID = {
         "direction": "received",
     },
     "tools/by_month.yaml": {
-        "name": "by_month", "description": "Spend by month.",
-        "params": {"months": {"type": "integer", "min": 1, "max": 36, "default": 3}},
+        "name": "by_month", "title": {"it": "Per mese"}, "description": "Spend by month.",
+        "params": {"months": {"type": "integer", "min": 1, "max": 36, "default": 3,
+                              "title": {"it": "Mesi"}}},
         "sql": "SELECT net::text, currency FROM core.v_supplier_spend "
                "WHERE m < :months AND x <> ':no'",
     },

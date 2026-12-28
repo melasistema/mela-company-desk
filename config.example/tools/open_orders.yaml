@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+# Every system has its own words for a finished order. Put those of yours in the list, in lower
+# case: an order with any other status, or with none, is shown.
+name: open_orders
+title: { en: Open orders, it: Ordini aperti }
+for: desk
+description: Purchase or sales orders that are not finished.
+params:
+  company: { type: company, optional: true }
+  direction: { type: string, choices: [sales, purchase], default: sales, title: { en: Sales or purchase, it: Vendita o acquisto } }
+sql: |
+  SELECT company_id, company, number, order_date, status, total_net, currency
+  FROM core.v_orders
+  WHERE direction = :direction
+    AND (:company IS NULL OR company_id = :company)
+    AND coalesce(lower(status), '') NOT IN
+      ('closed', 'completed', 'cancelled', 'evaso', 'chiuso', 'annullato')
+  ORDER BY order_date, id
+totals: [total_net]

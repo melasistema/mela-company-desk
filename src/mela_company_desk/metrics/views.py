@@ -17,7 +17,10 @@ from ..db.canonical import ENTITIES, column
 from ..db.settings import DatabaseError
 
 OPEN_INVOICES = "v_open_invoices"
-OPEN_AMOUNTS = frozenset({"gross", "paid", "outstanding"})
+COMPANIES = "v_companies"
+ORDERS = "v_orders"
+#: The columns of the built-in views that hold money.
+AMOUNTS = frozenset({"gross", "paid", "outstanding", "total_net"})
 
 # In a match that waits for a person, this is the one that would no longer count.
 _UNCONFIRMED = """EXISTS (
@@ -45,6 +48,50 @@ SELECT * FROM (
 ) open_invoices
 WHERE outstanding * CASE doc_type WHEN 'credit_note' THEN -1 ELSE 1 END > 0"""
 
+# What a company is follows from its documents, and `systems` are the connectors that know it.
+_COMPANIES = """
+SELECT c.id AS company_id, c.name AS company, c.vat_id, c.tax_id, c.country, c.city, c.email,
+    c.phone,
+    EXISTS (SELECT FROM core.invoices i WHERE i.company_id = c.id AND i.direction = 'received')
+        OR EXISTS (SELECT FROM core.purchase_orders o WHERE o.company_id = c.id) AS is_supplier,
+    EXISTS (SELECT FROM core.invoices i WHERE i.company_id = c.id AND i.direction = 'issued')
+        OR EXISTS (SELECT FROM core.sales_orders o WHERE o.company_id = c.id) AS is_customer,
+    s.systems,
+    coalesce(s.crm_only, false) AS crm_only,
+    a.crm_owner, a.crm_status,
+    c.id IN (
+        SELECT unnest(ARRAY[x.company_id, y.company_id]) FROM core.match_suggestions m
+        JOIN core.company_source_ids x ON (x.source, x.entity, x.source_id)
+            = (m.source_a, m.entity_a, m.source_id_a)
+        JOIN core.company_source_ids y ON (y.source, y.entity, y.source_id)
+            = (m.source_b, m.entity_b, m.source_id_b)
+        WHERE x.company_id <> y.company_id) AS may_be_double
+FROM core.companies c
+LEFT JOIN (
+    SELECT company_id, array_agg(DISTINCT source ORDER BY source) AS systems,
+        bool_and(entity = 'accounts') AS crm_only
+    FROM core.company_source_ids GROUP BY company_id) s ON s.company_id = c.id
+LEFT JOIN (
+    SELECT company_id, string_agg(DISTINCT owner, ', ' ORDER BY owner) AS crm_owner,
+        string_agg(DISTINCT status, ', ' ORDER BY status) AS crm_status
+    FROM core.accounts GROUP BY company_id) a ON a.company_id = c.id"""
+
+# An id is unique within a direction only.
+_ORDERS = """
+SELECT o.id, o.direction, o.company_id, c.name AS company, o.number, o.order_date, o.currency,
+    o.total_net, o.status
+FROM (
+    SELECT 'purchase' AS direction, id, company_id, number, order_date, currency, total_net, status
+    FROM core.purchase_orders
+    UNION ALL
+    SELECT 'sales', id, company_id, number, order_date, currency, total_net, status
+    FROM core.sales_orders) o
+JOIN core.companies c ON c.id = o.company_id"""
+
+#: The views that metrics.yaml does not declare.
+BUILT_IN: Mapping[str, sql.Composable] = {
+    OPEN_INVOICES: sql.SQL(_OPEN), COMPANIES: sql.SQL(_COMPANIES), ORDERS: sql.SQL(_ORDERS)}
+
 
 def view(metric: str) -> str:
     return f"v_{metric}"
@@ -54,7 +101,7 @@ def definitions(metrics: Metrics) -> dict[str, sql.Composable]:
     """Every view, by its name in ``core``."""
     found: dict[str, sql.Composable] = {
         view(name): _compile(metric) for name, metric in metrics.root.items()}
-    return found | {OPEN_INVOICES: sql.SQL(_OPEN)}
+    return {**found, **BUILT_IN}
 
 
 def _compile(metric: Metric) -> sql.Composable:

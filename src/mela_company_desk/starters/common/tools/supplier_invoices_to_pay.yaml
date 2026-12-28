@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+# With those already late, and those without a due date at the end.
+name: supplier_invoices_to_pay
+title: { en: Supplier invoices to pay, it: Fatture fornitori da pagare }
+for: desk
+description: Unpaid supplier invoices that are late or due within some days.
+params:
+  company: { type: company, optional: true }
+  days: { type: integer, min: 0, max: 365, default: 30, title: { en: Due within (days), it: In scadenza entro (giorni) } }
+sql: |
+  SELECT company_id, company, number, invoice_date, due_date, days_overdue, gross,
+      paid::numeric(14,2) AS paid, outstanding, currency, unconfirmed, paid_in_other_currency
+  FROM core.v_open_invoices
+  WHERE direction = 'received' AND doc_type = 'invoice'
+    AND (:company IS NULL OR company_id = :company)
+    AND (due_date IS NULL OR due_date <= current_date + :days)
+  ORDER BY due_date NULLS LAST, id
+totals: [outstanding]

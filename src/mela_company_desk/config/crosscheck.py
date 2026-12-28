@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
+from typing import Any
 
 from ..db.canonical import ENTITIES, MEASURES, Field
 from ..demo import SOURCE as DEMO
@@ -23,7 +24,7 @@ BUILT_ON = {
     "supplier_spend": ("received", ("supplier_spend", "top_suppliers", "spend_trend")),
     "customer_revenue": ("issued", ("customer_revenue", "top_customers")),
 }
-RESERVED = ("open_invoices",)
+RESERVED = ("open_invoices", "companies", "orders")
 
 
 def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Problem]:
@@ -43,6 +44,7 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
         *_roles(config, tools | NAMES),
         *_tools(config, NAMES),
         *_instructions(config, tools | NAMES),
+        *_desk(config, tools),
     ]
 
 
@@ -303,18 +305,31 @@ def _roles(config: Config, tools: set[str]) -> Iterator[Problem]:
 
 def _tools(config: Config, built_in: frozenset[str]) -> Iterator[Problem]:
     # Imported here: only a folder with tools needs the SQL parser.
-    from ..metrics.views import OPEN_AMOUNTS, OPEN_INVOICES, view
-    from ..tools.sql_check import problems
+    from ..metrics.views import AMOUNTS, BUILT_IN, view
+    from ..tools.sql_check import problems, returned
 
     metrics = config.metrics.root if config.metrics else None
-    views = None if metrics is None else {*map(view, metrics), OPEN_INVOICES}
-    amounts = OPEN_AMOUNTS.union(*(metric.measures for metric in (metrics or {}).values()))
+    views = None if metrics is None else {*map(view, metrics), *BUILT_IN}
+    amounts = AMOUNTS.union(*(metric.measures for metric in (metrics or {}).values()))
     for name, tool in config.tools.items():
         file = f"tools/{name}.yaml"
         if name in built_in:
             yield Problem(file, "name", "there is a built-in tool with this name; choose another")
-        for level, message in problems(tool.sql, views, amounts):
+        found = list(problems(tool.sql, views, amounts))
+        for level, message in found:
             yield Problem(file, "sql", message, level)
+        if any(level == "error" for level, _ in found):
+            continue
+        columns = returned(tool.sql)
+        if columns is not None:
+            for path, names in (("totals", tool.totals), ("columns", tool.columns)):
+                for name in names:
+                    if name not in columns:
+                        yield Problem(file, path, f"the SQL returns no column {name}"
+                                                  f"{suggestion(name, columns)}")
+            if amounts.intersection(tool.totals) and "currency" not in columns:
+                yield Problem(file, "totals", "the SQL should also return `currency`, or amounts "
+                                              "in different currencies would be added up")
 
 
 def _instructions(config: Config, tools: set[str]) -> Iterator[Problem]:
@@ -325,8 +340,108 @@ def _instructions(config: Config, tools: set[str]) -> Iterator[Problem]:
     for path, name in named:
         if name in choices.disabled:
             yield Problem("instructions.yaml", path, f'the tool "{name}" is disabled below')
+        elif name in config.tools and config.tools[name].for_ == "desk":
+            yield Problem("instructions.yaml", path,
+                          f'the model does not see "{name}", which is `for: desk`')
     named += [(f"tools.disabled[{i}]", name) for i, name in enumerate(choices.disabled)]
     named += [(f"tools.descriptions.{name}", name) for name in choices.descriptions]
     for path, name in named:
         if name not in tools:
             yield Problem("instructions.yaml", path, _unknown("tool", name, tools))
+
+
+def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
+    from ..tools import BUILT_IN as BUILT_IN_TOOLS
+    from ..tools import declared
+    from ..tools.desk import wrong_args
+    from ..tools.registry import Tool
+
+    actions = list(config.desk.actions()) if config.desk else []
+    used = {action.tool for _, _, action in actions}
+    for name, own in config.tools.items():
+        if own.for_ == "desk" and name not in used:
+            yield Problem(f"tools/{name}.yaml", "for", "no button in desk.yaml shows it", "warning")
+    if config.desk is None:
+        return
+
+    for i, section in enumerate(config.desk.sections):
+        yield from _titles(config, "desk.yaml", f"sections[{i}].title", section.title)
+
+    built_in = {tool.name: tool for tool in BUILT_IN_TOOLS}
+    disabled = config.instructions.tools.disabled if config.instructions else []
+    metrics = config.metrics.root if config.metrics else None
+    seen: dict[str, object] = {}
+    checked: set[str] = set()
+    for path, place, action in actions:
+        name = action.tool
+        if seen.setdefault(action.id, action) != action:
+            yield Problem("desk.yaml", path, f'another button is called "{action.id}"; give this '
+                                             "one a `name` of its own")
+        if name in disabled:
+            yield Problem("desk.yaml", path, f'the tool "{name}" is disabled in instructions.yaml')
+        if name in config.tools:
+            own = config.tools[name]
+            tool: Tool[Any] | None = declared.tool(own) if _readable(own.sql) else None
+            if own.for_ == "assistant":
+                yield Problem("desk.yaml", path, f'"{name}" is `for: assistant`, not for a button')
+            if name not in checked:
+                checked.add(name)
+                fixed = {arg for _, _, a in actions if a.tool == name for arg in a.args}
+                yield from _own_titles(config, name, fixed)
+            title = action.title or own.title
+        elif name in tools:
+            continue  # what is wrong with its file was said
+        elif name in built_in:
+            tool, title = built_in[name], action.title
+            if built_in[name].table is None:
+                known = [t.name for t in BUILT_IN_TOOLS if t.table]
+                yield Problem("desk.yaml", path, f'the result of "{name}" is not one list, so it '
+                                                 f"cannot be a button (of the built-in tools, "
+                                                 f"these can: {', '.join(known)})")
+                continue
+            for metric in built_in[name].metrics:
+                if metrics is not None and metric not in metrics:
+                    yield Problem("desk.yaml", path,
+                                  f'"{name}" needs the metric {metric}, which is not declared')
+        else:
+            yield Problem("desk.yaml", path, _unknown("tool", name, {*tools, *built_in}))
+            continue
+        if title is None:
+            yield Problem("desk.yaml", path, f'"{name}" has no title; give one to the button'
+                          + (" or the tool" if name in config.tools else ""))
+        elif action.title:
+            yield from _titles(config, "desk.yaml", f"{path}.title", action.title)
+        if tool is None:
+            continue
+        if place is None and (tool.company is None or tool.company in action.args):
+            yield Problem("desk.yaml", path,
+                          f'"{name}" does not ask for a company, so it cannot be on its page')
+        for arg, message in wrong_args(action, tool):
+            yield Problem("desk.yaml", f"{path}.args" + (f".{arg}" if arg else ""), message)
+
+
+def _readable(sql: str) -> bool:
+    from ..tools.sql_check import problems
+
+    return not any(level == "error" for level, _ in problems(sql, None, ()))
+
+
+def _own_titles(config: Config, name: str, fixed: set[str]) -> Iterator[Problem]:
+    """The titles in the file of a tool that is a button."""
+    tool, file = config.tools[name], f"tools/{name}.yaml"
+    if tool.title:
+        yield from _titles(config, file, "title", tool.title)
+    for column, titles in tool.columns.items():
+        yield from _titles(config, file, f"columns.{column}", titles)
+    for param, settings in tool.params.items():
+        path = f"params.{param}.title"
+        if settings.title:
+            yield from _titles(config, file, path, settings.title)
+        elif settings.type != "company" and param not in fixed:
+            yield Problem(file, path, "is required, because a button shows a field for it")
+
+
+def _titles(config: Config, file: str, path: str, titles: Mapping[str, str]) -> Iterator[Problem]:
+    wanted = config.company.languages if config.company else []
+    if missing := [language for language in wanted if language not in titles]:
+        yield Problem(file, path, f"is missing in: {', '.join(missing)}")

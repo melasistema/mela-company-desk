@@ -150,7 +150,7 @@ def test_the_committed_schemas_match_the_models():
 
 def test_schema_out(tmp_path, capsys):
     assert main(["config", "schema", "--out", str(tmp_path / "s")]) == 0
-    assert len(list((tmp_path / "s").iterdir())) == len(schemas()) == 10
+    assert len(list((tmp_path / "s").iterdir())) == len(schemas()) == 11
 
 
 def test_the_schemas_accept_what_check_accepts():
@@ -186,7 +186,7 @@ def test_every_business_with_every_system(tmp_path, business, system, capsys):
     argv = ["config", "init", "--dir", str(tmp_path), "--business", business, "--system", system]
     assert main(argv) == 0
     assert main(["config", "check", "--dir", str(tmp_path), "--offline"]) == 0
-    assert "1 of 1 connectors enabled, 1 declared tools" in capsys.readouterr().out
+    assert "1 of 1 connectors enabled, 8 declared tools" in capsys.readouterr().out
     assert (tmp_path / ".schema" / "company.schema.json").is_file()
 
 
@@ -232,3 +232,10 @@ def test_every_variable_we_ship_is_in_env_example():
         for path in root.rglob("*.yaml"):
             for name in references(path.read_text()):
                 assert f"\n{name}=" in listed, (path, name)
+
+
+def test_the_example_has_the_ready_made_buttons():
+    for path in (STARTERS / "common" / "tools").iterdir():
+        assert (EXAMPLE / "tools" / path.name).read_text() == path.read_text(), path.name
+    assert (EXAMPLE / "desk.yaml").read_text() == (
+        STARTERS / "business" / "manufacturing" / "desk.yaml").read_text()

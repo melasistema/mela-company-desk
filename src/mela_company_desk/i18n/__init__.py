@@ -58,6 +58,8 @@ class Language(_Model):
     common_words: Annotated[list[_Word], Field(min_length=20)]
     #: One and many. A language with more plural forms needs a change here.
     nouns: dict[str, Annotated[list[_Text], Field(min_length=2, max_length=2)]]
+    #: Headings of the columns that the built-in views and tools have.
+    columns: dict[str, _Text]
     texts: dict[str, _Text]
 
 
@@ -88,7 +90,9 @@ def load(folder: Path) -> dict[str, Language]:
 
 def _differences(reference: Language, language: Language) -> list[str]:
     groups: list[tuple[str, Mapping[str, object], Mapping[str, object]]] = [
-        ("nouns", reference.nouns, language.nouns), ("texts", reference.texts, language.texts)]
+        ("nouns", reference.nouns, language.nouns),
+        ("columns", reference.columns, language.columns),
+        ("texts", reference.texts, language.texts)]
     out = []
     for group, wanted, given in groups:
         out += [f"{group}: {key} is missing" for key in wanted if key not in given]
@@ -137,6 +141,11 @@ def negotiate(wanted: str | None, offered: Sequence[str]) -> str:
 def t(language: str, key: str, **values: object) -> str:
     """The text for ``key``, with its ``{placeholders}`` filled in."""
     return LANGUAGES[language].texts[key].format(**values)
+
+
+def column(language: str, name: str) -> str:
+    """The heading of a column. One that nobody has named is shown by its own name."""
+    return LANGUAGES[language].columns.get(name) or name.replace("_", " ").capitalize()
 
 
 def count(language: str, n: int, noun: str) -> str:

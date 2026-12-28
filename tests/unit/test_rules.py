@@ -8,6 +8,7 @@ CRM = "connectors/crm.yaml"
 CSV = "connectors/exports.yaml"
 SDI = "connectors/sdi.yaml"
 TOOL = "tools/by_month.yaml"
+DESK = "desk.yaml"
 COMPANIES = ("entities", "companies")
 
 CASES = [
@@ -163,9 +164,12 @@ CASES = [
      "should also have: vat"),
     ("metrics.yaml", ("customer_revenue", "where", "direction", "received"),
      "customer_revenue.where", "`direction: issued`"),
-    ("metrics.yaml", ("orders", {
+    ("metrics.yaml", ("ordered", {
         "description": "d", "from": "purchase_orders", "sign": {"credit_note": -1},
-        "date": "order_date", "measures": ["total_net"]}), "orders.sign", "not invoices"),
+        "date": "order_date", "measures": ["total_net"]}), "ordered.sign", "not invoices"),
+    ("metrics.yaml", ("orders", {
+        "description": "d", "from": "purchase_orders", "date": "order_date",
+        "measures": ["total_net"]}), "orders", "built-in view"),
     ("metrics.yaml", ("open_invoices", {
         "description": "d", "from": "purchase_orders", "date": "order_date",
         "measures": ["total_net"]}), "open_invoices", "built-in view"),
@@ -187,6 +191,43 @@ CASES = [
     (TOOL, ("sql", "SELECT currency FROM core.v_suplier_spend WHERE :months > 1"), "sql",
      'no view core.v_suplier_spend; did you mean "v_supplier_spend"?'),
     (TOOL, ("limit", 5000), "limit", "less than or equal to 1000"),
+    (TOOL, ("for", "button"), "for", "should be"),
+    (TOOL, ("title", {"en": "By month"}), "title", "is missing in: it"),
+    (TOOL, ("title", {}), "title", "at least 1 entry"),
+    (TOOL, ("title", {"xx": "?"}), "title.xx", "not a language that ships"),
+    (TOOL, ("params", "months", "title", DELETE), "params.months.title", "shows a field for it"),
+    (TOOL, ("params", "months", "title", {"en": "Months"}), "params.months.title", "missing in"),
+    (TOOL, ("totals", ["nett"]), "totals", "no column nett"),
+    (TOOL, ("columns", {"nett": {"it": "Netto"}}), "columns", "no column nett"),
+    (TOOL, ("columns", {"net": {"en": "Net"}}), "columns.net", "missing in: it"),
+    (TOOL, ("for", "assistant"), "", 'desk.yaml: sections[0].actions[0]: "by_month" is'),
+    (TOOL, ("title", DELETE), "", 'desk.yaml: sections[0].actions[0]: "by_month" has no title'),
+    # desk.yaml
+    (DESK, ("sections", []), "sections", "at least 1 entry"),
+    (DESK, ("sections", 0, "actions", []), "sections[0].actions", "at least 1 entry"),
+    (DESK, ("sections", 0, "title", {"en": "Purchasing"}), "sections[0].title", "missing in: it"),
+    (DESK, ("sections", 0, "actions", 0, "by_mont"), "sections[0].actions[0]",
+     'no tool "by_mont"; did you mean "by_month"?'),
+    (DESK, ("sections", 0, "actions", 2, {"tool": "by_month", "args": {"months": 6}}),
+     "sections[0].actions[2]", 'another button is called "by_month"'),
+    (DESK, ("sections", 0, "actions", 0, {"tool": "by_month", "args": {"months": 99}}),
+     "sections[0].actions[0].args.months", "less than or equal to 36"),
+    (DESK, ("sections", 0, "actions", 0, {"tool": "by_month", "args": {"month": 9}}),
+     "sections[0].actions[0].args.month", "not permitted"),
+    (DESK, ("sections", 0, "actions", 0, {"tool": "by_month", "args": {"months": [1]}}),
+     "sections[0].actions[0].args.months", "should be a text"),
+    (DESK, ("sections", 0, "actions", 1, "title", DELETE), "sections[0].actions[1]",
+     '"top_suppliers" has no title; give one to the button'),
+    (DESK, ("sections", 0, "actions", 1, "title", {"en": "Top"}), "sections[0].actions[1].title",
+     "missing in: it"),
+    (DESK, ("sections", 0, "actions", 1, "args", {}), "sections[0].actions[1].args",
+     "give either months_back or start_date"),
+    (DESK, ("sections", 0, "actions", 1, "tool", "find_company"), "sections[0].actions[1]",
+     "these can: supplier_spend, top_suppliers"),
+    (DESK, ("company_page", 0, "by_month"), "company_page[0]", "does not ask for a company"),
+    (DESK, ("company_page", 0, "args", "company_id", 5), "company_page[0]",
+     "does not ask for a company"),
+    (DESK, ("company_page", 0, "args", {}), "company_page[0].args", "give either months_back"),
     # roles.yaml
     ("roles.yaml", ("documents", "folders", "a/b", ["finance"]), "documents.folders.a/b",
      "not a path"),
@@ -233,7 +274,6 @@ CASES = [
     # instructions.yaml
     ("instructions.yaml", ("business", "Key ${LLM_KEY}"), "business", "not allowed"),
     ("instructions.yaml", ("guidance", 0, "use", DELETE), "guidance[0].use", "required"),
-    ("instructions.yaml", ("tools", "disabled", ["by_month"]), "guidance[0].use", "disabled"),
     ("instructions.yaml", ("tools", "disabled", ["overdue_receivable"]), "tools.disabled[0]",
      'did you mean "overdue_receivables"?'),
     ("instructions.yaml", ("rules", "ignore"), "rules", "unknown key"),
@@ -254,9 +294,54 @@ def test_rule(folder, file, change, path, message):
     folder.set(file, *change)
     errors = folder.errors()
     assert len(errors) == 1, errors
-    where = f"{file}: {path}: " if path else f"{file}: "
+    where = f"{file}: {path}: " if path else "" if ".yaml: " in message else f"{file}: "
     assert errors[0].startswith(where), errors[0]
     assert message in errors[0]
+
+
+def test_a_button_nobody_can_use(folder):
+    folder.set("instructions.yaml", "tools", "disabled", ["by_month"])
+    assert folder.errors() == [
+        'instructions.yaml: guidance[0].use: the tool "by_month" is disabled below',
+        'desk.yaml: sections[0].actions[0]: the tool "by_month" is disabled in instructions.yaml']
+    folder.set("instructions.yaml", "tools", "disabled", ["top_suppliers"])
+    assert folder.errors() == [
+        'desk.yaml: sections[0].actions[1]: the tool "top_suppliers" is disabled in '
+        "instructions.yaml"]
+    folder.set("instructions.yaml", "tools", "disabled", [])
+    folder.set("metrics.yaml", "supplier_spend", DELETE)
+    folder.set(TOOL, "sql", folder.files[TOOL]["sql"].replace("supplier_spend",
+                                                              "customer_revenue"))
+    assert folder.errors() == [
+        f'desk.yaml: {path}: "{tool}" needs the metric supplier_spend, which is not declared'
+        for path, tool in (("sections[0].actions[1]", "top_suppliers"),
+                           ("company_page[0]", "supplier_spend"))]
+
+
+def test_a_tool_only_for_the_desk(folder):
+    folder.set(TOOL, "for", "desk")
+    assert folder.errors() == [
+        'instructions.yaml: guidance[0].use: the model does not see "by_month", which is '
+        "`for: desk`"]
+    folder.set("instructions.yaml", "guidance", [])
+    assert folder.errors() == folder.warnings() == []
+    folder.set("desk.yaml", "sections", 0, "actions", 0, DELETE)
+    assert folder.warnings() == [f"{TOOL}: for: no button in desk.yaml shows it"]
+
+
+def test_totals_of_amounts_need_the_currency(folder):
+    folder.set(TOOL, "totals", ["net"])
+    assert folder.errors() == []
+    folder.set(TOOL, "sql", "SELECT sum(net) AS net FROM core.v_supplier_spend "
+                            "WHERE currency = 'EUR' AND id > :months")
+    assert ["totals: the SQL should also return `currency`" in e for e in folder.errors()] == [True]
+
+
+def test_a_field_that_the_button_fills_in_needs_no_title(folder):
+    folder.set(TOOL, "params", "months", "title", DELETE)
+    folder.set("desk.yaml", "sections", 0, "actions", 0,
+               {"tool": "by_month", "args": {"months": 6}})
+    assert folder.errors() == []
 
 
 def test_all_problems_are_reported_in_one_run(folder):
@@ -267,7 +352,7 @@ def test_all_problems_are_reported_in_one_run(folder):
 
 
 def test_english_is_the_default_language(folder):
-    for name in ("schedules.yaml", "notify.yaml"):
+    for name in ("schedules.yaml", "notify.yaml", "desk.yaml"):
         (folder.root / name).unlink()
     folder.set("company.yaml", "languages", DELETE)
     config, problems = folder.check()
@@ -324,6 +409,7 @@ def test_a_tool_cannot_take_the_name_of_a_built_in_one(folder):
                      "date": "invoice_date", "measures": ["net"]}), "received and issued"),
 ])
 def test_a_metric_that_may_not_mean_what_it_says_is_a_warning(folder, change, message):
+    (folder.root / "desk.yaml").unlink()
     if change[1] is DELETE:  # its tool would have no view to read
         folder.set(TOOL, "sql", "SELECT 1 AS n FROM core.v_customer_revenue WHERE :months > 1")
     folder.set("metrics.yaml", *change)

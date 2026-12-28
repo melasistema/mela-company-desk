@@ -15,6 +15,58 @@ common_words:               # without "la" and "le", which French has too
 nouns:
   invoice: [fattura, fatture]
   supplier: [fornitore, fornitori]
+  row: [riga, righe]
+columns:                    # le intestazioni degli elenchi
+  company_id: Numero azienda
+  company: Azienda
+  vat_id: Partita IVA
+  tax_id: Codice fiscale
+  country: Paese
+  city: Città
+  email: E-mail
+  phone: Telefono
+  is_supplier: Fornitore
+  is_customer: Cliente
+  systems: Presente in
+  crm_only: Solo nel CRM
+  crm_owner: Responsabile commerciale
+  crm_status: Stato nel CRM
+  may_be_double: Possibile doppione
+  number: Numero
+  doc_type: Documento
+  direction: Direzione
+  invoice_date: Data fattura
+  due_date: Scadenza
+  days_overdue: Giorni di ritardo
+  net: Imponibile
+  vat: IVA
+  gross: Totale
+  paid: Pagato
+  outstanding: Da saldare
+  currency: Valuta
+  last_payment: Ultimo pagamento
+  purchase_order: Ordine d'acquisto
+  cost_center: Centro di costo
+  unconfirmed: Da confermare
+  paid_in_other_currency: Pagata in altra valuta
+  order_date: Data ordine
+  total_net: Imponibile
+  status: Stato
+  month: Mese
+  rank: Posizione
+  share_pct: Quota %
+  invoices: Fatture
+  credit_notes: Note di credito
+  unconfirmed_invoices: Fatture da confermare
+  unconfirmed_net: Imponibile da confermare
+  unconfirmed_outstanding: Da saldare da confermare
+  open_credit_notes: Note di credito aperte
+  oldest_due_date: Scadenza più vecchia
+  most_days_overdue: Ritardo massimo in giorni
+  days_1_30: Da 1 a 30 giorni
+  days_31_60: Da 31 a 60 giorni
+  days_61_90: Da 61 a 90 giorni
+  days_over_90: Oltre 90 giorni
 texts:
   ask.no_tools: "Il tuo ruolo non può usare nessuno strumento, quindi non c'è nulla da cui rispondere."
   ask.max_steps: "Nessuna risposta dopo {steps} passaggi. Prova con una domanda più precisa."
@@ -27,6 +79,11 @@ texts:
   ask.checked: "Cifre e date trovate nei dati: {count}"
   ask.flagged: "NON trovate nei dati, da verificare: {figures}"
   common.and: " e "
+  common.yes: "sì"
+  common.no: "no"
+  desk.total: "Totale {currency}"
+  desk.page: "Pagina {page} di {pages}"
+  desk.company_page: "Su un'azienda"
   note.unconfirmed: >-
     Una parte potrebbe essere contata due volte: per alcune di queste fatture nessuno ha
     ancora confermato se sono la stessa.

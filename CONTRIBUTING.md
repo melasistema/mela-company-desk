@@ -188,6 +188,41 @@ metric lists, a view of invoices has `id`, `currency`, `doc_type`, `number` and
 `unconfirmed`, which is true if the invoice may be counted twice. Always select or
 group by `currency`: the views hold every currency.
 
+### Buttons
+
+A button is a query that a person runs without a model. `desk.yaml` says which there
+are, by department, and what is shown about one company:
+
+```bash
+docker compose exec app mela-company-desk desk                      # the buttons
+docker compose exec app mela-company-desk desk unpaid_customer_invoices
+docker compose exec app mela-company-desk desk supplier_invoices_to_pay '{"days": 60}'
+docker compose exec app mela-company-desk desk all_customers --sort city --page 2
+docker compose exec app mela-company-desk desk --as staff --lang it  # what a role sees
+```
+
+`--csv FILE` writes the whole list to a new file, inside the container, and refuses one
+of more than 50,000 rows. In a language with a decimal comma its columns are separated
+by semicolons, as spreadsheets there expect.
+
+Most buttons run a file of `tools/`, with these settings besides those above:
+
+- `title`, in every language of the company, for the button and for each parameter.
+- `for: desk` for a button that the model does not see, `assistant` for the opposite,
+  and `both`, the default.
+- `totals`: the columns to add up. It is done over the whole list, for each currency.
+- `columns`: headings, where the usual one does not fit.
+- A parameter of the type `company`, which a person picks by name.
+
+If a query of invoices returns `unconfirmed`, the list says when part of it may be
+counted twice; `may_be_double` does it for companies. Two views are there for such lists:
+`core.v_companies`, with the systems that know each company, and `core.v_orders`.
+
+A folder that exists already gets the ready-made buttons, and no file of its own is
+changed, with `config init --business` and the type it was started with. Then run
+`db migrate`, for the new views. `config check` names the titles that an older tool still
+needs to be a button.
+
 ### Starters
 
 Instead of the demo company, a config folder can start from ready-made files
@@ -230,6 +265,7 @@ Several things follow:
   the `mela_company_desk.connectors` entry point, with the name of its kind. It
   never gets a database connection, and its messages never repeat a value from
   the source.
+- **A button that ships:** a DB test of its list and totals against raw SQL.
 - **A tool or a metric:** a DB test that checks the result against raw SQL,
   and a case in `eval/cases.json`.
 - **A config key:** the pydantic model, `config.example/`, and a validation

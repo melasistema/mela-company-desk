@@ -22,7 +22,8 @@ def test_the_command_twice(scratch, monkeypatch, capsys):
     monkeypatch.setenv("MELA_CONFIG_DIR", str(EXAMPLE))
     assert main(["db", "migrate"]) == 0
     first = capsys.readouterr()
-    views = ["core.v_supplier_spend", "core.v_customer_revenue", "core.v_open_invoices"]
+    views = ["core.v_supplier_spend", "core.v_customer_revenue", "core.v_open_invoices",
+             "core.v_companies", "core.v_orders"]
     assert [line.split()[1] for line in first.out.splitlines()[:-1]] == [*ALL, *views]
     assert first.err == ""  # no declared tool that will not work
     assert main(["db", "migrate"]) == 0

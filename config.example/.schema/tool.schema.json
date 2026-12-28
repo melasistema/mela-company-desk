@@ -22,6 +22,17 @@
           "default": null,
           "title": "Description"
         },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "default": {
           "anyOf": [
             {
@@ -39,6 +50,51 @@
         "type"
       ],
       "title": "BooleanParam",
+      "type": "object"
+    },
+    "CompanyParam": {
+      "additionalProperties": false,
+      "description": "The id of a company. A person picks it by name, and a model gets it from find_company.",
+      "properties": {
+        "type": {
+          "const": "company",
+          "title": "Type",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "CompanyParam",
       "type": "object"
     },
     "DateParam": {
@@ -61,6 +117,17 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "default": {
           "anyOf": [
@@ -102,6 +169,17 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "min": {
           "title": "Min",
@@ -153,6 +231,17 @@
           "default": null,
           "title": "Description"
         },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "min": {
           "title": "Min",
           "type": "integer"
@@ -198,6 +287,9 @@
         },
         {
           "$ref": "#/$defs/BooleanParam"
+        },
+        {
+          "$ref": "#/$defs/CompanyParam"
         }
       ]
     },
@@ -221,6 +313,17 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "choices": {
           "anyOf": [
@@ -261,6 +364,27 @@
       "title": "StringParam",
       "type": "object"
     },
+    "Titles": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "en",
+          "it"
+        ]
+      },
+      "type": "object"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema__": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
     "UniqueList_Annotated_str__FieldInfo_annotation_NoneType__required_True__metadata__MinLen_min_length_1_____AfterValidator___MinLen_min_length_1_": {
       "items": {
         "minLength": 1,
@@ -274,6 +398,27 @@
     "name": {
       "pattern": "^[a-z][a-z0-9_]{0,39}$",
       "title": "Name",
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Titles"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "for": {
+      "default": "both",
+      "enum": [
+        "desk",
+        "assistant",
+        "both"
+      ],
+      "title": "For",
       "type": "string"
     },
     "description": {
@@ -302,6 +447,20 @@
       "minimum": 1,
       "title": "Limit",
       "type": "integer"
+    },
+    "totals": {
+      "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema__",
+      "default": []
+    },
+    "columns": {
+      "default": {},
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{0,39}$": {
+          "$ref": "#/$defs/Titles"
+        }
+      },
+      "title": "Columns",
+      "type": "object"
     }
   },
   "required": [

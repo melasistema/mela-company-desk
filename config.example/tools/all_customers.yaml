@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+name: all_customers
+title: { en: All customers, it: Tutti i clienti }
+for: desk
+description: Every company we invoiced or have a sales order from, and which systems know it.
+sql: |
+  SELECT company_id, company, vat_id, city, country, email, phone, systems, crm_owner, may_be_double
+  FROM core.v_companies
+  WHERE is_customer
+  ORDER BY lower(company), company_id

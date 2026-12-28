@@ -13,12 +13,13 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Discriminator, Field, Tag, model_validator
 
-from .base import Model, Name, Raw, UniqueList, fail, one_of, tag_by
+from .base import Model, Name, Raw, Titles, UniqueList, fail, one_of, tag_by
 
 
 class IntegerParam(Model):
     type: Literal["integer"]
     description: Raw | None = None
+    title: Titles | None = None
     min: int
     max: int
     default: int | None = None
@@ -32,6 +33,7 @@ class IntegerParam(Model):
 class DecimalParam(Model):
     type: Literal["decimal"]
     description: Raw | None = None
+    title: Titles | None = None
     min: float
     max: float
     default: float | None = None
@@ -45,6 +47,7 @@ class DecimalParam(Model):
 class StringParam(Model):
     type: Literal["string"]
     description: Raw | None = None
+    title: Titles | None = None
     choices: Annotated[UniqueList[Raw], Field(min_length=1)] | None = None
     max_length: int = Field(200, ge=1, le=2000)
     default: Raw | None = None
@@ -62,13 +65,30 @@ class StringParam(Model):
 class DateParam(Model):
     type: Literal["date"]
     description: Raw | None = None
+    title: Titles | None = None
     default: date | None = None
 
 
 class BooleanParam(Model):
     type: Literal["boolean"]
     description: Raw | None = None
+    #: The label of its field on a button.
+    title: Titles | None = None
     default: bool | None = None
+
+
+class CompanyParam(Model):
+    """The id of a company. A person picks it by name, and a model gets it from find_company."""
+
+    type: Literal["company"]
+    description: Raw | None = None
+    title: Titles | None = None
+    #: Left out, it is NULL in the SQL: `(:company IS NULL OR company_id = :company)`.
+    optional: bool = False
+
+    @property
+    def default(self) -> None:
+        return None
 
 
 def _check_bounds(low: float, high: float, default: float | None) -> None:
@@ -83,9 +103,10 @@ type Param = Annotated[
     | Annotated[DecimalParam, Tag("<decimal>")]
     | Annotated[StringParam, Tag("<string>")]
     | Annotated[DateParam, Tag("<date>")]
-    | Annotated[BooleanParam, Tag("<boolean>")],
+    | Annotated[BooleanParam, Tag("<boolean>")]
+    | Annotated[CompanyParam, Tag("<company>")],
     Discriminator(tag_by("type")),
-    one_of("type", ("integer", "decimal", "string", "date", "boolean")),
+    one_of("type", ("integer", "decimal", "string", "date", "boolean", "company")),
 ]
 
 # Quoted text, quoted names and comments, where a colon is not a parameter.
@@ -110,13 +131,27 @@ def replace_params(sql: str, param: Callable[[str], str], rest: Callable[[str], 
     return "".join([*out, rest(sql[at:])])
 
 
+def subquery(sql: str) -> str:
+    """The SQL without the semicolon it may end in, to be put in brackets."""
+    return re.sub(f"({_NOT_CODE.pattern})|;", lambda m: m[1] or "", sql, flags=re.DOTALL)
+
+
 class DeclaredTool(Model):
     name: Name
+    #: What a button for it is called, unless desk.yaml says otherwise.
+    title: Titles | None = None
+    #: desk: a button, which no model sees. assistant: for the model only.
+    for_: Literal["desk", "assistant", "both"] = Field("both", alias="for")
     #: What the model reads to decide when to use it.
     description: Raw
     params: dict[Name, Param] = {}
     sql: Raw
+    #: How many rows a model gets. A button shows the whole list.
     limit: int = Field(200, ge=1, le=1000)
+    #: Columns that a button adds up over the whole list, for each currency.
+    totals: UniqueList[Name] = []
+    #: What the columns are called, where the usual name does not fit.
+    columns: dict[Name, Titles] = {}
 
     @model_validator(mode="after")
     def _params_match_sql(self) -> Self:

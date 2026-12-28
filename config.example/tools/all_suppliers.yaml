@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+name: all_suppliers
+title: { en: All suppliers, it: Tutti i fornitori }
+for: desk
+description: Every company that invoiced us or has a purchase order from us, and which systems know it.
+sql: |
+  SELECT company_id, company, vat_id, city, country, email, phone, systems, may_be_double
+  FROM core.v_companies
+  WHERE is_supplier
+  ORDER BY lower(company), company_id

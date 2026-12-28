@@ -56,21 +56,21 @@ def test_what_counts_and_with_which_sign(db):
 
 
 def test_the_columns(db):
-    migrate(db, views=views(spend={}, orders={
+    migrate(db, views=views(spend={}, ordered={
         "from": "purchase_orders", "where": {}, "sign": {}, "date": "order_date",
         "measures": ["total_net"], "group_by": []}))
     with db.connect("tool_reader") as conn:
         for view, wanted in {
                 "v_spend": ["id", "invoice_date", "currency", "doc_type", "number", "company_id",
                             "company", "cost_center", "net", "unconfirmed"],
-                "v_orders": ["id", "order_date", "currency", "total_net"]}.items():
+                "v_ordered": ["id", "order_date", "currency", "total_net"]}.items():
             cur = conn.execute(f"SELECT * FROM core.{view}")
             assert [c.name for c in cur.description] == wanted
 
 
 def test_views_follow_the_file(db):
     assert migrate(db, views=views(spend={}, old={})).views == [
-        "v_spend", "v_old", "v_open_invoices"]
+        "v_spend", "v_old", "v_open_invoices", "v_companies", "v_orders"]
     assert migrate(db, views=views(spend={}, old={})).views == []
     assert migrate(db, views=views(spend={"measures": ["net", "gross"]})).views == ["v_spend"]
     with db.connect() as conn:

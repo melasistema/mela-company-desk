@@ -10,8 +10,9 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -24,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from .. import i18n
 from ..config.errors import format_path, suggestion
 from ..config.loader import Config
+from ..config.tools import DeclaredTool
 from ..db.settings import Database, DatabaseError
 from ..metrics import views as metric_views
 from . import audit
@@ -95,6 +97,16 @@ class Tool[A: Args]:
     #: Views it reads that are not from metrics.yaml.
     views: tuple[str, ...] = ()
     origin: str = "built-in"
+    #: The list in its result that a button shows. Without one it cannot be a button.
+    table: str | None = None
+    #: The argument that is the id of a company.
+    company: str | None = None
+    #: What it was made from, if a company declared it.
+    declared: DeclaredTool | None = None
+
+    @property
+    def only_a_button(self) -> bool:
+        return self.declared is not None and self.declared.for_ == "desk"
 
     @property
     def schema(self) -> dict[str, Any]:
@@ -139,10 +151,19 @@ class Registry:
 
     def _described(self, tool: Tool[Any]) -> Tool[Any]:
         text = self._descriptions.get(tool.name, tool.description)
-        return Tool(tool.name, " ".join(text.split()), tool.args, tool.run, tool.metrics,
-                    tool.views, tool.origin)
+        return replace(tool, description=" ".join(text.split()))
+
+    def button(self, name: str, roles: frozenset[str] | None) -> Tool[Any] | str:
+        """The tool behind a button, or why somebody with these roles has no such button."""
+        tool = self._tools.get(name)
+        return "no such tool" if tool is None else self._withheld(tool, roles) or tool
 
     def _why_not(self, tool: Tool[Any], roles: frozenset[str] | None) -> str | None:
+        if tool.only_a_button:
+            return "only a button: mela-company-desk desk"
+        return self._withheld(tool, roles)
+
+    def _withheld(self, tool: Tool[Any], roles: frozenset[str] | None) -> str | None:
         if tool.name in self._disabled:
             return "disabled in instructions.yaml"
         if roles is not None and not self._roles.may_use(tool.name, roles):
@@ -151,16 +172,25 @@ class Registry:
 
     def call(self, caller: Caller, name: str, arguments: object) -> Outcome:
         """Runs one tool. Raises :class:`DatabaseError` if the call cannot be recorded."""
+        return self.recorded(
+            caller, name, arguments, lambda: self._run(caller, name, arguments),
+            lambda: f'there is no tool "{name[:80]}"'
+                    + suggestion(name, [tool.name for tool in self.tools(caller.roles)]))
+
+    def recorded(self, caller: Caller, name: str, arguments: object, work: Callable[[], str],
+                 not_there: Callable[[], str]) -> Outcome:
+        """``work``, with its row in the audit written before its result is given to anybody.
+
+        ``not_there`` is what a caller reads on :class:`NotThere`: the same words whether it does
+        not exist or is not for this caller."""
         # First, so that nothing is read that could not be put on record.
         with self._db.connect("audit_writer") as record:
             start = time.monotonic()
             reason: str | None = None
             try:
-                content = self._run(caller, name, arguments)
+                content = work()
             except NotThere as e:
-                known = [tool.name for tool in self.tools(caller.roles)]
-                # The same words whether it does not exist or is not for this caller.
-                content = _error(f'there is no tool "{name[:80]}"{suggestion(name, known)}')
+                content = _error(not_there())
                 reason = str(e)
             except ToolError as e:
                 content, reason = _error(str(e)), str(e)
@@ -184,7 +214,14 @@ class Registry:
             raise NotThere("no such tool")
         if why := self._why_not(tool, caller.roles):
             raise NotThere(why)
-        args = _arguments(tool, arguments)
+        args = arguments_of(tool, arguments)
+        with self.reading(tool, caller.language) as run:
+            result = tool.run(run, args)
+        return _fitted(result, caller.language)
+
+    @contextmanager
+    def reading(self, tool: Tool[Any], language: str) -> Iterator[Run]:
+        """What a tool runs with, until the block ends."""
         with self._db.connect("tool_reader") as conn:
             # "Today" is the company's, wherever the server is.
             conn.execute("SELECT set_config('TimeZone', %s, false)", (self._company.timezone,))
@@ -193,11 +230,9 @@ class Registry:
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                 self._check_views(conn, tool)
                 try:
-                    result = tool.run(
-                        Run(conn, self._config, caller.language, self._limits.max_tool_rows), args)
+                    yield Run(conn, self._config, language, self._limits.max_tool_rows)
                 except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
                     raise ToolError(_MIGRATE.format("the database has no tables yet")) from None
-        return _fitted(result, caller.language)
 
     def _check_views(self, conn: psycopg.Connection, tool: Tool[Any]) -> None:
         names = {*map(metric_views.view, tool.metrics), *tool.views}
@@ -216,7 +251,7 @@ def _inner(error: Exception) -> str:
     return f"{type(error).__name__}: {primary}" if primary else type(error).__name__
 
 
-def _arguments(tool: Tool[Any], given: object) -> Args:
+def arguments_of(tool: Tool[Any], given: object) -> Args:
     if isinstance(given, str):
         try:
             given = json.loads(given or "{}")
@@ -249,7 +284,7 @@ def _problem(loc: tuple[int | str, ...], message: str, kind: str, tool: Tool[Any
 # -- the result as text -------------------------------------------------------
 
 
-def _json(value: object) -> str:
+def as_json(value: object) -> str:
     return json.dumps(value, default=_plain, ensure_ascii=False, allow_nan=False)
 
 
@@ -259,11 +294,11 @@ def _plain(value: object) -> object:
 
 
 def _error(message: str) -> str:
-    return _json({"error": message})
+    return as_json({"error": message})
 
 
 def _fitted(result: Result, language: str) -> str:
-    text = _json(result)
+    text = as_json(result)
     if len(text) <= MAX_CHARS:
         return text
     if shorter := _shortened(result, language):
@@ -277,7 +312,7 @@ def _shortened(result: Result, language: str) -> str | None:
     lists = [key for key, value in result.items() if isinstance(value, list) and len(value) > 1]
     if not lists:
         return None
-    key = max(lists, key=lambda k: len(_json(result[k])))
+    key = max(lists, key=lambda k: len(as_json(result[k])))
     items: Sequence[object] = result[key]
 
     def build(count: int) -> str:
@@ -285,7 +320,7 @@ def _shortened(result: Result, language: str) -> str | None:
         if "offset" in found:  # a page: the next one starts where this was cut
             found["next_offset"] = result["offset"] + count
         note = i18n.t(language, "note.shortened", shown=count, total=len(items))
-        return _json(found | {"notes": [*result.get("notes", []), note]})
+        return as_json(found | {"notes": [*result.get("notes", []), note]})
 
     low, high, best = 1, len(items) - 1, None
     while low <= high:

@@ -84,6 +84,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pass for an amount.
 - `mela-company-desk eval` puts a set of questions to a model and checks the answers
   by fixed rules, to choose a model or change the instructions on evidence.
+- Lists at the push of a button, without a model. `desk.yaml` arranges a company's
+  queries by department, and says what is shown about one company. A list is whole,
+  can be sorted by any column, comes in pages of 100 rows, and has its totals from
+  the database, for each currency. `mela-company-desk desk` lists the buttons a role
+  has, shows one, and exports it as CSV. An export of more than 50,000 rows is
+  refused, not cut.
+- The starters bring the first buttons: all customers and suppliers, customers that
+  only the CRM knows, unpaid customer invoices, supplier invoices to pay, open orders
+  and spend by supplier. The new views `core.v_companies` and `core.v_orders` are
+  behind them, so `db migrate` has to run again. A metric can no longer be called
+  `companies` or `orders`.
+- A declared tool can have a `title`, `totals`, headings for its `columns` and a
+  parameter of the type `company`. `for` says whether people, the model or both use it.
 - Every question is on record with the model, the time it took and the result of
   the check, but without its text. If it cannot be recorded, no answer is given.
 - `config check` says whether each model of `llm.yaml` can be reached.

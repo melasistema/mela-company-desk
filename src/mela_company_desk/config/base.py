@@ -159,6 +159,10 @@ Language = Annotated[
 ]
 
 
+#: A text for people, in every language of the company.
+type Titles = Annotated[dict[Language, Raw], Field(min_length=1)]
+
+
 # -- lists and unions ---------------------------------------------------------
 
 

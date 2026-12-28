@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+# Credit notes are left out, as in the assistant's answers about overdue invoices.
+name: unpaid_customer_invoices
+title: { en: Unpaid customer invoices, it: Fatture clienti insolute }
+for: desk
+description: Invoices to customers that are not paid in full.
+params:
+  company: { type: company, optional: true }
+  overdue_only: { type: boolean, default: true, title: { en: Only overdue, it: Solo scadute } }
+sql: |
+  SELECT company_id, company, number, invoice_date, due_date, days_overdue, gross,
+      paid::numeric(14,2) AS paid, outstanding, currency, unconfirmed, paid_in_other_currency
+  FROM core.v_open_invoices
+  WHERE direction = 'issued' AND doc_type = 'invoice'
+    AND (:company IS NULL OR company_id = :company)
+    AND (NOT :overdue_only OR days_overdue > 0)
+  ORDER BY days_overdue DESC NULLS LAST, id
+totals: [outstanding]

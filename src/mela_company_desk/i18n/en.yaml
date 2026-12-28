@@ -14,6 +14,58 @@ common_words:               # to tell which language a text is in; whole words, 
 nouns:                      # one, many
   invoice: [invoice, invoices]
   supplier: [supplier, suppliers]
+  row: [row, rows]
+columns:                    # headings of the lists that people see
+  company_id: Company number
+  company: Company
+  vat_id: VAT number
+  tax_id: Tax code
+  country: Country
+  city: City
+  email: E-mail
+  phone: Phone
+  is_supplier: Supplier
+  is_customer: Customer
+  systems: Known in
+  crm_only: Only in the CRM
+  crm_owner: Account manager
+  crm_status: Status in the CRM
+  may_be_double: May be a double
+  number: Number
+  doc_type: Document
+  direction: Direction
+  invoice_date: Invoice date
+  due_date: Due date
+  days_overdue: Days overdue
+  net: Net
+  vat: VAT
+  gross: Gross
+  paid: Paid
+  outstanding: Outstanding
+  currency: Currency
+  last_payment: Last payment
+  purchase_order: Purchase order
+  cost_center: Cost centre
+  unconfirmed: To be confirmed
+  paid_in_other_currency: Paid in another currency
+  order_date: Order date
+  total_net: Net
+  status: Status
+  month: Month
+  rank: Rank
+  share_pct: Share %
+  invoices: Invoices
+  credit_notes: Credit notes
+  unconfirmed_invoices: Invoices to be confirmed
+  unconfirmed_net: Net to be confirmed
+  unconfirmed_outstanding: Outstanding to be confirmed
+  open_credit_notes: Open credit notes
+  oldest_due_date: Oldest due date
+  most_days_overdue: Most days overdue
+  days_1_30: 1 to 30 days
+  days_31_60: 31 to 60 days
+  days_61_90: 61 to 90 days
+  days_over_90: Over 90 days
 texts:
   ask.no_tools: "Your role may not use any tool, so there is nothing to answer from."
   ask.max_steps: "No answer after {steps} steps. Try a narrower question."
@@ -24,6 +76,11 @@ texts:
   ask.checked: "Figures and dates found in the data: {count}"
   ask.flagged: "NOT found in the data, please verify: {figures}"
   common.and: " and "
+  common.yes: "yes"
+  common.no: "no"
+  desk.total: "Total {currency}"
+  desk.page: "Page {page} of {pages}"
+  desk.company_page: "About one company"
   note.unconfirmed: >-
     Part of this may be counted twice: some of these invoices wait for somebody to confirm
     whether they are the same.

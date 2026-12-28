@@ -150,10 +150,10 @@ TOOLS: tuple[Tool[Any], ...] = (
         The most recent invoices and credit notes with one company, newest first, with number,
         dates, amounts and what is paid. Use it for 'the latest invoice from supplier X'. The
         amounts of a credit note are positive; doc_type tells which it is.""",
-         LatestInvoices, _latest),
+         LatestInvoices, _latest, table="invoices", company="company_id"),
     Tool("overdue_receivables", """
         What customers owe us past the due date: for each customer and in total, how much, since
         when, split by age, and the oldest invoices. Amounts include VAT, less what was paid.
         open_credit_notes and without_due_date are not part of these amounts.""",
-         Overdue, _overdue, views=(OPEN_INVOICES,)),
+         Overdue, _overdue, views=(OPEN_INVOICES,), table="customers", company="company_id"),
 )

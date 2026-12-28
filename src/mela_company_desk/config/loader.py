@@ -20,6 +20,7 @@ from . import yaml_source
 from .base import Context
 from .company import Company
 from .connectors import Connector, ConnectorBase
+from .desk import Desk
 from .errors import ConfigError, Problem, format_path, from_pydantic, suggestion
 from .identity import Identity
 from .instructions import Instructions
@@ -44,6 +45,7 @@ OPTIONAL: dict[str, Any] = {
     "schedules": Schedules,
     "notify": Notify,
     "instructions": Instructions,
+    "desk": Desk,
 }
 #: Folders with one file per entry, each named after the `name` in it.
 FOLDERS: dict[str, Any] = {"connectors": Connector, "tools": DeclaredTool}
@@ -65,6 +67,7 @@ class Config:
     schedules: Schedules | None = None
     notify: Notify | None = None
     instructions: Instructions | None = None
+    desk: Desk | None = None
     connectors: dict[str, ConnectorBase] = field(default_factory=dict)
     tools: dict[str, DeclaredTool] = field(default_factory=dict)
 

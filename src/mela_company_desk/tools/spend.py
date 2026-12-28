@@ -215,18 +215,20 @@ _DOUBT = """unconfirmed_net is the part that may be counted twice until somebody
 TOOLS: tuple[Tool[Any], ...] = (
     Tool("supplier_spend", f"""
         How much we spent with one supplier over a period: net, VAT and gross, credit notes
-        deducted, for each currency. {_DOUBT}""", CompanyPeriod, _total(SPEND), (SPEND,)),
+        deducted, for each currency. {_DOUBT}""", CompanyPeriod, _total(SPEND), (SPEND,),
+         table="totals", company="company_id"),
     Tool("top_suppliers", f"""
         Suppliers ranked by what we spent with them over a period, with their share and the total
         of all suppliers. Use it for the biggest, most important or most valuable supplier, and
-        for total spend. {_DOUBT}""", Ranking, _top(SPEND), (SPEND,)),
+        for total spend. {_DOUBT}""", Ranking, _top(SPEND), (SPEND,), table="companies"),
     Tool("customer_revenue", f"""
         How much we invoiced to one customer over a period: net, VAT and gross, credit notes
-        deducted, for each currency. {_DOUBT}""", CompanyPeriod, _total(REVENUE), (REVENUE,)),
+        deducted, for each currency. {_DOUBT}""", CompanyPeriod, _total(REVENUE), (REVENUE,),
+         table="totals", company="company_id"),
     Tool("top_customers", f"""
         Customers ranked by what we invoiced to them over a period, with their share and the total
         of all customers. Use it for the biggest or best customer, and for total revenue.
-        {_DOUBT}""", Ranking, _top(REVENUE), (REVENUE,)),
+        {_DOUBT}""", Ranking, _top(REVENUE), (REVENUE,), table="companies"),
     Tool("spend_trend", f"""
         Compares spend across periods of equal length that end today, for each supplier and for all
         together, with the change from one period to the one before and its direction. Use it for

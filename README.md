@@ -21,6 +21,12 @@ hold the documents. Connectors read each one — never write to it — into one
 model of the company, so the same questions work whatever the software
 underneath.
 
+**Most answers are one click away.** Each department gets the lists it needs as
+buttons: unpaid invoices, all customers, open orders, customers that only the CRM
+knows. They cross the data of every system, need no AI and open in a moment, whole,
+with their totals, and go to a spreadsheet when needed. Which buttons there are, and
+for whom, is set in config files.
+
 **Never make up a number.** The AI model chooses which question to ask the
 data and writes the sentence; every figure comes from fixed queries, and every
 figure and date in an answer is checked against them. The AI may correct an
@@ -64,7 +70,7 @@ use which tool.
   one definition per metric.
 - **Vertical tools.** Each question type is a focused, typed, audited tool —
   never an AI writing its own SQL.
-- **Any model.** Claude through the official SDK, or any OpenAI-compatible
+- **Any model, or none.** The lists work without AI. For questions, Claude through the official SDK, or any OpenAI-compatible
   server: oMLX, llama.cpp, Ollama, vLLM. With a local model it runs fully
   on-premises. With a hosted one, the question and the figures that answer it are
   sent to that provider.

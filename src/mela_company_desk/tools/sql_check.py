@@ -58,6 +58,14 @@ def problems(sql: str, views: Collection[str] | None, amounts: Collection[str]) 
                           "currencies would be added up or look alike")
 
 
+def returned(sql: str) -> set[str] | None:
+    """The columns of its result, or None if only the database can tell."""
+    query = sqlglot.parse_one(sql, read="postgres")
+    if not isinstance(query, exp.Query) or any(s.is_star for s in query.selects):
+        return None
+    return set(query.named_selects)
+
+
 def tables(query: exp.Expr) -> set[tuple[str, str]]:
     """Schema and name of everything it reads, without its own WITH queries."""
     own = {cte.alias_or_name for cte in query.find_all(exp.CTE)}

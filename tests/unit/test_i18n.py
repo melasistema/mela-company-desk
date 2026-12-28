@@ -36,6 +36,7 @@ def test_no_key_is_written_twice(path):
 @pytest.mark.parametrize(("change", "message"), [
     ({"texts": {}}, "xx.yaml: texts: a is missing"),
     ({"nouns": {}}, "xx.yaml: nouns: invoice is missing"),
+    ({"columns": {}}, "xx.yaml: columns: net is missing"),
     ({"texts": {"a": "{n} x", "b": "y"}}, "texts: b is not in en.yaml"),
     ({"texts": {"a": "{m} x"}}, "texts: a has other placeholders"),
     ({"texts": {"a": "{n x"}}, "texts: a has an unbalanced"),
@@ -49,7 +50,8 @@ def test_no_key_is_written_twice(path):
     ({"common_words": ["the"]}, "common_words"),
 ])
 def test_an_incomplete_language_is_refused(tmp_path, change, message):
-    base = {"texts": {"a": "{n} rows"}, "nouns": {"invoice": ["invoice", "invoices"]}}
+    base = {"texts": {"a": "{n} rows"}, "columns": {"net": "Net"},
+            "nouns": {"invoice": ["invoice", "invoices"]}}
     write(tmp_path, "en", **base)
     write(tmp_path, "xx", **base)
     assert list(i18n.load(tmp_path)) == ["en", "xx"]
@@ -105,7 +107,8 @@ def test_a_new_language_is_one_file(tmp_path_factory, folder):
     package = tmp_path_factory.mktemp("copy") / "mela_company_desk"
     shutil.copytree(FOLDER.parent, package, ignore=shutil.ignore_patterns("__pycache__"))
     write(package / "i18n", "xx", numbers={"decimal": ",", "thousands": "\u00a0"},
-          nouns={"invoice": ["one", "many"], "supplier": ["one", "more"]})
+          nouns={"invoice": ["one", "many"], "supplier": ["one", "more"], "row": ["row", "rows"]})
+    (folder.root / "desk.yaml").unlink()  # its titles would need the new language too
     folder.set("company.yaml", "languages", ["xx", "it"])
     assert "one of: en, it" in folder.errors()[0]
 

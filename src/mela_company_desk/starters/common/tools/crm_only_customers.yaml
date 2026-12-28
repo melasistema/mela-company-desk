@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../.schema/tool.schema.json
+name: crm_only_customers
+title: { en: Customers only in the CRM, it: Clienti presenti solo nel CRM }
+for: desk
+description: Accounts of the CRM that no other system knows as a company.
+sql: |
+  SELECT company_id, company, vat_id, city, country, email, phone, crm_owner, crm_status, may_be_double
+  FROM core.v_companies
+  WHERE crm_only
+  ORDER BY lower(company), company_id

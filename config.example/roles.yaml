@@ -7,7 +7,7 @@ documents:
     finance: [finance, management]
     hr: [hr, management]
 tools:                      # without it, every role may use every tool
-  staff: [find_company, list_companies, latest_invoices]
+  staff: [find_company, list_companies, latest_invoices, all_customers, all_suppliers, open_orders]
   finance: all
   management: all           # a role that is not listed, such as hr here, may use none
 api_keys:                   # by key id (shown at GET /me), never the key

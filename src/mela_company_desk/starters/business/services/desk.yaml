@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=.schema/desk.schema.json
+# The buttons people have, by department. Each runs a query of tools/, or a built-in tool. Who may
+# use which is in roles.yaml: a button somebody may not use is not shown.
+sections:
+  - title: { en: Administration, it: Amministrazione }
+    actions:
+      - unpaid_customer_invoices
+      - supplier_invoices_to_pay
+      - all_suppliers
+      - spend_by_supplier
+  - title: { en: Clients, it: Clienti }
+    actions:
+      - all_customers
+      - crm_only_customers
+      - { tool: open_orders, name: open_sales_orders, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales } }
+      - { tool: top_customers, title: { en: "Top customers, 12 months", it: "Clienti principali, 12 mesi" }, args: { months_back: 12, limit: 20 } }
+      - revenue_by_customer
+
+# Shown on the page of one company, with that company filled in.
+company_page:
+  - { tool: supplier_spend, title: { en: "Spend, 12 months", it: "Spesa, 12 mesi" }, args: { months_back: 12 } }
+  - { tool: customer_revenue, title: { en: "Revenue, 12 months", it: "Fatturato, 12 mesi" }, args: { months_back: 12 } }
+  - tool: latest_invoices
+    name: latest_from_supplier
+    title: { en: Latest invoices received, it: Ultime fatture ricevute }
+    args: { direction: received, limit: 10 }
+  - tool: latest_invoices
+    name: latest_to_customer
+    title: { en: Latest invoices issued, it: Ultime fatture emesse }
+    args: { direction: issued, limit: 10 }
+  - { tool: unpaid_customer_invoices, name: unpaid_by_customer, args: { overdue_only: false } }
+  - open_orders
