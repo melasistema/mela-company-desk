@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 
+from ..metrics import views as metric_views
 from .roles import apply_roles
 from .settings import Database, DatabaseError
 
@@ -49,21 +51,49 @@ def migrations(folder: Path = FOLDER) -> list[Migration]:
 @dataclass(frozen=True)
 class Result:
     applied: list[str]
+    #: The metric views that were created or changed.
+    views: list[str]
     #: Roles that cannot log in, because their password is not set.
     without_password: list[str]
 
 
-def migrate(db: Database, files: Sequence[Migration] | None = None) -> Result:
+def migrate(db: Database, files: Sequence[Migration] | None = None,
+            views: Mapping[str, sql.Composable] | None = None) -> Result:
+    """All or nothing. Without ``views`` those in the database stay as they are."""
     files = migrations() if files is None else files
     with db.connect() as conn:
         # Held until the connection closes, so a second run waits for this one.
         conn.execute("SELECT pg_advisory_lock(%s)", (_LOCK,))
-        applied = _apply(conn, files)
+        with conn.transaction():
+            applied, changed = _update(conn, files, views)
         try:
             without_password = apply_roles(conn, db)
         except psycopg.Error as e:
             raise DatabaseError(f"cannot set up the database roles: {_reason(e)}") from None
-    return Result(applied, without_password)
+    return Result(applied, changed, without_password)
+
+
+def _update(conn: psycopg.Connection, files: Sequence[Migration],
+            views: Mapping[str, sql.Composable] | None) -> tuple[list[str], list[str]]:
+    before = metric_views.current(conn)
+    if views is None:
+        return _apply(conn, files), []
+    changed = [name for name, definition in views.items()
+               if before.get(name) != metric_views.fingerprint(definition)]
+    if not changed and before.keys() == views.keys() and not _waiting(conn, files):
+        return _apply(conn, files), []  # which also checks the files that were applied
+    # A migration may change a table that a view reads.
+    metric_views.drop(conn)
+    applied = _apply(conn, files)
+    metric_views.create(conn, views)
+    return applied, changed
+
+
+def _waiting(conn: psycopg.Connection, files: Sequence[Migration]) -> bool:
+    if conn.execute("SELECT to_regclass('public.schema_migrations')").fetchone() == (None,):
+        return True
+    done = {name for (name,) in conn.execute("SELECT name FROM public.schema_migrations")}
+    return any(file.name not in done for file in files)
 
 
 def _apply(conn: psycopg.Connection, files: Sequence[Migration]) -> list[str]:

@@ -4,8 +4,8 @@ description: Revenue per customer over a period, highest first. Use for "who are
 params:
   months_back: { type: integer, min: 1, max: 36, default: 12 }
 sql: |
-  SELECT company, sum(net) AS net
+  SELECT company, currency, sum(net) AS net
   FROM core.v_customer_revenue
   WHERE invoice_date >= (current_date - make_interval(months => :months_back))
-  GROUP BY company ORDER BY net DESC
+  GROUP BY company_id, company, currency ORDER BY net DESC
 limit: 50

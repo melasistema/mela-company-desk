@@ -156,7 +156,19 @@ CASES = [
     ("metrics.yaml", ("supplier_spend", {
         "description": "d", "from": "payments", "sign": {"credit_note": -1},
         "date": "paid_on", "measures": ["amount"]}),
-     "supplier_spend.sign", "not invoices"),
+     "supplier_spend.from", "payments cannot be a metric yet"),
+    ("metrics.yaml", ("supplier_spend", "group_by", []), "supplier_spend.group_by",
+     "should have `company`; these tools read it: supplier_spend, top_suppliers"),
+    ("metrics.yaml", ("supplier_spend", "measures", ["net", "gross"]), "supplier_spend.measures",
+     "should also have: vat"),
+    ("metrics.yaml", ("customer_revenue", "where", "direction", "received"),
+     "customer_revenue.where", "`direction: issued`"),
+    ("metrics.yaml", ("orders", {
+        "description": "d", "from": "purchase_orders", "sign": {"credit_note": -1},
+        "date": "order_date", "measures": ["total_net"]}), "orders.sign", "not invoices"),
+    ("metrics.yaml", ("open_invoices", {
+        "description": "d", "from": "purchase_orders", "date": "order_date",
+        "measures": ["total_net"]}), "open_invoices", "built-in view"),
     # tools
     (TOOL, ("name", "other"), "name", 'should be "by_month"'),
     (TOOL, ("params", "months", "default", 99), "params.months", "outside"),
@@ -172,6 +184,8 @@ CASES = [
      "params.months", "longer than"),
     (TOOL, ("params", "extra", {"type": "boolean"}), "", "not used in the SQL: extra"),
     (TOOL, ("sql", "SELECT :months, :other"), "", "not declared: other"),
+    (TOOL, ("sql", "SELECT currency FROM core.v_suplier_spend WHERE :months > 1"), "sql",
+     'no view core.v_suplier_spend; did you mean "v_supplier_spend"?'),
     (TOOL, ("limit", 5000), "limit", "less than or equal to 1000"),
     # roles.yaml
     ("roles.yaml", ("documents", "folders", "a/b", ["finance"]), "documents.folders.a/b",
@@ -184,6 +198,10 @@ CASES = [
     ("roles.yaml", ("api_keys", "3f9a1c2b7d4e", ["managment"]), "api_keys.3f9a1c2b7d4e",
      'did you mean "management"?'),
     ("roles.yaml", ("default_roles", ["staff"]), "default_roles", 'the role "staff"'),
+    ("roles.yaml", ("tools", {"finance": "all", "management": ["supplier_spent"]}),
+     "tools.management[0]", 'did you mean "supplier_spend"?'),
+    ("roles.yaml", ("tools", {"finance": "all", "management": "every"}), "tools.management",
+     "should be 'all'"),
     # llm.yaml
     ("llm.yaml", ("default", "locl"), "default", 'did you mean "local"?'),
     ("llm.yaml", ("providers", {}), "providers", "at least 1 entry"),
@@ -216,6 +234,8 @@ CASES = [
     ("instructions.yaml", ("business", "Key ${LLM_KEY}"), "business", "not allowed"),
     ("instructions.yaml", ("guidance", 0, "use", DELETE), "guidance[0].use", "required"),
     ("instructions.yaml", ("tools", "disabled", ["by_month"]), "guidance[0].use", "disabled"),
+    ("instructions.yaml", ("tools", "disabled", ["overdue_receivable"]), "tools.disabled[0]",
+     'did you mean "overdue_receivables"?'),
     ("instructions.yaml", ("rules", "ignore"), "rules", "unknown key"),
 ]
 
@@ -274,10 +294,41 @@ def test_the_same_kind_of_order_in_two_connectors_is_a_warning(folder):
     assert "erp has purchase_orders too" in folder.warnings()[0]
 
 
-def test_an_unchecked_tool_name_is_a_warning(folder):
+def test_a_built_in_tool_can_be_switched_off_and_given_to_roles(folder):
     folder.set("instructions.yaml", "tools", "disabled", ["overdue_receivables"])
+    folder.set("roles.yaml", "tools", {
+        "finance": ["supplier_spend", "by_month"], "management": "all", "sales": []})
+    folder.set("roles.yaml", "default_roles", ["sales"])  # known because it is under `tools`
+    assert folder.check()[1] == []
+
+
+def test_a_role_without_tools_is_a_warning(folder):
+    folder.set("roles.yaml", "tools", {"management": "all"})
     assert folder.errors() == []
-    assert "overdue_receivables" in folder.warnings()[0]
+    assert folder.warnings() == [
+        'roles.yaml: default_roles: the role "finance" may use no tools: it is not listed '
+        "under `tools`"]
+
+
+def test_a_tool_cannot_take_the_name_of_a_built_in_one(folder):
+    tool = {**VALID[TOOL], "name": "supplier_spend"}
+    folder.files["tools/supplier_spend.yaml"] = tool
+    folder.save("tools/supplier_spend.yaml")
+    assert "tools/supplier_spend.yaml: name: there is a built-in tool" in folder.errors()[0]
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    (("supplier_spend", DELETE), "not offered: supplier_spend, top_suppliers, spend_trend"),
+    (("supplier_spend", "sign", {}), "credit notes are added"),
+    (("everything", {"description": "d", "from": "invoices", "sign": {"credit_note": -1},
+                     "date": "invoice_date", "measures": ["net"]}), "received and issued"),
+])
+def test_a_metric_that_may_not_mean_what_it_says_is_a_warning(folder, change, message):
+    if change[1] is DELETE:  # its tool would have no view to read
+        folder.set(TOOL, "sql", "SELECT 1 AS n FROM core.v_customer_revenue WHERE :months > 1")
+    folder.set("metrics.yaml", *change)
+    assert folder.errors() == []
+    assert len(folder.warnings()) == 1 and message in folder.warnings()[0]
 
 
 def test_plain_on_and_off_are_understood_for_thinking(folder):

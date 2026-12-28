@@ -1,0 +1,301 @@
+"""The one way to run a tool, for the command line, the agent, the API and the briefing.
+
+It says which tools a caller has, checks the arguments, runs the tool as a role that can only
+read, keeps the result to a size a model can take, and writes the audit row before anybody sees
+the result.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from .. import i18n
+from ..config.errors import format_path, suggestion
+from ..config.loader import Config
+from ..db.settings import Database, DatabaseError
+from ..metrics import views as metric_views
+from . import audit
+
+#: About 5,000 words. A local model has little room, and reads a long result badly.
+MAX_CHARS = 20_000
+
+type Params = Mapping[str, object]
+type Result = dict[str, Any]
+
+
+class ToolError(Exception):
+    """A failure that the caller can do something about. The message goes back to the model."""
+
+
+class Args(BaseModel):
+    """What a tool can be asked. A model that sends "3" for a number is understood."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class NotThere(Exception):
+    """The caller has no such tool; the reason is only for the audit."""
+
+
+@dataclass(frozen=True)
+class Caller:
+    #: For the audit: an API key's id, or which part of the software asks.
+    name: str
+    #: None: every tool, for somebody at the command line of the server.
+    roles: frozenset[str] | None = frozenset()
+    language: str = i18n.REFERENCE
+    provider: str | None = None
+    model: str | None = None
+    #: Shared by all calls for one question.
+    request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+
+@dataclass
+class Run:
+    """What a tool gets: a read-only connection, and the limits to keep to."""
+
+    conn: psycopg.Connection
+    config: Config
+    language: str
+    max_rows: int
+
+    def rows(self, query: str | sql.Composed, params: Params | None = None) -> list[Result]:
+        """``query`` is always text from the code of a tool; values go into ``params``."""
+        with self.conn.cursor(row_factory=dict_row) as cur:
+            return cur.execute(query, params or {}).fetchall()
+
+    def row(self, query: str | sql.Composed, params: Params | None = None) -> Result:
+        return self.rows(query, params)[0]
+
+    def text(self, key: str, **values: object) -> str:
+        return i18n.t(self.language, key, **values)
+
+
+@dataclass(frozen=True)
+class Tool[A: Args]:
+    name: str
+    #: For the model: what the tool answers, and when to use it.
+    description: str
+    args: type[A]
+    run: Callable[[Run, A], Result]
+    #: The metrics it reads. It is not offered without them.
+    metrics: tuple[str, ...] = ()
+    #: Views it reads that are not from metrics.yaml.
+    views: tuple[str, ...] = ()
+    origin: str = "built-in"
+
+    @property
+    def schema(self) -> dict[str, Any]:
+        found = self.args.model_json_schema()
+        found.pop("title", None)
+        found.pop("description", None)
+        return found
+
+
+@dataclass(frozen=True)
+class Outcome:
+    ok: bool
+    #: JSON: the result, or {"error": ...}.
+    content: str
+    request_id: str
+    duration_ms: int
+    #: Why it failed, for the audit and the log and not for the caller.
+    reason: str | None = None
+
+
+class Registry:
+    def __init__(self, config: Config, db: Database) -> None:
+        # Imported here: every tool is built on this module.
+        from . import BUILT_IN, declared
+
+        assert config.metrics and config.company and config.llm and config.roles
+        self._config, self._db = config, db
+        self._company, self._roles = config.company, config.roles
+        self._limits = config.llm.limits
+        self._views = metric_views.definitions(config.metrics)
+        choices = config.instructions.tools if config.instructions else None
+        self._disabled = frozenset(choices.disabled if choices else ())
+        self._tools: dict[str, Tool[Any]] = {}
+        for tool in (*BUILT_IN, *map(declared.tool, config.tools.values())):
+            if all(name in config.metrics.root for name in tool.metrics):
+                self._tools[tool.name] = tool
+        self._descriptions = dict(choices.descriptions if choices else {})
+
+    def tools(self, roles: frozenset[str] | None) -> list[Tool[Any]]:
+        """The tools somebody with these roles may use, as they are offered to a model."""
+        return [self._described(t) for t in self._tools.values() if self._why_not(t, roles) is None]
+
+    def _described(self, tool: Tool[Any]) -> Tool[Any]:
+        text = self._descriptions.get(tool.name, tool.description)
+        return Tool(tool.name, " ".join(text.split()), tool.args, tool.run, tool.metrics,
+                    tool.views, tool.origin)
+
+    def _why_not(self, tool: Tool[Any], roles: frozenset[str] | None) -> str | None:
+        if tool.name in self._disabled:
+            return "disabled in instructions.yaml"
+        if roles is not None and not self._roles.may_use(tool.name, roles):
+            return f"not allowed for the roles: {', '.join(sorted(roles)) or 'none'}"
+        return None
+
+    def call(self, caller: Caller, name: str, arguments: object) -> Outcome:
+        """Runs one tool. Raises :class:`DatabaseError` if the call cannot be recorded."""
+        # First, so that nothing is read that could not be put on record.
+        with self._db.connect("audit_writer") as record:
+            start = time.monotonic()
+            reason: str | None = None
+            try:
+                content = self._run(caller, name, arguments)
+            except NotThere as e:
+                known = [tool.name for tool in self.tools(caller.roles)]
+                # The same words whether it does not exist or is not for this caller.
+                content = _error(f'there is no tool "{name[:80]}"{suggestion(name, known)}')
+                reason = str(e)
+            except ToolError as e:
+                content, reason = _error(str(e)), str(e)
+            except psycopg.errors.QueryCanceled:
+                content = _error("this took too long; ask for a shorter period or fewer rows")
+                reason = "statement timeout"
+            except Exception as e:
+                # What went wrong inside is not for a model, nor for whoever talks to it.
+                content = _error(f"the tool failed (request {caller.request_id})")
+                reason = _inner(e)
+            duration = int((time.monotonic() - start) * 1000)
+            audit.record(
+                record, request_id=caller.request_id, caller=caller.name,
+                provider=caller.provider, model=caller.model, tool=name, arguments=arguments,
+                ok=reason is None, error=reason, duration_ms=duration)
+        return Outcome(reason is None, content, caller.request_id, duration, reason)
+
+    def _run(self, caller: Caller, name: str, arguments: object) -> str:
+        tool = self._tools.get(name)
+        if tool is None:
+            raise NotThere("no such tool")
+        if why := self._why_not(tool, caller.roles):
+            raise NotThere(why)
+        args = _arguments(tool, arguments)
+        with self._db.connect("tool_reader") as conn:
+            # "Today" is the company's, wherever the server is.
+            conn.execute("SELECT set_config('TimeZone', %s, false)", (self._company.timezone,))
+            with conn.transaction():
+                # Every query of a tool sees the same data, also while a sync is loading.
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                self._check_views(conn, tool)
+                try:
+                    result = tool.run(
+                        Run(conn, self._config, caller.language, self._limits.max_tool_rows), args)
+                except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
+                    raise ToolError(_MIGRATE.format("the database has no tables yet")) from None
+        return _fitted(result, caller.language)
+
+    def _check_views(self, conn: psycopg.Connection, tool: Tool[Any]) -> None:
+        names = {*map(metric_views.view, tool.metrics), *tool.views}
+        if old := metric_views.outdated(conn, names, self._views):
+            raise ToolError(_MIGRATE.format(
+                f"core.{old[0]} is not there or no longer fits metrics.yaml"))
+
+
+_MIGRATE = "{}; somebody has to run: mela-company-desk db migrate"
+
+
+def _inner(error: Exception) -> str:
+    if isinstance(error, DatabaseError):
+        return str(error)
+    primary = error.diag.message_primary if isinstance(error, psycopg.Error) else None
+    return f"{type(error).__name__}: {primary}" if primary else type(error).__name__
+
+
+def _arguments(tool: Tool[Any], given: object) -> Args:
+    if isinstance(given, str):
+        try:
+            given = json.loads(given or "{}")
+        except ValueError:
+            raise ToolError("the arguments are not valid JSON") from None
+    if given is None:
+        given = {}
+    if not isinstance(given, dict):
+        raise ToolError("the arguments should be a JSON object")
+    # Some models write null for what they leave out.
+    given = {key: value for key, value in given.items() if value is not None}
+    try:
+        args: Args = tool.args.model_validate(given)
+        return args
+    except ValidationError as e:
+        raise ToolError("invalid arguments: " + "; ".join(
+            _problem(error["loc"], error["msg"], error["type"], tool)
+            for error in e.errors(include_url=False))) from None
+
+
+def _problem(loc: tuple[int | str, ...], message: str, kind: str, tool: Tool[Any]) -> str:
+    where = format_path(loc)
+    if kind == "extra_forbidden":
+        known = [f.alias or name for name, f in tool.args.model_fields.items()]
+        return f"{where[:80]}: there is no such argument{suggestion(where, known)}"
+    message = message.removeprefix("Value error, ")
+    return f"{where}: {message}" if where else message
+
+
+# -- the result as text -------------------------------------------------------
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, default=_plain, ensure_ascii=False, allow_nan=False)
+
+
+def _plain(value: object) -> object:
+    # An amount goes out as text, so that nothing on the way makes a float of it.
+    return value.isoformat() if isinstance(value, date | datetime) else str(value)
+
+
+def _error(message: str) -> str:
+    return _json({"error": message})
+
+
+def _fitted(result: Result, language: str) -> str:
+    text = _json(result)
+    if len(text) <= MAX_CHARS:
+        return text
+    if shorter := _shortened(result, language):
+        return shorter
+    raise ToolError("the result is too large; ask for a shorter period or fewer rows")
+
+
+def _shortened(result: Result, language: str) -> str | None:
+    """The longest list, cut from its end. Lists come ranked, so what matters most stays, and
+    totals were worked out before."""
+    lists = [key for key, value in result.items() if isinstance(value, list) and len(value) > 1]
+    if not lists:
+        return None
+    key = max(lists, key=lambda k: len(_json(result[k])))
+    items: Sequence[object] = result[key]
+
+    def build(count: int) -> str:
+        found = {**result, key: items[:count]}
+        if "offset" in found:  # a page: the next one starts where this was cut
+            found["next_offset"] = result["offset"] + count
+        note = i18n.t(language, "note.shortened", shown=count, total=len(items))
+        return _json(found | {"notes": [*result.get("notes", []), note]})
+
+    low, high, best = 1, len(items) - 1, None
+    while low <= high:
+        middle = (low + high) // 2
+        if len(text := build(middle)) <= MAX_CHARS:
+            best, low = text, middle + 1
+        else:
+            high = middle - 1
+    return best
+
+
+def exact(value: float | Decimal) -> Decimal:
+    return value if isinstance(value, Decimal) else Decimal(str(value))

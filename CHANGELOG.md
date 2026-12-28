@@ -55,6 +55,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   invoices that count twice if they are the same, and `identity accept` and
   `identity reject` settle them for good. `identity link` and `identity separate`
   do it for any two records.
+- Tools answer the first questions exactly, without a model:
+  `mela-company-desk call` finds a company and shows what was spent with it or
+  invoiced to it, the top suppliers and customers, how spend changes from one
+  period to the next, the latest invoices, and what customers owe past the due
+  date. Currencies are never added together, and a result says how much of it may
+  be counted twice while a match waits to be confirmed. `call --list` shows every
+  tool and what it takes.
+- `db migrate` turns each metric of `metrics.yaml` into a database view, and every
+  tool reads that view. It now needs a config folder. If the file changes
+  afterwards, the tools refuse until it is run again.
+- The tools a company declares in `tools/` can be run. Their SQL is checked with
+  the rest of the config, may read the metric views and nothing else, and runs
+  under a database role that has no other rights. `config check` warns about SQL
+  that adds amounts without looking at their currency.
+- `tools` in `roles.yaml` says which role may use which tool. Without it, every role
+  may use every tool.
+- Every tool call is recorded with who asked, what, and how long it took. If it
+  cannot be recorded, no result is given.
 - New settings: `invoices` in `identity.yaml` says which source's invoices count
   where two systems cannot be paired, `refers_to` in a connector whose ids it
   uses, and `missing` what happens to records that are gone from the source. A

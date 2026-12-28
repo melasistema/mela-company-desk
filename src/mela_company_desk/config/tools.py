@@ -7,6 +7,7 @@ one SELECT over ``core`` views is checked where tools are loaded to be run.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Literal, Self
 
@@ -91,10 +92,22 @@ type Param = Annotated[
 _NOT_CODE = re.compile(r"'(?:[^']|'')*'|\"[^\"]*\"|--[^\n]*|/\*.*?\*/", re.DOTALL)
 # `:name`, but not the cast in `x::date`.
 _PARAM = re.compile(r"(?<![:\w]):([A-Za-z_]\w*)")
+_TOKEN = re.compile(f"{_NOT_CODE.pattern}|{_PARAM.pattern}", re.DOTALL)
 
 
 def sql_params(sql: str) -> set[str]:
     return set(_PARAM.findall(_NOT_CODE.sub(" ", sql)))
+
+
+def replace_params(sql: str, param: Callable[[str], str], rest: Callable[[str], str]) -> str:
+    """The SQL with each ``:name`` in its code replaced, and everything else through ``rest``."""
+    out, at = [], 0
+    for match in _TOKEN.finditer(sql):
+        if match[1] is None:
+            continue
+        out += [rest(sql[at:match.start()]), param(match[1])]
+        at = match.end()
+    return "".join([*out, rest(sql[at:])])
 
 
 class DeclaredTool(Model):

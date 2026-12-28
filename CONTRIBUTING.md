@@ -21,7 +21,7 @@ cp -r config.example config        # the fictional demo company, or see "Starter
 
 docker compose up -d --build       # the database and the app container
 docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files   # its source files
-docker compose exec app mela-company-desk db migrate   # its tables and roles
+docker compose exec app mela-company-desk db migrate   # its tables, roles and views
 docker compose exec app mela-company-desk sync --all   # read them, and load the demo company
 
 python3 -m venv .venv              # for the editor, lint and unit tests
@@ -127,6 +127,29 @@ services:
 Demo companies all have "Demo" in their name and demo people are numbered, so
 that none can be taken for a real one. Keep it that way in new test data too.
 
+### Asking without a model
+
+`call` runs one tool and prints its JSON, exactly as a model would get it:
+
+```bash
+docker compose exec app mela-company-desk call --list
+docker compose exec app mela-company-desk call find_company '{"query": "acciai"}'
+docker compose exec app mela-company-desk call top_suppliers '{"months_back": 3}'
+docker compose exec app mela-company-desk call --list --as staff   # what a role may use
+```
+
+Every call is in `audit.tool_calls`.
+
+`db migrate` compiles each metric of `metrics.yaml` into a view, `core.v_<name>`,
+with one row per invoice or order that counts. Run it again after changing that
+file: until then the tools that read the metric refuse. It also tries the SQL of
+the tools in `tools/` against the views, and names those that will not work.
+
+A declared tool may read the `core.v_...` views and nothing else. Besides what the
+metric lists, a view of invoices has `id`, `currency`, `doc_type`, `number` and
+`unconfirmed`, which is true if the invoice may be counted twice. Always select or
+group by `currency`: the views hold every currency.
+
 ### Starters
 
 Instead of the demo company, a config folder can start from ready-made files
@@ -153,10 +176,12 @@ Several things follow:
 - A new question type gets a new, focused tool — in Python or declared in
   `tools/*.yaml` — never a way for the model to write its own SQL.
 - A metric is defined once, in `metrics.yaml`, and every tool reads its view.
+- Amounts in different currencies are never added, and what may be counted twice
+  is said in the result.
 - Connectors only read their source systems; tools only read the database.
 - A document the caller's roles may not read is never returned, counted or
   hinted at. Its figures are quoted with title and page, never calculated with.
-- Every tool call is audited.
+- Every tool call is audited. If that fails, there is no result.
 - What is specific to one company belongs in its config folder, never in the
   code. Secrets appear there only as `${ENV_VAR}`.
 

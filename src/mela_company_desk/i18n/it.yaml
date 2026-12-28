@@ -7,3 +7,24 @@ nouns:
   supplier: [fornitore, fornitori]
 texts:
   common.and: " e "
+  note.unconfirmed: >-
+    Una parte potrebbe essere contata due volte: per alcune di queste fatture nessuno ha
+    ancora confermato se sono la stessa.
+  note.same_company: >-
+    Due di questi record potrebbero essere la stessa azienda; nessuno lo ha ancora
+    confermato. Fino ad allora i loro importi restano separati.
+  note.no_invoices: "Non ci sono fatture in questo periodo."
+  note.no_company: "Nessuna azienda corrisponde."
+  note.more_rows: "Ci sono altri risultati: sono mostrate solo le prime {shown} righe."
+  note.more_companies: "Ne sono mostrate {shown} su {total}."
+  note.shortened: "L'elenco è stato accorciato: ne sono mostrati {shown} su {total}."
+  note.no_overdue: "Non c'è nulla di scaduto."
+  note.no_due_date: >-
+    Alcune fatture aperte non hanno una data di scadenza. Non sono contate tra quelle
+    scadute.
+  note.credit_notes: >-
+    Alcuni di questi clienti hanno note di credito aperte. Qui non sono state detratte.
+  note.other_currency: >-
+    Alcune di queste fatture sono state pagate anche in un'altra valuta. Quel pagamento
+    qui non è detratto.
+  note.no_payments: "Non risultano pagamenti registrati, quindi non si sa se una fattura è pagata."

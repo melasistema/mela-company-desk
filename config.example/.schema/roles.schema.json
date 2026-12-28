@@ -31,6 +31,17 @@
       "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
       "minItems": 1
     },
+    "ToolList": {
+      "oneOf": [
+        {
+          "const": "all",
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema__"
+        }
+      ]
+    },
     "UniqueList_Annotated_str__AfterValidator__WithJsonSchema__": {
       "items": {
         "pattern": "^[a-z][a-z0-9_]{0,39}$",
@@ -58,6 +69,23 @@
         }
       ],
       "default": null
+    },
+    "tools": {
+      "anyOf": [
+        {
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "$ref": "#/$defs/ToolList"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tools"
     },
     "api_keys": {
       "default": {},

@@ -16,11 +16,22 @@ from .connectors import (
 )
 from .errors import Problem, suggestion
 from .loader import Config
+from .metrics import Metric
+
+#: The metrics that built-in tools read: the direction of their invoices, and those tools.
+BUILT_ON = {
+    "supplier_spend": ("received", ("supplier_spend", "top_suppliers", "spend_trend")),
+    "customer_revenue": ("issued", ("customer_revenue", "top_customers")),
+}
+RESERVED = ("open_invoices",)
 
 
 def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Problem]:
     """``connectors`` and ``tools`` are the names of all files, invalid ones included, so that
     one mistake in a file is not reported again wherever the file is named."""
+    # Imported here: the tools are built on the config models.
+    from ..tools import NAMES
+
     return [
         *_mappings(config),
         *_references(config, connectors),
@@ -29,8 +40,9 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
         *_identity(config, connectors),
         *_providers(config),
         *_languages(config),
-        *_roles(config),
-        *_instructions(config, tools),
+        *_roles(config, tools | NAMES),
+        *_tools(config, NAMES),
+        *_instructions(config, tools | NAMES),
     ]
 
 
@@ -135,30 +147,76 @@ def _metrics(config: Config) -> Iterator[Problem]:
     if config.metrics is None:
         return
     for name, metric in config.metrics.root.items():
-        fields = ENTITIES[metric.from_]
-        dates = [f for f, field in fields.items() if field.type == "date"]
-        numbers = [f for f, field in fields.items() if field.type in MEASURES]
+        found = list(_metric(name, metric))
+        yield from found
+        if not found:  # one mistake is enough to read at a time
+            yield from _meaning(name, metric)
+    for name, (_, tools) in BUILT_ON.items():
+        if name not in config.metrics.root:
+            yield Problem("metrics.yaml", name,
+                          f"is not declared, so these tools are not offered: {', '.join(tools)}",
+                          "warning")
 
-        named = [("date", metric.date, dates, "date")]
-        named += [(f"measures[{i}]", m, numbers, "amount")
-                  for i, m in enumerate(metric.measures)]
-        named += [(f"group_by[{i}]", g, list(fields), "field")
-                  for i, g in enumerate(metric.group_by)]
-        named += [(f"where.{w}", w, list(fields), "field") for w in metric.where]
-        for path, given, known, what in named:
-            if given not in known:
+
+def _metric(name: str, metric: Metric) -> Iterator[Problem]:
+    if name in RESERVED:
+        yield Problem("metrics.yaml", name, "this name is taken by a built-in view")
+    fields = ENTITIES[metric.from_]
+    if metric.from_ == "payments":
+        yield Problem("metrics.yaml", f"{name}.from",
+                      "payments cannot be a metric yet: a payment does not say whether the "
+                      "money came in or went out")
+        return
+    dates = [f for f, field in fields.items() if field.type == "date"]
+    numbers = [f for f, field in fields.items() if field.type in MEASURES]
+
+    named = [("date", metric.date, dates, "date")]
+    named += [(f"measures[{i}]", m, numbers, "amount")
+              for i, m in enumerate(metric.measures)]
+    named += [(f"group_by[{i}]", g, list(fields), "field")
+              for i, g in enumerate(metric.group_by)]
+    named += [(f"where.{w}", w, list(fields), "field") for w in metric.where]
+    for path, given, known, what in named:
+        if given not in known:
+            yield Problem("metrics.yaml", f"{name}.{path}",
+                          f"{metric.from_} has no such {what}{suggestion(given, known)}")
+
+    for given, wanted in metric.where.items():
+        choices = fields[given].choices if given in fields else ()
+        values = wanted if isinstance(wanted, list) else [wanted]
+        if choices and any(value not in choices for value in values):
+            yield Problem("metrics.yaml", f"{name}.where.{given}",
+                          f"should be one of: {', '.join(choices)}")
+    if metric.sign and "doc_type" not in fields:
+        yield Problem("metrics.yaml", f"{name}.sign",
+                      f"{metric.from_} are not invoices or credit notes")
+
+
+def _meaning(name: str, metric: Metric) -> Iterator[Problem]:
+    """A metric that can be compiled, and would still give a figure nobody means."""
+    if name in BUILT_ON:
+        direction, tools = BUILT_ON[name]
+        missing = [m for m in ("net", "vat", "gross") if m not in metric.measures]
+        for path, wrong, message in (
+                ("from", metric.from_ != "invoices", "should be invoices"),
+                ("where", metric.where.get("direction") not in (direction, [direction]),
+                 f"should have `direction: {direction}`"),
+                ("measures", bool(missing), f"should also have: {', '.join(missing)}"),
+                ("group_by", "company" not in metric.group_by, "should have `company`")):
+            if wrong:
                 yield Problem("metrics.yaml", f"{name}.{path}",
-                              f"{metric.from_} has no such {what}{suggestion(given, known)}")
-
-        for given, wanted in metric.where.items():
-            choices = fields[given].choices if given in fields else ()
-            values = wanted if isinstance(wanted, list) else [wanted]
-            if choices and any(value not in choices for value in values):
-                yield Problem("metrics.yaml", f"{name}.where.{given}",
-                              f"should be one of: {', '.join(choices)}")
-        if metric.sign and "doc_type" not in fields:
-            yield Problem("metrics.yaml", f"{name}.sign",
-                          f"{metric.from_} are not invoices or credit notes")
+                              f"{message}; these tools read it: {', '.join(tools)}")
+                return
+    if metric.from_ != "invoices":
+        return
+    if "direction" not in metric.where:
+        yield Problem("metrics.yaml", f"{name}.where",
+                      "has no `direction`, so it adds received and issued invoices together",
+                      "warning")
+    if metric.sign.get("credit_note") != -1 and "doc_type" not in metric.where:
+        yield Problem("metrics.yaml", f"{name}.sign",
+                      "credit notes are added and not subtracted; usually it is "
+                      "{ credit_note: -1 }", "warning")
 
 
 def _identity(config: Config, connectors: set[str]) -> Iterator[Problem]:
@@ -219,19 +277,44 @@ def _languages(config: Config) -> Iterator[Problem]:
                               f'"{language}" is not one of the languages in company.yaml')
 
 
-def _roles(config: Config) -> Iterator[Problem]:
-    # A misspelt role would hide documents from people without a word.
-    if config.roles is None or config.roles.documents is None:
+def _roles(config: Config, tools: set[str]) -> Iterator[Problem]:
+    # A misspelt role would hide documents or tools from people without a word.
+    if config.roles is None:
         return
-    known = {role for roles in config.roles.documents.folders.values() for role in roles}
+    allowed = config.roles.tools
+    known = config.roles.names()
     given = [("default_roles", config.roles.default_roles)]
     given += [(f"api_keys.{key}", roles) for key, roles in config.roles.api_keys.items()]
     for path, roles in given:
         for role in roles:
-            if role not in known:
+            if known and role not in known:
                 yield Problem("roles.yaml", path,
-                              f'no folder gives access to the role "{role}"'
+                              f'no folder and no tools are given to the role "{role}"'
                               f"{suggestion(role, known)}")
+            elif allowed is not None and role not in allowed:
+                yield Problem("roles.yaml", path,
+                              f'the role "{role}" may use no tools: it is not listed under `tools`',
+                              "warning")
+    for role, names in (allowed or {}).items():
+        for i, name in enumerate([] if names == "all" else names):
+            if name not in tools:
+                yield Problem("roles.yaml", f"tools.{role}[{i}]", _unknown("tool", name, tools))
+
+
+def _tools(config: Config, built_in: frozenset[str]) -> Iterator[Problem]:
+    # Imported here: only a folder with tools needs the SQL parser.
+    from ..metrics.views import OPEN_AMOUNTS, OPEN_INVOICES, view
+    from ..tools.sql_check import problems
+
+    metrics = config.metrics.root if config.metrics else None
+    views = None if metrics is None else {*map(view, metrics), OPEN_INVOICES}
+    amounts = OPEN_AMOUNTS.union(*(metric.measures for metric in (metrics or {}).values()))
+    for name, tool in config.tools.items():
+        file = f"tools/{name}.yaml"
+        if name in built_in:
+            yield Problem(file, "name", "there is a built-in tool with this name; choose another")
+        for level, message in problems(tool.sql, views, amounts):
+            yield Problem(file, "sql", message, level)
 
 
 def _instructions(config: Config, tools: set[str]) -> Iterator[Problem]:
@@ -246,7 +329,4 @@ def _instructions(config: Config, tools: set[str]) -> Iterator[Problem]:
     named += [(f"tools.descriptions.{name}", name) for name in choices.descriptions]
     for path, name in named:
         if name not in tools:
-            # A warning, not an error: it may be a built-in tool.
-            yield Problem("instructions.yaml", path,
-                          f'"{name}" is not declared in tools/, so its name was not checked'
-                          f"{suggestion(name, tools)}", "warning")
+            yield Problem("instructions.yaml", path, _unknown("tool", name, tools))

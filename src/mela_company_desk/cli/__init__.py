@@ -7,10 +7,12 @@ or the database cannot be used, 2 for wrong usage.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from .. import __version__
 from ..config import config_dir, inspect
@@ -25,8 +27,12 @@ from ..db.migrate import migrate
 from ..db.settings import ROLES, Database, DatabaseError, database
 from ..demo import files
 from ..demo.load import remove, seed
+from ..i18n import negotiate
 from ..identity import review
 from ..identity.load import Loaded, Total, check, load
+from ..metrics.views import definitions
+from ..tools import declared
+from ..tools.registry import Caller, Registry, Tool
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -79,7 +85,8 @@ def _parser() -> argparse.ArgumentParser:
     db = commands.add_parser("db", help="the database")
     db_actions = db.add_subparsers(metavar="ACTION", required=True)
     update = db_actions.add_parser(
-        "migrate", help="create the database's tables and roles, or bring them up to date")
+        "migrate", parents=[folder],
+        help="create the database's tables, roles and metric views, or bring them up to date")
     update.set_defaults(run=_migrate)
 
     demo = db_actions.add_parser(
@@ -122,6 +129,18 @@ def _parser() -> argparse.ArgumentParser:
         for name in ("a", "b"):
             step.add_argument(name, metavar=name.upper(), help="a record, such as erp:V001")
         step.set_defaults(run=_settle, same=same)
+
+    call = commands.add_parser(
+        "call", parents=[folder], help="run one tool, as the AI model would, and print its result")
+    call.add_argument("tool", nargs="?", help="its name")
+    call.add_argument("arguments", nargs="?", default="{}", metavar="JSON",
+                      help='what to ask it, such as \'{"query": "Acciai"}\'')
+    call.add_argument("--list", action="store_true", help="show the tools and what each takes")
+    call.add_argument("--as", dest="roles", metavar="ROLE", action="append",
+                      help="try it with a role of roles.yaml; repeat for several "
+                           "(default: every tool is allowed)")
+    call.add_argument("--lang", metavar="L", help="the language of the notes in the result")
+    call.set_defaults(run=_call)
     return parser
 
 
@@ -226,14 +245,29 @@ def _demo_files(args: argparse.Namespace) -> int:
 
 
 def _migrate(args: argparse.Namespace) -> int:
+    # The views need metrics.yaml. A mistake in another file is no reason to stop here.
+    config, problems = inspect(config_dir(args.dir), offline=True)
+    errors = [p for p in problems if p.level == "error"
+              and (p.file == "metrics.yaml" or config.metrics is None)]
+    for problem in errors:
+        print(f"error: {problem}", file=sys.stderr)
+    if errors or config.metrics is None:
+        return 1
+    broken = {p.file for p in problems if p.level == "error"}
+    tools = [t for name, t in config.tools.items() if f"tools/{name}.yaml" not in broken]
     try:
         db = database()
-        result = migrate(db)
+        result = migrate(db, views=definitions(config.metrics))
+        unusable = declared.unusable(db, tools)
     except DatabaseError as e:
         _error(str(e))
         return 1
     for name in result.applied:
         print(f"applied  {name}")
+    for name in result.views:
+        print(f"view     core.{name}")
+    for name, why in unusable.items():
+        print(f"warning: tools/{name}.yaml: this tool will not work: {why}", file=sys.stderr)
     for role in result.without_password:
         print(f"warning: {ROLES[role]} is not set; no password was set for {role}",
               file=sys.stderr)
@@ -421,11 +455,19 @@ def _settle(args: argparse.Namespace) -> int:
         db, config, args.a, args.b, args.same, args.by))
 
 
-def _decide(args: argparse.Namespace, action: Callable[[Database, Config], Loaded]) -> int:
+def _config(args: argparse.Namespace) -> Config | None:
+    """The config for a command that reaches no source and no model, so an unset variable does
+    not matter. None: it is not valid, and what is wrong was printed."""
     config, problems = inspect(config_dir(args.dir), offline=True)
-    if errors := [p for p in problems if p.level == "error"]:
-        for problem in errors:
-            print(f"error: {problem}", file=sys.stderr)
+    errors = [p for p in problems if p.level == "error"]
+    for problem in errors:
+        print(f"error: {problem}", file=sys.stderr)
+    return None if errors else config
+
+
+def _decide(args: argparse.Namespace, action: Callable[[Database, Config], Loaded]) -> int:
+    config = _config(args)
+    if config is None:
         return 1
     try:
         _report_load(action(database(), config))
@@ -433,3 +475,58 @@ def _decide(args: argparse.Namespace, action: Callable[[Database, Config], Loade
         _error(str(e))
         return 1
     return 0
+
+
+def _call(args: argparse.Namespace) -> int:
+    if args.list == bool(args.tool):
+        _error("name one tool, or use --list")
+        return 2
+    config = _config(args)
+    if config is None:
+        return 1
+    assert config.company and config.roles
+    roles = None if args.roles is None else frozenset(args.roles)
+    known = config.roles.names()
+    for role in sorted(roles or ()):
+        if role not in known:
+            _error(f'roles.yaml has no role "{role}"{suggestion(role, known)}')
+            return 2
+    if args.lang and args.lang not in config.company.languages:
+        _error(f"--lang should be one of: {', '.join(config.company.languages)}")
+        return 2
+    try:
+        registry = Registry(config, database())
+        if args.list:
+            for tool in registry.tools(roles):
+                _show(tool)
+            return 0
+        caller = Caller("cli", roles, negotiate(args.lang, config.company.languages))
+        outcome = registry.call(caller, args.tool, args.arguments)
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    result = json.loads(outcome.content)
+    if not outcome.ok:
+        _error(result["error"])
+        # Whoever is at the command line may read what the audit has.
+        if outcome.reason and outcome.reason != result["error"]:
+            print(f"       {outcome.reason}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _show(tool: Tool[Any]) -> None:
+    print(f"{tool.name}  ({tool.origin})\n    {tool.description}")
+    schema = tool.schema
+    for name, field in schema.get("properties", {}).items():
+        kinds = [k for k in field.get("anyOf", [field]) if k.get("type") != "null"]
+        kind = kinds[0]
+        shown = "|".join(map(str, kind["enum"])) if "enum" in kind else (
+            kind.get("format") or kind.get("const") or kind.get("type", "number"))
+        low, high = kind.get("minimum"), kind.get("maximum")
+        if high is not None and high < 2**63 - 1:
+            shown += f" {low} to {high}"
+        rest = "required" if name in schema.get("required", []) else (
+            f"default {field['default']}" if field.get("default") is not None else "optional")
+        print(f"      {name}: {shown}, {rest}")

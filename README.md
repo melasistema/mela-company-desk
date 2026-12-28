@@ -48,7 +48,9 @@ translate, not a change to the software.
 in with an account that can only read. It could not change a figure even if the
 AI, or somebody using it, tried to.
 
-**Everything on record.** Every question the AI asks the data is logged.
+**Everything on record.** Every question the AI asks the data is logged, and an
+answer that cannot be logged is not given. A company can also say which role may
+use which tool.
 
 ## How it is built
 

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=.schema/roles.schema.json
-# Who sees which documents. Add the folders before the documents are indexed:
+# Who sees which documents, and who may use which tools. Add the folders before the documents are indexed:
 #
 # documents:
 #   path: /mnt/nas/company          # mounted read-only
@@ -8,4 +8,8 @@
 #
 # api_keys:                         # by key id (shown at GET /me), never the key
 #   "3f9a1c2b7d4e": [management]
+#
+# tools:                            # without it, every role may use every tool
+#   staff: [find_company, latest_invoices]
+#   finance: all
 default_roles: []                   # a key not listed above reads no documents

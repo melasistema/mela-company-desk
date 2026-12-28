@@ -2,7 +2,12 @@
 
 import psycopg
 import pytest
+from conftest import EXAMPLE
 from psycopg.errors import InsufficientPrivilege, QueryCanceled, ReadOnlySqlTransaction
+
+from mela_company_desk.config import inspect
+from mela_company_desk.db.migrate import migrate
+from mela_company_desk.metrics.views import definitions
 
 RUN = "INSERT INTO audit.sync_runs (run_id, connector, entity, full_sync) " \
       "VALUES ('r', 'erp', 'x', true)"
@@ -105,3 +110,22 @@ def test_a_sync_run_is_completed_once(db):
         assert conn.execute(finish, ("ok", run)).rowcount == 1
         with pytest.raises(psycopg.errors.RaiseException, match="cannot be changed"):
             conn.execute(finish, ("failed", run))
+
+
+def test_what_declared_tools_run_as_reads_the_views_and_nothing_else(db):
+    with db.connect() as conn:
+        assert conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'view_reader'"
+                            ).fetchone() == (False,)
+    migrate(db, views=definitions(load_metrics()))
+    with db.connect("tool_reader") as conn:
+        conn.execute("SET ROLE view_reader")
+        conn.execute("SELECT * FROM core.v_supplier_spend")
+        conn.execute("SELECT * FROM core.v_open_invoices")
+        for table in ("core.invoices", "core.companies", "staging.erp_companies",
+                      "audit.tool_calls", "docs.sample"):
+            with pytest.raises(InsufficientPrivilege):
+                conn.execute(f"SELECT * FROM {table}")
+
+
+def load_metrics():
+    return inspect(EXAMPLE, offline=True)[0].metrics

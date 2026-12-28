@@ -4,6 +4,7 @@ import dataclasses
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from conftest import EXAMPLE
 from psycopg.conninfo import make_conninfo
 
 from mela_company_desk.cli import main
@@ -18,9 +19,12 @@ OWN = {"id", "source", "source_id", "created_at", "updated_at"}
 def test_the_command_twice(scratch, monkeypatch, capsys):
     db = scratch()
     monkeypatch.setenv("DATABASE_URL", make_conninfo(**db.params))
+    monkeypatch.setenv("MELA_CONFIG_DIR", str(EXAMPLE))
     assert main(["db", "migrate"]) == 0
     first = capsys.readouterr()
-    assert [line.split()[1] for line in first.out.splitlines()[:-1]] == ALL
+    views = ["core.v_supplier_spend", "core.v_customer_revenue", "core.v_open_invoices"]
+    assert [line.split()[1] for line in first.out.splitlines()[:-1]] == [*ALL, *views]
+    assert first.err == ""  # no declared tool that will not work
     assert main(["db", "migrate"]) == 0
     second = capsys.readouterr()
     assert second.out == f"{db}: up to date\n"

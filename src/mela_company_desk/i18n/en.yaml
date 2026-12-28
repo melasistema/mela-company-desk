@@ -8,3 +8,21 @@ nouns:                      # one, many
   supplier: [supplier, suppliers]
 texts:
   common.and: " and "
+  note.unconfirmed: >-
+    Part of this may be counted twice: some of these invoices wait for somebody to confirm
+    whether they are the same.
+  note.same_company: >-
+    Two of these records may be one company; nobody has confirmed it yet. Their figures
+    are separate until then.
+  note.no_invoices: "There are no invoices in this period."
+  note.no_company: "No company matches."
+  note.more_rows: "There is more: only the first {shown} rows are shown."
+  note.more_companies: "{shown} of {total} are shown."
+  note.shortened: "The list was shortened: {shown} of {total} are shown."
+  note.no_overdue: "Nothing is past its due date."
+  note.no_due_date: "Some open invoices have no due date. They are not counted as overdue."
+  note.credit_notes: "Some of these customers have open credit notes. They are not deducted here."
+  note.other_currency: >-
+    Some of these invoices were also paid in another currency. That payment is not
+    deducted here.
+  note.no_payments: "No payments are on record, so whether an invoice is paid is not known."

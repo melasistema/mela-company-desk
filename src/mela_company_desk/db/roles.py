@@ -10,7 +10,12 @@ from __future__ import annotations
 import psycopg
 from psycopg import sql
 
+from ..metrics.views import current
 from .settings import ROLES, Database
+
+#: What a tool declared in config runs as: tool_reader switches to it. It has no login, and may
+#: read the metric views and nothing else.
+VIEW_READER = "view_reader"
 
 _GRANTS = """
 REVOKE ALL ON DATABASE {database} FROM PUBLIC;
@@ -40,6 +45,8 @@ GRANT TEMPORARY ON DATABASE {database} TO core_writer;
 GRANT USAGE ON SCHEMA core TO tool_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA core TO tool_reader;
 ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT SELECT ON TABLES TO tool_reader;
+GRANT USAGE ON SCHEMA core TO view_reader;
+GRANT view_reader TO tool_reader;
 ALTER ROLE tool_reader SET default_transaction_read_only = on;
 ALTER ROLE tool_reader SET statement_timeout = '5s';
 ALTER ROLE tool_reader SET idle_in_transaction_session_timeout = '10s';
@@ -74,6 +81,8 @@ def apply_roles(conn: psycopg.Connection, db: Database) -> list[str]:
                     password.encode(), role.encode(), b"scram-sha-256").decode()
                 conn.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(
                     sql.Identifier(role), sql.Literal(hashed)))
+        if VIEW_READER not in existing:
+            conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(VIEW_READER)))
         # A superuser can set another role's default privileges; an ordinary owner, as on a
         # managed server, has to be a member of it.
         member = conn.execute(
@@ -81,4 +90,7 @@ def apply_roles(conn: psycopg.Connection, db: Database) -> list[str]:
         if member != (True,):
             conn.execute("GRANT staging_writer TO CURRENT_USER")
         conn.execute(sql.SQL(_GRANTS).format(database=sql.Identifier(db.name)))
+        for name in current(conn):
+            conn.execute(sql.SQL("GRANT SELECT ON core.{} TO {}").format(
+                sql.Identifier(name), sql.Identifier(VIEW_READER)))
     return [role for role in ROLES if role not in db.passwords]

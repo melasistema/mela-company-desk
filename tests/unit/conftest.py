@@ -22,7 +22,13 @@ VALID = {
     "metrics.yaml": {
         "supplier_spend": {
             "description": "Spend.", "from": "invoices", "where": {"direction": "received"},
-            "sign": {"credit_note": -1}, "date": "invoice_date", "measures": ["net"],
+            "sign": {"credit_note": -1}, "date": "invoice_date",
+            "measures": ["net", "vat", "gross"], "group_by": ["company"],
+        },
+        "customer_revenue": {
+            "description": "Revenue.", "from": "invoices", "where": {"direction": "issued"},
+            "sign": {"credit_note": -1}, "date": "invoice_date",
+            "measures": ["net", "vat", "gross"], "group_by": ["company"],
         },
     },
     "roles.yaml": {
@@ -95,7 +101,8 @@ VALID = {
     "tools/by_month.yaml": {
         "name": "by_month", "description": "Spend by month.",
         "params": {"months": {"type": "integer", "min": 1, "max": 36, "default": 3}},
-        "sql": "SELECT net::text FROM core.v_supplier_spend WHERE m < :months AND x <> ':no'",
+        "sql": "SELECT net::text, currency FROM core.v_supplier_spend "
+               "WHERE m < :months AND x <> ':no'",
     },
 }
 

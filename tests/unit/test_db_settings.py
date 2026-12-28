@@ -1,5 +1,6 @@
 """Where the database is, the migration files, and the canonical description."""
 
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -46,7 +47,8 @@ def test_no_database_and_no_password():
 
 def test_an_unreachable_server_exits_1_without_the_password(monkeypatch, capsys):
     monkeypatch.setenv("DATABASE_URL", "postgresql://me:hunter2@127.0.0.1:1/books")
-    assert main(["db", "migrate"]) == 1
+    example = Path(__file__).parents[2] / "config.example"
+    assert main(["db", "migrate", "--dir", str(example)]) == 1
     err = capsys.readouterr().err
     assert "cannot connect to books at 127.0.0.1:1 as me; check DATABASE_URL" in err
     assert "hunter2" not in err
