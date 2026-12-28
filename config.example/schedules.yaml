@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=.schema/schedules.schema.json
 # What runs on its own.
 timezone: Europe/Rome       # default: the one in company.yaml
-briefing: { when: "mon 07:00", languages: [it, de], provider: local }
+briefing: { when: "mon 07:00", languages: [en, it], provider: local }
 alert: { when: "daily 06:30", remind_days: 7, knowledge_days: 30 }
 documents_scan: every 5m

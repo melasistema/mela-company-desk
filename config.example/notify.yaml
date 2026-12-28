@@ -2,5 +2,5 @@
 # Where alerts go.
 webhooks:
   - url: ${ALERT_WEBHOOK_URL}   # Slack, Mattermost or Google Chat incoming webhook
-    languages: [it]
+    languages: [en]
     events: [duplicate_invoice, shared_iban, knowledge_overdue]

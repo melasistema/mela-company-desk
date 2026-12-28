@@ -7,6 +7,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, Field, WithJsonSchema
 
+from ..i18n import REFERENCE
 from .base import Language, Model, Text, UniqueList, fail, matching
 from .schedules import Timezone
 
@@ -37,4 +38,4 @@ class Company(Model):
     timezone: Timezone
     fiscal_year_start: MonthDay = "01-01"
     #: The first one is the default.
-    languages: Annotated[UniqueList[Language], Field(min_length=1)]
+    languages: Annotated[UniqueList[Language], Field(min_length=1)] = [REFERENCE]

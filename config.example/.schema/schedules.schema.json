@@ -37,7 +37,7 @@
         "languages": {
           "anyOf": [
             {
-              "$ref": "#/$defs/UniqueList_Literal__en____it____de____MinLen_min_length_1_",
+              "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
               "minItems": 1
             },
             {
@@ -66,12 +66,11 @@
       "title": "BriefingSchedule",
       "type": "object"
     },
-    "UniqueList_Literal__en____it____de____MinLen_min_length_1_": {
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
       "items": {
         "enum": [
           "en",
-          "it",
-          "de"
+          "it"
         ],
         "type": "string"
       },

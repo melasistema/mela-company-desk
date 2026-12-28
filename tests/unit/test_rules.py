@@ -22,7 +22,7 @@ CASES = [
     ("company.yaml", ("timezone", "Rome"), "timezone", "IANA"),
     ("company.yaml", ("fiscal_year_start", "13-01"), "fiscal_year_start", "MM-DD"),
     ("company.yaml", ("fiscal_year_start", "02-29"), "fiscal_year_start", "MM-DD"),
-    ("company.yaml", ("languages", ["it", "fr"]), "languages[1]", "'en', 'it' or 'de'"),
+    ("company.yaml", ("languages", ["it", "fr"]), "languages[1]", "one of: en, it"),
     ("company.yaml", ("languages", ["it", "it"]), "languages", "twice"),
     ("company.yaml", ("languages", []), "languages", "at least 1 entry"),
     ("company.yaml", ("languages", "it"), "languages", "should be a list"),
@@ -150,11 +150,11 @@ CASES = [
     ("schedules.yaml", ("alert", "when", "daily 24:00"), "alert.when", "daily 06:30"),
     ("schedules.yaml", ("alert", "remind_days", 0), "alert.remind_days", "greater than"),
     ("schedules.yaml", ("briefing", "provider", "gpt"), "briefing.provider", "no provider"),
-    ("schedules.yaml", ("briefing", "languages", ["de"]), "briefing.languages", "company.yaml"),
+    ("schedules.yaml", ("briefing", "languages", ["en"]), "briefing.languages", "company.yaml"),
     # notify.yaml
     ("notify.yaml", ("webhooks", 0, "events", ["shared_ibans"]), "webhooks[0].events[0]",
      'did you mean "shared_iban"?'),
-    ("notify.yaml", ("webhooks", 0, "languages", ["de"]), "webhooks[0].languages",
+    ("notify.yaml", ("webhooks", 0, "languages", ["en"]), "webhooks[0].languages",
      "company.yaml"),
     # instructions.yaml
     ("instructions.yaml", ("business", "Key ${LLM_KEY}"), "business", "not allowed"),
@@ -188,6 +188,15 @@ def test_all_problems_are_reported_in_one_run(folder):
     folder.set("company.yaml", "currency", "euro")
     folder.set("llm.yaml", "default", "nobody")
     assert len(folder.errors()) == 3
+
+
+def test_english_is_the_default_language(folder):
+    for name in ("schedules.yaml", "notify.yaml"):
+        (folder.root / name).unlink()
+    folder.set("company.yaml", "languages", DELETE)
+    config, problems = folder.check()
+    assert problems == []
+    assert config.company.languages == ["en"]
 
 
 def test_similar_names_that_link_on_their_own_are_a_warning(folder):

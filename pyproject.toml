@@ -48,7 +48,7 @@ mela-company-desk = "mela_company_desk.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mela_company_desk = ["py.typed", "starters/**/*.yaml"]
+mela_company_desk = ["py.typed", "i18n/*.yaml", "starters/**/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

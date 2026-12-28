@@ -38,8 +38,9 @@ only to the roles allowed to read it.
 duplicate invoices and bank accounts shared by two companies, and reminders
 when curated documents are due for review.
 
-**In your language.** English, Italian and German from the start, with
-numbers written the way each language writes them.
+**In your language.** English and Italian from the start, with numbers
+written the way each language writes them. Another language is one more file to
+translate, not a change to the software.
 
 **Everything on record.** Every question the AI asks the data is logged.
 

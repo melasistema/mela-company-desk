@@ -29,11 +29,11 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from ..i18n import LANGUAGES
 from . import env as env_refs
 from .errors import suggestion
 from .yaml_source import SECRET_MESSAGE
 
-Language = Literal["en", "it", "de"]
 Entity = Literal[
     "companies", "accounts", "contacts", "purchase_orders", "sales_orders",
     "invoices", "invoice_lines", "payments",
@@ -142,6 +142,20 @@ Name = Annotated[
         "a name has lower-case letters, digits and _ only, starts with a letter "
         "and has at most 40 characters",
     ),
+]
+
+
+def _language(value: str) -> str:
+    if value not in LANGUAGES:
+        fail(f"is not a language that ships{suggestion(value, LANGUAGES)} "
+             f"(one of: {', '.join(LANGUAGES)})")
+    return value
+
+
+Language = Annotated[
+    str,
+    AfterValidator(_language),
+    WithJsonSchema({"type": "string", "enum": list(LANGUAGES)}),
 ]
 
 

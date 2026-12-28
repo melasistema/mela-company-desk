@@ -87,8 +87,12 @@ Several things follow:
   test. Then run `mela-company-desk config schema --dir config.example`.
 - **A starter:** a folder under `src/mela_company_desk/starters/`, in
   `business/` or `system/`, laid out like a config folder. No code changes.
-- **A text:** every shipped locale — en, it, de — in `i18n/` and
-  `desktop/ui/i18n.js`. Written by a person, not machine-translated.
+- **A text:** every file in `src/mela_company_desk/i18n/`. Written by a person,
+  not machine-translated.
+- **A language:** copy `en.yaml` in that folder to `<code>.yaml` and translate
+  it. Nothing else lists the languages. A file that lacks a text is refused.
+  Then run `mela-company-desk config schema --dir config.example`. A noun has
+  two forms, one and many; a language with more needs a code change first.
 - **A change to the prompt or a tool description:** run the eval before and
   after, and put both scores in the pull request.
 

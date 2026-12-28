@@ -1,0 +1,10 @@
+# English: the reference. Every other language has the same nouns and texts.
+name: English               # as its own speakers write it
+english_name: English       # for the instruction to the model
+locale: en-GB               # number and date formats in the desktop app
+numbers: { decimal: ".", thousands: "," }
+nouns:                      # one, many
+  invoice: [invoice, invoices]
+  supplier: [supplier, suppliers]
+texts:
+  common.and: " and "

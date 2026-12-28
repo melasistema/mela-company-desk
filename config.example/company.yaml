@@ -6,4 +6,4 @@ vat_id: IT00000000000
 currency: EUR
 timezone: Europe/Rome
 fiscal_year_start: 01-01    # MM-DD
-languages: [it, de, en]     # the first one is the default
+languages: [en, it]         # the first one is the default

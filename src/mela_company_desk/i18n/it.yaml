@@ -1,0 +1,9 @@
+name: Italiano
+english_name: Italian
+locale: it-IT
+numbers: { decimal: ",", thousands: "." }
+nouns:
+  invoice: [fattura, fatture]
+  supplier: [fornitore, fornitori]
+texts:
+  common.and: " e "

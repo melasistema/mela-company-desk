@@ -1,23 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
+      "items": {
+        "enum": [
+          "en",
+          "it"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
     "UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____MinLen_min_length_1_": {
       "items": {
         "enum": [
           "duplicate_invoice",
           "shared_iban",
           "knowledge_overdue"
-        ],
-        "type": "string"
-      },
-      "type": "array"
-    },
-    "UniqueList_Literal__en____it____de____MinLen_min_length_1_": {
-      "items": {
-        "enum": [
-          "en",
-          "it",
-          "de"
         ],
         "type": "string"
       },
@@ -34,7 +33,7 @@
         "languages": {
           "anyOf": [
             {
-              "$ref": "#/$defs/UniqueList_Literal__en____it____de____MinLen_min_length_1_",
+              "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
               "minItems": 1
             },
             {

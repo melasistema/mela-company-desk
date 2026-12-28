@@ -22,6 +22,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   files are copied and then belong to the company; none is ever overwritten.
 - `mela-company-desk config schema` writes a JSON Schema for each file, so an
   editor can autocomplete and check it.
+- English and Italian, with English as the default. Each language is one file,
+  and adding one needs no change to the code. Config files accept the languages
+  that ship and no others.
 - `config.example/`, a fictional company that shows the settings in use.
 - A Docker setup with PostgreSQL, pgvector and the application. One image
   serves every company: the config folder is mounted, read-only.

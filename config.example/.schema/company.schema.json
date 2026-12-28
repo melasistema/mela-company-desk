@@ -1,12 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
-    "UniqueList_Literal__en____it____de____MinLen_min_length_1_": {
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
       "items": {
         "enum": [
           "en",
-          "it",
-          "de"
+          "it"
         ],
         "type": "string"
       },
@@ -54,7 +53,10 @@
       "type": "string"
     },
     "languages": {
-      "$ref": "#/$defs/UniqueList_Literal__en____it____de____MinLen_min_length_1_",
+      "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
+      "default": [
+        "en"
+      ],
       "minItems": 1
     }
   },
@@ -62,8 +64,7 @@
     "name",
     "country",
     "currency",
-    "timezone",
-    "languages"
+    "timezone"
   ],
   "title": "Company",
   "type": "object"
