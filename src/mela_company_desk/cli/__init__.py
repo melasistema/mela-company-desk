@@ -1,7 +1,7 @@
 """The ``mela-company-desk`` command.
 
-Exit codes: 0 when all is well, 1 when the config is invalid or the
-database cannot be used, 2 for wrong usage.
+Exit codes: 0 when all is well, 1 when the config is invalid, or a source
+or the database cannot be used, 2 for wrong usage.
 """
 
 from __future__ import annotations
@@ -14,10 +14,16 @@ from pathlib import Path
 
 from .. import __version__
 from ..config import config_dir, inspect
+from ..config.errors import suggestion
 from ..config.init import GROUPS, StarterError, available, init
+from ..config.loader import Config
 from ..config.schema import SCHEMA_DIR, write_schemas
+from ..connectors.base import Setting, SourceError
+from ..connectors.registry import connector
+from ..connectors.sync import Result, describe, sync
 from ..db.migrate import migrate
 from ..db.settings import ROLES, DatabaseError, database
+from ..demo import files
 from ..demo.load import remove, seed
 
 
@@ -61,6 +67,13 @@ def _parser() -> argparse.ArgumentParser:
     start.add_argument("--list", action="store_true", help="show the starters and exit")
     start.set_defaults(run=_init)
 
+    sample = actions.add_parser(
+        "demo-files", parents=[folder],
+        help="write a fictional company's exports and e-invoices into data/, to try sync with")
+    sample.add_argument("--as-of", metavar="YYYY-MM-DD", type=_day,
+                        help="the day their dates lead up to (default: today)")
+    sample.set_defaults(run=_demo_files)
+
     db = commands.add_parser("db", help="the database")
     db_actions = db.add_subparsers(metavar="ACTION", required=True)
     update = db_actions.add_parser(
@@ -76,6 +89,15 @@ def _parser() -> argparse.ArgumentParser:
     demo.add_argument("--as-of", metavar="YYYY-MM-DD", type=_day,
                       help="the day its dates lead up to (default: today)")
     demo.set_defaults(run=_seed)
+
+    run = commands.add_parser(
+        "sync", parents=[folder], help="read the source systems into the database")
+    which = run.add_mutually_exclusive_group(required=True)
+    which.add_argument("connector", nargs="?", help="the name of one connector")
+    which.add_argument("--all", action="store_true", help="every enabled connector")
+    run.add_argument("--full", action="store_true",
+                     help="read everything again, and note which records are gone")
+    run.set_defaults(run=_sync)
     return parser
 
 
@@ -104,11 +126,22 @@ def _check(args: argparse.Namespace) -> int:
     enabled = [name for name, c in config.connectors.items() if c.enabled]
     print(f"{folder}: valid ({len(enabled)} of {len(config.connectors)} connectors enabled, "
           f"{len(config.tools)} declared tools)")
-    if not args.offline:
-        for name in enabled:
-            print(f"connectors/{name}.yaml: the settings are valid; "
-                  "this version cannot test the source itself yet")
-    return 0
+    return 0 if args.offline else _check_sources(config, enabled)
+
+
+def _check_sources(config: Config, names: Sequence[str]) -> int:
+    assert config.company is not None
+    code = 0
+    for name in names:
+        try:
+            source = connector(config.connectors[name], Setting(config.company, config.dir))
+            found = source.discover().found
+        except SourceError as e:
+            _error(f"connectors/{name}.yaml: {e}")
+            code = 1
+        else:
+            print(f"connectors/{name}.yaml: {'; '.join(found)}")
+    return code
 
 
 def _schema(args: argparse.Namespace) -> int:
@@ -150,6 +183,24 @@ def _init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo_files(args: argparse.Namespace) -> int:
+    folder = config_dir(args.dir)
+    if not (folder / "company.yaml").is_file():
+        _error(f"{folder} is not a config folder: it has no company.yaml")
+        return 2
+    as_of = args.as_of or date.today()
+    try:
+        count = files.write(folder / "data", as_of)
+    except files.NotOurs as e:
+        _error(str(e))
+        return 1
+    except OSError as e:
+        _error(f"cannot write to {folder / 'data'} ({e.strerror})")
+        return 1
+    print(f"{folder / 'data'}: {count} demo files, up to {as_of}")
+    return 0
+
+
 def _migrate(args: argparse.Namespace) -> int:
     try:
         db = database()
@@ -185,3 +236,65 @@ def _seed(args: argparse.Namespace) -> int:
         print(f"{count:6}  {entity}")
     print(f"{db}: demo data loaded, up to {as_of}")
     return 0
+
+
+#: Rejected rows shown per connector. The rest are in the database.
+_SHOWN = 10
+
+
+def _sync(args: argparse.Namespace) -> int:
+    folder = config_dir(args.dir)
+    # Offline: what other files need from the environment, such as an LLM key, is not needed here.
+    config, problems = inspect(folder, offline=True)
+    names = [name for name, c in config.connectors.items() if c.enabled]
+    if not args.all:
+        names = [args.connector]
+    files = {"company.yaml", *(f"connectors/{name}.yaml" for name in names)}
+    errors = [p for p in problems if p.level == "error" or (p.variable and p.file in files)]
+    if errors:
+        for problem in errors:
+            print(f"error: {problem}", file=sys.stderr)
+        return 1
+    if args.connector and args.connector not in config.connectors:
+        _error(f'there is no connector "{args.connector}"'
+               f"{suggestion(args.connector, config.connectors)}")
+        return 2
+    if args.connector and not config.connectors[args.connector].enabled:
+        _error(f"connectors/{args.connector}.yaml has `enabled: false`, so it is not run")
+        return 1
+    if not names:
+        _error(f"{folder} has no enabled connector")
+        return 1
+
+    assert config.company is not None
+    failed = False
+    try:
+        db = database()
+        for name in names:
+            result = sync(db, config.connectors[name], Setting(config.company, folder), args.full)
+            _report(result)
+            failed = failed or result.error is not None
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    return 1 if failed else 0
+
+
+def _report(result: Result) -> None:
+    name = result.connector
+    if result.error is None:
+        for entity, counts in result.counts.items():
+            print(f"{name}: {counts.read:6} {entity} read, {counts.changed} changed"
+                  + (f", {counts.rejected} rejected" if counts.rejected else "")
+                  + (f", {counts.skipped} left out" if counts.skipped else ""))
+        for reason, count in result.skipped.items():
+            print(f"{name}: left out {count}, {reason}")
+    rejected = [r for r in result.rejected if not r.error.skipped]
+    for row in rejected[:_SHOWN]:
+        print(f"warning: {name}: {row.entity}: {describe(row)}", file=sys.stderr)
+    if len(rejected) > _SHOWN:
+        more = f"{len(rejected) - _SHOWN} more rows rejected"
+        where = f"; see staging.{name}_rejected" if result.error is None else ""
+        print(f"warning: {name}: {more}{where}", file=sys.stderr)
+    if result.error is not None:
+        _error(f"{name}: {result.error}; nothing of it was changed")

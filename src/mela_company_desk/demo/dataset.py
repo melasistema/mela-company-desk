@@ -4,23 +4,23 @@ Everything is counted in days before a reference day, so that "the last 3 months
 something, and the planted situations hold on any day. Nothing is random: the same day gives
 the same rows.
 
-Nobody here exists. The VAT numbers and IBANs have check digits that can never be valid, and
-the mail addresses use ``example.com``.
+Nobody here exists. Every company has "Demo" in its name and every person is a placeholder, so
+that none can be taken for a real one. The VAT numbers and IBANs have check digits that can
+never be valid, and the mail addresses use ``example.com``.
 
 The planted situations, each with a known answer:
 
-- Meccanica Falconi is the top supplier over 3 months, Acciaierie Valdoro over 6, and Macchine
-  Utensili Corvara, who delivered a machine, over 12.
-- Meccanica Falconi and Meccanica Falcone are two different suppliers.
-- Acciaierie Valdoro sent a credit note; Nastri Quarzano received one.
-- Riduttori Valmarina pays late, Carpenteria Altolago stopped paying four months ago, and
-  Valvole Pregnana paid half of one invoice. Every other customer pays when due, or before.
-- Utensileria Montebruno sent one invoice twice, under two numbers.
-- Lubrificanti Nordalpe and Imballaggi Serravento have the same IBAN.
-- Lubrificanti Nordalpe sent an invoice without an order, and Trasporti Rivachiara one above
-  its order.
-- Trattamenti Solvara is both a supplier and a customer.
-- Toolmark Precision bills in US dollars.
+- Meccanica Demo Alfa is the top supplier over 3 months, Acciai Demo over 6, and Macchine
+  Utensili Demo, who delivered a machine, over 12.
+- Meccanica Demo Alfa and Meccanica Demo Alba are two different suppliers.
+- Acciai Demo sent a credit note; Nastri Demo received one.
+- Riduttori Demo pays late, Carpenteria Demo stopped paying four months ago, and Valvole Demo
+  paid half of one invoice. Every other customer pays when due, or before.
+- Utensileria Demo sent one invoice twice, under two numbers.
+- Lubrificanti Demo and Imballaggi Demo have the same IBAN.
+- Lubrificanti Demo sent an invoice without an order, and Trasporti Demo one above its order.
+- Trattamenti Demo is both a supplier and a customer.
+- Demo Tools bills in US dollars.
 """
 
 from __future__ import annotations
@@ -55,7 +55,6 @@ class Company:
     code: str
     name: str
     city: str
-    contact: str
     job_title: str
     country: str = "IT"
     currency: str = "EUR"
@@ -76,29 +75,29 @@ class Trade:
 
 
 COMPANIES = (
-    Company("V001", "Acciaierie Valdoro S.r.l.", "Brescia", "Marta Ghislanzi", "Sales manager"),
-    Company("V002", "Energia Pianalta S.p.A.", "Milano", "Ufficio Clienti", "Customer service"),
-    Company("V003", "Utensileria Montebruno S.p.A.", "Torino", "Ivo Carmagnani", "Sales"),
-    Company("V004", "Trasporti Rivachiara S.r.l.", "Verona", "Nadia Bortolazzo", "Dispatcher"),
-    Company("V005", "Meccanica Falconi S.r.l.", "Bergamo", "Dario Falconi", "Owner"),
-    Company("V006", "Meccanica Falcone S.n.c.", "Lecco", "Rita Falcone", "Owner"),
-    Company("V007", "Trattamenti Solvara S.r.l.", "Modena", "Elio Tassinari", "Plant manager"),
-    Company("V008", "Lubrificanti Nordalpe S.r.l.", "Trento", "Greta Zeni", "Sales"),
-    Company("V009", "Imballaggi Serravento S.r.l.", "Padova", "Ugo Marangon", "Sales"),
-    Company("V010", "Macchine Utensili Corvara S.p.A.", "Piacenza", "Silvia Rebecchi", "Service"),
-    Company("V011", "Toolmark Precision Inc.", "Dayton", "Casey Holloway", "Account manager",
+    Company("V001", "Acciai Demo S.r.l.", "Brescia", "Sales manager"),
+    Company("V002", "Energia Demo S.p.A.", "Milano", "Customer service"),
+    Company("V003", "Utensileria Demo S.p.A.", "Torino", "Sales"),
+    Company("V004", "Trasporti Demo S.r.l.", "Verona", "Dispatcher"),
+    Company("V005", "Meccanica Demo Alfa S.r.l.", "Bergamo", "Owner"),
+    Company("V006", "Meccanica Demo Alba S.n.c.", "Lecco", "Owner"),
+    Company("V007", "Trattamenti Demo S.r.l.", "Modena", "Plant manager"),
+    Company("V008", "Lubrificanti Demo S.r.l.", "Trento", "Sales"),
+    Company("V009", "Imballaggi Demo S.r.l.", "Padova", "Sales"),
+    Company("V010", "Macchine Utensili Demo S.p.A.", "Piacenza", "Service"),
+    Company("V011", "Demo Tools Inc.", "Dayton", "Account manager",
             country="US", currency="USD"),
-    Company("V012", "Pulizie Lucente S.r.l.", "Brescia", "Teresa Gavazzi", "Coordinator"),
-    Company("C001", "Pompe Castelverde S.p.A.", "Cremona", "Aldo Fieschi", "Purchasing manager"),
-    Company("C002", "Riduttori Valmarina S.r.l.", "Treviso", "Lia Zanardo", "Purchasing"),
-    Company("C003", "Carpenteria Altolago S.r.l.", "Como", "Bruno Casartelli", "Owner"),
-    Company("C004", "Valvole Pregnana S.r.l.", "Novara", "Ines Agnelotti", "Administration"),
-    Company("C005", "Lindenthal Antriebstechnik GmbH", "Ulm", "Jonas Breitner", "Einkauf",
+    Company("V012", "Pulizie Demo S.r.l.", "Brescia", "Coordinator"),
+    Company("C001", "Pompe Demo S.p.A.", "Cremona", "Purchasing manager"),
+    Company("C002", "Riduttori Demo S.r.l.", "Treviso", "Purchasing"),
+    Company("C003", "Carpenteria Demo S.r.l.", "Como", "Owner"),
+    Company("C004", "Valvole Demo S.r.l.", "Novara", "Administration"),
+    Company("C005", "Demo Antriebstechnik GmbH", "Ulm", "Einkauf",
             country="DE"),
-    Company("C006", "Ascensori Belcolle S.r.l.", "Bologna", "Piera Montanari", "Purchasing"),
-    Company("C007", "Nastri Quarzano S.r.l.", "Vicenza", "Tullio Dalla Costa", "Purchasing"),
-    Company("C008", "Macchine Agricole Fontelunga S.r.l.", "Mantova", "Olga Bellini", "Buyer"),
-    Company("C009", "Oleodinamica Terravecchia S.r.l.", "Reggio Emilia", "Remo Iotti", "Buyer"),
+    Company("C006", "Ascensori Demo S.r.l.", "Bologna", "Purchasing"),
+    Company("C007", "Nastri Demo S.r.l.", "Vicenza", "Purchasing"),
+    Company("C008", "Macchine Agricole Demo S.r.l.", "Mantova", "Buyer"),
+    Company("C009", "Oleodinamica Demo S.r.l.", "Reggio Emilia", "Buyer"),
 )
 
 PURCHASES = (
@@ -151,7 +150,7 @@ SALES = (
 
 _SHARED_IBAN = {"V009": "V008"}
 _SEGMENTS = ("machinery", "automotive", "energy")
-_OWNERS = ("Franca Moroder", "Pietro Lanza")
+_OWNERS = ("Demo Seller 1", "Demo Seller 2")
 
 
 def build(as_of: date) -> Dataset:
@@ -204,15 +203,15 @@ class _Builder:
 
     def _master_data(self) -> None:
         for n, c in enumerate(COMPANIES, 1):
-            domain = f"{c.name.split()[1 if c.country == 'IT' else 0].lower()}.example.com"
+            domain = f"{c.code.lower()}.example.com"
             phone = f"+39 000 {n:07}"
             self.data["companies"].append({
                 "source_id": c.code, "name": c.name, "vat_id": _vat_id(c),
                 "tax_id": f"00-{n:07}" if c.country == "US" else None, "iban": _iban(c),
                 "country": c.country, "city": c.city, "email": f"info@{domain}", "phone": phone})
             self.data["contacts"].append({
-                "source_id": f"P-{c.code}", "company": c.code, "name": c.contact,
-                "email": f"{c.contact.lower().replace(' ', '.')}@{domain}", "phone": phone,
+                "source_id": f"P-{c.code}", "company": c.code, "name": f"Demo Contact {c.code}",
+                "email": f"contact@{domain}", "phone": phone,
                 "job_title": c.job_title})
         for n, trade in enumerate(SALES, 1):
             c = self.companies[trade.company]

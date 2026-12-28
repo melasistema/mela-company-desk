@@ -8,6 +8,7 @@
 !src
 !tests
 !config.example
+config.example/data
 **/__pycache__
 **/*.egg-info
 **/.DS_Store

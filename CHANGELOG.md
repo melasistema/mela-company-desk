@@ -14,8 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `mela-company-desk config check` validates that folder and reports every
   problem in one run, by file and setting. Unknown keys are refused with a
   suggestion, secrets are accepted only as `${ENV_VAR}`, and no message repeats
-  a value it found. `--offline` checks a folder with no secrets at hand. The
-  source systems themselves are not contacted yet.
+  a value it found. It also looks at each source: the folder, the files, the
+  columns the settings name. `--offline` checks a folder with no secrets and no
+  sources at hand.
 - `mela-company-desk config init` starts a folder from starters for a type of
   business (manufacturing, retail, services) and for its systems (an ERP
   database or its exports, a CRM with a REST API, FatturaPA e-invoices). The
@@ -39,6 +40,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `config check` knows the canonical model: it refuses a connector field or a
   metric that names something the model does not have, and names the required
   fields a connector leaves out.
+- `mela-company-desk sync` reads the source systems into staging tables, which
+  keep each source's own records apart. A sync is all or nothing per source, and
+  it never deletes. A row it cannot read is left out and named by file, line and
+  field, and its last good version stays. Every run is on record. Loading
+  the records into the canonical model comes next.
+- Exported CSV and XLSX files can be a source. The columns are matched to the
+  canonical model in the config: with several columns as one id, fixed values,
+  amounts added up over the lines of an invoice, and rows to leave out. An
+  amount such as 1.234 that could be thousands or decimals is never guessed.
+- E-invoices can be a source: FatturaPA, also signed (`.p7m`), and UBL for Peppol
+  and XRechnung. An invoice that is not addressed to the company is refused, and
+  self-invoices and integrations that would count twice are left out unless asked
+  for. Signatures are not verified.
+- A starter for a flat FatturaPA export, with one CSV row per invoice line.
+- Other packages can add kinds of source system.
 - `config.example/`, a fictional company that shows the settings in use.
+- `mela-company-desk config demo-files` writes that company's ERP exports and
+  its suppliers' e-invoices into the config folder, to try `sync` with. They are
+  generated on each machine and are not part of the repository. It never touches
+  files it did not write.
 - A Docker setup with PostgreSQL, pgvector and the application. One image
   serves every company: the config folder is mounted, read-only.

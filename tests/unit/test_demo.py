@@ -10,6 +10,7 @@ from conftest import VALID
 from mela_company_desk.cli import main
 from mela_company_desk.db.canonical import ENTITIES
 from mela_company_desk.demo.dataset import build
+from mela_company_desk.demo.files import MANIFEST
 
 # The day must not matter: a leap day, both ends of a year, every day of a week.
 DAYS = [date(2024, 2, 29), date(2026, 1, 1), date(2026, 12, 31),
@@ -72,8 +73,14 @@ def test_an_invoice_number_is_used_once(data):
     assert len(set(seen)) == len(seen)
 
 
-def test_no_identifier_can_be_real(data):
+def test_nobody_can_be_real(data):
+    for contact in data["contacts"]:
+        assert contact["name"].startswith("Demo ")
+        assert contact["email"].endswith(".example.com")
+    for account in data["accounts"]:
+        assert account["owner"].startswith("Demo ")
     for company in data["companies"]:
+        assert "Demo" in company["name"].split()
         assert company["email"].endswith(".example.com")
         assert company["iban"] is None or company["iban"][2:4] == "00"
         if company["country"] == "IT":
@@ -104,3 +111,73 @@ def test_wrong_usage(args):
 def test_removing_takes_no_day(capsys):
     assert main(["db", "seed", "--remove", "--as-of", "2026-01-01"]) == 2
     assert "--as-of" in capsys.readouterr().err
+
+
+# -- the same company as files ------------------------------------------------
+
+
+def generate(root, *args, code=0):
+    assert main(["config", "demo-files", "--dir", str(root), *args]) == code
+
+
+def contents(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes()
+            for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def root(tmp_path):
+    (tmp_path / "company.yaml").touch()
+    return tmp_path
+
+
+def test_the_files_of_an_earlier_run_are_replaced(root, capsys):
+    generate(root, "--as-of", "2026-12-28")
+    assert "48 demo files, up to 2026-12-28" in capsys.readouterr().out
+    first = contents(root)
+    # A supplier that the demo company had in an earlier version.
+    (root / "data/einvoices/old.xml").write_text("old")
+    with (root / "data" / MANIFEST).open("a") as f:
+        f.write("einvoices/old.xml\n")
+    generate(root, "--as-of", "2026-06-01")
+    second = contents(root)
+    assert second.keys() == first.keys()
+    assert all(second[name] != first[name] for name in first if name.endswith(".xml"))
+    generate(root, "--as-of", "2026-12-28")
+    assert contents(root) == first
+
+
+@pytest.mark.parametrize("name", ["erp/fatture.csv", "einvoices/2026/real.xml"])
+def test_files_of_somebody_else_are_left_alone(root, name, capsys):
+    path = root / "data" / name
+    path.parent.mkdir(parents=True)
+    path.write_text("real")
+    before = contents(root)
+    generate(root, code=1)
+    assert contents(root) == before
+    assert f"not demo files, such as {name}" in capsys.readouterr().err
+
+    path.unlink()
+    generate(root)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("real")
+    extra = root / "data/erp/more.csv"
+    extra.write_text("real")
+    before = contents(root)
+    generate(root, code=1)  # also beside files of an earlier run
+    assert contents(root) == before
+
+
+def test_a_run_that_stopped_halfway_can_be_repeated(root):
+    generate(root)
+    full = contents(root)
+    (root / "data/erp/fatture.csv").unlink()
+    generate(root)
+    assert contents(root) == full
+    assert len((root / "data" / MANIFEST).read_text().splitlines()) == 48
+
+
+def test_demo_files_need_a_config_folder(tmp_path, capsys):
+    generate(tmp_path, code=2)
+    assert not list(tmp_path.iterdir())
+    assert "company.yaml" in capsys.readouterr().err

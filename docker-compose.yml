@@ -53,6 +53,7 @@ services:
   # The only one that may write to the config folder. It runs once, when asked:
   #     mkdir -p config
   #     docker compose run --rm --user "$(id -u):$(id -g)" setup init --list
+  #     docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files
   setup:
     image: mela-company-desk-app
     build: .

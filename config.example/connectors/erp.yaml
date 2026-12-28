@@ -9,18 +9,83 @@ encoding: utf-8
 schedule: daily 02:00
 entities:
   companies:
-    file: fornitori*.csv
+    file: anagrafica*.csv
     id: codice
     fields:                 # canonical field: source column
       name: ragione_sociale
       vat_id: { from: piva, transform: [trim, upper] }
+      tax_id: codice_fiscale
       iban: { from: iban, transform: [trim, upper] }
+      country: nazione
+      city: citta
+      email: email
+      phone: telefono
+  contacts:
+    file: contatti*.csv
+    id: id
+    fields:
+      company: azienda
+      name: nome
+      email: email
+      phone: telefono
+      job_title: ruolo
   purchase_orders:
     file: ordini_acquisto*.csv
-    id: numero
+    id: id
     fields:
       company: fornitore
+      number: numero
       order_date: { from: data, transform: { date: "%d/%m/%Y" } }
       total_net: { from: totale, transform: { decimal: "," } }
       currency: { from: valuta, transform: [trim, { default: EUR }] }
       status: { from: stato, transform: { map: { A: open, C: closed } } }
+  sales_orders:
+    file: ordini_vendita*.csv
+    id: id
+    fields:
+      company: cliente
+      number: numero
+      order_date: { from: data, transform: { date: "%d/%m/%Y" } }
+      total_net: { from: totale, transform: { decimal: "," } }
+      currency: { from: valuta, transform: [trim, { default: EUR }] }
+      status: { from: stato, transform: { map: { A: open, C: closed } } }
+  invoices:
+    file: fatture*.csv
+    id: id
+    skip: { tipo: [PF, AN] }   # rows to leave out: pro forma and voided invoices
+    fields:
+      company: soggetto
+      # An export with purchases only has no such column: { value: received }
+      direction: { from: registro, transform: { map: { ACQ: received, VEN: issued } } }
+      # A value that is not listed rejects the row.
+      doc_type: { from: tipo, transform: { map: { FT: invoice, NC: credit_note } } }
+      number: numero
+      invoice_date: { from: data, transform: { date: "%d/%m/%Y" } }
+      due_date: { from: scadenza, transform: { date: "%d/%m/%Y" } }
+      net: { from: imponibile, transform: { decimal: "," } }
+      vat: { from: iva, transform: { decimal: "," } }
+      gross: { from: totale, transform: { decimal: "," } }
+      currency: { from: valuta, transform: [trim, { default: EUR }] }
+      cost_center: centro_costo
+      purchase_order: ordine
+  invoice_lines:
+    file: righe_fatture*.csv
+    id: [fattura, riga]     # several columns make up the id
+    fields:
+      invoice: fattura
+      line_no: riga
+      description: descrizione
+      quantity: { from: quantita, transform: { decimal: "," } }
+      unit_price: { from: prezzo, transform: { decimal: "," } }
+      net: { from: importo, transform: { decimal: "," } }
+      vat_rate: { from: aliquota, transform: { decimal: "," } }
+      cost_center: centro_costo
+  payments:
+    file: pagamenti*.csv
+    id: id
+    fields:
+      invoice: fattura
+      paid_on: { from: data, transform: { date: "%d/%m/%Y" } }
+      amount: { from: importo, transform: { decimal: "," } }
+      currency: { from: valuta, transform: [trim, { default: EUR }] }
+      method: { from: metodo, transform: { map: { BB: bank transfer, CO: set-off } } }

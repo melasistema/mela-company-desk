@@ -34,6 +34,9 @@ class Company(Model):
     name: Text
     country: Annotated[str, *matching(r"[A-Z]{2}", "should be two capital letters, such as IT")]
     vat_id: Text | None = None
+    #: Where it differs from the VAT number, such as the Italian codice fiscale. An e-invoice
+    #: may name the company by either.
+    tax_id: Text | None = None
     currency: Annotated[str, *matching(r"[A-Z]{3}", "should be three capital letters, such as EUR")]
     timezone: Timezone
     fiscal_year_start: MonthDay = "01-01"

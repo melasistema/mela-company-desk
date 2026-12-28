@@ -49,6 +49,22 @@
       "title": "BearerAuth",
       "type": "object"
     },
+    "Columns": {
+      "oneOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      ]
+    },
     "CursorPagination": {
       "additionalProperties": false,
       "properties": {
@@ -129,6 +145,10 @@
           ],
           "title": "Direction",
           "type": "string"
+        },
+        "include_types": {
+          "$ref": "#/$defs/UniqueList_Literal__TD16____TD17____TD18____TD19____TD20____TD21____TD22____TD23____TD27____TD28____TD29___",
+          "default": []
         }
       },
       "required": [
@@ -154,11 +174,44 @@
     },
     "FieldSource": {
       "additionalProperties": false,
+      "description": "Where a field comes from: a column, a fixed value, or a column added up.",
       "properties": {
         "from": {
-          "minLength": 1,
-          "title": "From",
-          "type": "string"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Columns"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "value": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "sum": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sum"
         },
         "transform": {
           "anyOf": [
@@ -190,9 +243,6 @@
           "title": "Transform"
         }
       },
-      "required": [
-        "from"
-      ],
       "title": "FieldSource",
       "type": "object"
     },
@@ -295,24 +345,22 @@
     },
     "FileEntity": {
       "additionalProperties": false,
+      "description": "Every matching file is read on every sync, so there is no watermark to set.",
       "properties": {
         "id": {
-          "minLength": 1,
-          "title": "Id",
-          "type": "string"
+          "$ref": "#/$defs/Columns"
         },
-        "watermark": {
-          "anyOf": [
-            {
-              "minLength": 1,
+        "skip": {
+          "additionalProperties": {
+            "items": {
               "type": "string"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Watermark"
+            "minItems": 1,
+            "type": "array"
+          },
+          "default": {},
+          "title": "Skip",
+          "type": "object"
         },
         "fields": {
           "minProperties": 1,
@@ -573,9 +621,29 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "minLength": 1,
-          "title": "Id",
-          "type": "string"
+          "$ref": "#/$defs/Columns"
+        },
+        "skip": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "default": {},
+          "title": "Skip",
+          "type": "object"
+        },
+        "fields": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "$ref": "#/$defs/FieldMapping"
+            }
+          },
+          "title": "Fields",
+          "type": "object"
         },
         "watermark": {
           "anyOf": [
@@ -589,16 +657,6 @@
           ],
           "default": null,
           "title": "Watermark"
-        },
-        "fields": {
-          "minProperties": 1,
-          "patternProperties": {
-            "^[a-z][a-z0-9_]{0,39}$": {
-              "$ref": "#/$defs/FieldMapping"
-            }
-          },
-          "title": "Fields",
-          "type": "object"
         },
         "path": {
           "minLength": 1,
@@ -710,9 +768,29 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "minLength": 1,
-          "title": "Id",
-          "type": "string"
+          "$ref": "#/$defs/Columns"
+        },
+        "skip": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "default": {},
+          "title": "Skip",
+          "type": "object"
+        },
+        "fields": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "$ref": "#/$defs/FieldMapping"
+            }
+          },
+          "title": "Fields",
+          "type": "object"
         },
         "watermark": {
           "anyOf": [
@@ -726,16 +804,6 @@
           ],
           "default": null,
           "title": "Watermark"
-        },
-        "fields": {
-          "minProperties": 1,
-          "patternProperties": {
-            "^[a-z][a-z0-9_]{0,39}$": {
-              "$ref": "#/$defs/FieldMapping"
-            }
-          },
-          "title": "Fields",
-          "type": "object"
         },
         "table": {
           "anyOf": [
@@ -849,6 +917,25 @@
       },
       "title": "TransformStep",
       "type": "object"
+    },
+    "UniqueList_Literal__TD16____TD17____TD18____TD19____TD20____TD21____TD22____TD23____TD27____TD28____TD29___": {
+      "items": {
+        "enum": [
+          "TD16",
+          "TD17",
+          "TD18",
+          "TD19",
+          "TD20",
+          "TD21",
+          "TD22",
+          "TD23",
+          "TD27",
+          "TD28",
+          "TD29"
+        ],
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "oneOf": [

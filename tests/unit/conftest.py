@@ -9,7 +9,7 @@ from mela_company_desk.config import inspect
 
 VALID = {
     "company.yaml": {
-        "name": "Test Co", "country": "IT", "currency": "EUR",
+        "name": "Test Co", "country": "IT", "vat_id": "IT00000000000", "currency": "EUR",
         "timezone": "Europe/Rome", "languages": ["it"],
     },
     "identity.yaml": {

@@ -49,12 +49,44 @@ def test_the_example_needs_its_variables_otherwise(capsys):
     assert "LOCAL_LLM_KEY is not set" in capsys.readouterr().err
 
 
-def test_check_says_that_no_source_was_tested(folder, monkeypatch, capsys):
+def test_check_looks_at_every_enabled_source(folder, monkeypatch, capsys):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("MELA_CONFIG_DIR", str(folder.root))
+    folder.set("connectors/sdi.yaml", "path", "data/inbox")
+    folder.write("data/c1.csv", "id,co,name\n1,2,x\n")
+    assert main(["config", "check"]) == 1
+    out, err = capsys.readouterr()
+    assert "connectors/exports.yaml: contacts: 1 file\n" in out
+    assert "connectors/sdi.yaml: the folder data/inbox does not exist" in err
+    assert "connectors/erp.yaml: this version cannot read the kind `sql` yet" in err
+
+    folder.set("connectors/erp.yaml", "enabled", False)
+    folder.set("connectors/crm.yaml", "enabled", False)
+    folder.write("data/inbox/a.xml", "<x/>")
     assert main(["config", "check"]) == 0
-    assert capsys.readouterr().out.count("cannot test the source itself yet") == 4
+    folder.write("data/c1.csv", "id,co\n1,2\n")
+    assert main(["config", "check"]) == 1
+    assert 'c1.csv has no column "name"' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("args", "code", "message"), [
+    (["exprts"], 2, 'did you mean "exports"?'),
+    (["exports"], 1, "`enabled: false`"),
+    (["erp"], 1, "ERP_URL is not set"),
+])
+def test_sync_refuses_before_it_needs_the_database(folder, args, code, message, capsys):
+    folder.set("connectors/exports.yaml", "enabled", False)
+    assert main(["sync", "--dir", str(folder.root), *args]) == code
+    err = capsys.readouterr().err
+    assert message in err and "LLM_KEY" not in err
+
+
+@pytest.mark.parametrize("args", [[], ["erp", "--all"]])
+def test_sync_wrong_usage(args):
+    with pytest.raises(SystemExit) as e:
+        main(["sync", *args])
+    assert e.value.code == 2
 
 
 def test_a_broken_folder_exits_1(tmp_path, capsys):

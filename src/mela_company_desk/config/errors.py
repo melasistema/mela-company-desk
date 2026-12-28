@@ -23,6 +23,8 @@ class Problem:
     path: str
     message: str
     level: Level = "error"
+    #: The environment variable that is not set, when that is the problem.
+    variable: str = ""
 
     def __str__(self) -> str:
         where = f"{self.file}: {self.path}" if self.path else self.file

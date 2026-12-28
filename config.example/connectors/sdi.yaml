@@ -5,4 +5,7 @@ kind: einvoice
 format: fatturapa           # fatturapa | peppol_ubl | xrechnung | zugferd
 path: data/einvoices        # a relative path starts at the config folder
 direction: received         # received | issued
+# Self-invoices and integrations (TD16 to TD23, TD27 to TD29) are left out, because an ERP
+# usually holds the same invoice. List the ones to read, such as [TD17, TD18, TD19].
+include_types: []
 schedule: every 15m

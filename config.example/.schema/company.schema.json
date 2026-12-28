@@ -37,6 +37,19 @@
       "default": null,
       "title": "Vat Id"
     },
+    "tax_id": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tax Id"
+    },
     "currency": {
       "pattern": "^[A-Z]{3}$",
       "title": "Currency",

@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# Issued invoices from a flat FatturaPA export: one CSV row per invoice line, with the
+# invoice's own fields repeated on each row.
+name: fatture
+kind: file
+format: csv                 # csv | xlsx
+path: data/fatture          # a relative path starts at the config folder
+delimiter: ","
+schedule: every 1h
+entities:
+  companies:                # the customers
+    file: fatture*.csv
+    id: cliente_piva
+    fields:
+      # The file has no names. The VAT number stands in until another source provides one.
+      name: cliente_piva
+      vat_id: cliente_piva
+      # `iban` is the company's own on an issued invoice, so it is not mapped here.
+  invoices:
+    file: fatture*.csv
+    id: [cedente_piva, numero, data]
+    # Integrations and self-invoices, which would count an invoice twice.
+    skip: { tipo_doc: [TD16, TD17, TD18, TD19, TD20, TD21, TD22, TD23, TD27, TD28, TD29] }
+    fields:
+      company: cliente_piva
+      direction: { value: issued }
+      doc_type:
+        from: tipo_doc
+        transform:
+          map:
+            TD01: invoice
+            TD02: invoice
+            TD03: invoice
+            TD04: credit_note
+            TD05: invoice
+            TD06: invoice
+            TD24: invoice
+            TD25: invoice
+            TD26: invoice
+      number: numero
+      invoice_date: data
+      due_date: scadenza
+      net: { sum: imponibile }   # of each line, so it is added up
+      # This is right if `imposta` is the VAT of the line. FatturaPA itself has no such value:
+      # it gives the VAT per rate (DatiRiepilogo), and an export may repeat that on every line
+      # of the rate. Adding it up would then count it more than once, so check an invoice with
+      # two lines of the same rate. If it is repeated, write `vat: imposta`: an invoice whose
+      # rows show different amounts, as with two rates, is then refused and not guessed.
+      vat: { sum: imposta }
+      gross: totale_doc
+  invoice_lines:
+    file: fatture*.csv
+    id: [cedente_piva, numero, data, linea]
+    skip: { tipo_doc: [TD16, TD17, TD18, TD19, TD20, TD21, TD22, TD23, TD27, TD28, TD29] }
+    fields:
+      invoice: { from: [cedente_piva, numero, data] }
+      line_no: linea
+      description: descrizione
+      quantity: qta
+      unit_price: prezzo_unit
+      net: imponibile
+      vat_rate: aliquota_iva

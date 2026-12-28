@@ -20,8 +20,10 @@ cp .env.example .env               # secrets only; fill in what you use
 cp -r config.example config        # the fictional demo company, or see "Starters"
 
 docker compose up -d --build       # the database and the app container
+docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files   # its source files
 docker compose exec app mela-company-desk db migrate   # its tables and roles
 docker compose exec app mela-company-desk db seed      # the demo company's data
+docker compose exec app mela-company-desk sync --all   # the same company, from its files
 
 python3 -m venv .venv              # for the editor, lint and unit tests
 source .venv/bin/activate
@@ -63,6 +65,44 @@ docker compose exec app mela-company-desk db seed --remove    # take it out
 It refuses a database that holds any other data. Every demo row has the source
 `demo`, a name no connector may use.
 
+### Reading the sources
+
+`config demo-files` writes the same company into `config/data/`, as the files
+its systems would produce: the ERP's CSV exports, and the suppliers' recent
+invoices as FatturaPA. They stay on your machine: no invoice is committed to
+this repository, not even an invented one.
+
+```bash
+docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files
+mela-company-desk config demo-files      # the same, from the virtualenv
+```
+
+Run it again for dates up to today. It replaces the files it wrote before, and
+stops if `data/erp/` or `data/einvoices/` holds any other.
+
+`sync` reads them into the `staging` schema, one table per connector and entity.
+
+```bash
+docker compose exec app mela-company-desk sync --all          # every enabled connector
+docker compose exec app mela-company-desk sync erp --full     # and note what is gone
+```
+
+Rows that could not be read are in `staging.<connector>_rejected`, and every run
+is in `audit.sync_runs`. Nothing goes from `staging` into `core` yet.
+
+A folder outside the config folder has to be mounted into the container,
+read-only. Put it in a `docker-compose.override.yml`:
+
+```yaml
+services:
+  app:
+    volumes:
+      - /path/on/the/host/sdi:/mnt/sdi:ro
+```
+
+Demo companies all have "Demo" in their name and demo people are numbered, so
+that none can be taken for a real one. Keep it that way in new test data too.
+
 ### Starters
 
 Instead of the demo company, a config folder can start from ready-made files
@@ -98,8 +138,11 @@ Several things follow:
 
 ## Adding things
 
-- **A connector:** a plugin under the `mela_company_desk.connectors` entry
-  point, with a fixture test from file to staging rows.
+- **A connector:** a class as in `src/mela_company_desk/connectors/base.py`, with
+  a fixture test from file to staging rows. A separate package registers it under
+  the `mela_company_desk.connectors` entry point, with the name of its kind. It
+  never gets a database connection, and its messages never repeat a value from
+  the source.
 - **A tool or a metric:** a DB test that checks the result against raw SQL,
   and a case in `eval/cases.json`.
 - **A config key:** the pydantic model, `config.example/`, and a validation

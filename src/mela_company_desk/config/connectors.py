@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import Discriminator, Field, Tag, model_validator
+from pydantic import AfterValidator, Discriminator, Field, Tag, model_validator
 
 from .base import (
     Entity,
@@ -16,6 +16,7 @@ from .base import (
     Raw,
     Secret,
     Text,
+    UniqueList,
     Url,
     fail,
     matching,
@@ -55,14 +56,35 @@ type Transform = Annotated[
 ]
 
 
+type Columns = Annotated[
+    Annotated[Raw, Tag("<text>")] | Annotated[list[Raw], Tag("<list>"), Field(min_length=1)],
+    Discriminator(_shape),
+]
+
+
 class FieldSource(Model):
-    from_: Raw = Field(alias="from")
+    """Where a field comes from: a column, a fixed value, or a column added up."""
+
+    #: Several columns together are the id of the record a reference points to.
+    from_: Columns | None = Field(None, alias="from")
+    #: The same for every record.
+    value: Raw | None = None
+    #: An amount added up over the rows with the same id, for a file with a row per line.
+    sum: Raw | None = None
     transform: Annotated[
         Annotated[Literal["trim", "upper"], Tag("<text>")]
         | Annotated[TransformStep, Tag("<mapping>")]
         | Annotated[list[Transform], Tag("<list>")],
         Discriminator(_shape),
     ] | None = None
+
+    @model_validator(mode="after")
+    def _one_origin(self) -> Self:
+        if sum(given is not None for given in (self.from_, self.value, self.sum)) != 1:
+            fail("needs exactly one of: from, value, sum")
+        if self.value is not None and self.transform is not None:
+            fail("a fixed `value` has no `transform`; write it as it should be")
+        return self
 
 
 type FieldMapping = Annotated[
@@ -72,11 +94,16 @@ type FieldMapping = Annotated[
 
 
 class EntityMapping(Model):
-    #: The column that holds the record's id in the source.
-    id: Raw
+    #: The column that holds the record's id in the source, or the columns that make it up.
+    id: Columns
+    #: Column → values. A record with one of these values is left out, and counted.
+    skip: dict[str, Annotated[list[str], Field(min_length=1)]] = {}
+    fields: Annotated[dict[Name, FieldMapping], Field(min_length=1)]
+
+
+class IncrementalMapping(EntityMapping):
     #: The column a sync continues from. Without it, every sync reads everything.
     watermark: Raw | None = None
-    fields: Annotated[dict[Name, FieldMapping], Field(min_length=1)]
 
 
 # -- kinds --------------------------------------------------------------------
@@ -89,7 +116,7 @@ class ConnectorBase(Model):
     schedule: Schedule | None = None
 
 
-class SqlEntity(EntityMapping):
+class SqlEntity(IncrementalMapping):
     table: Raw | None = None
     query: Raw | None = None
 
@@ -150,7 +177,7 @@ class LinkPagination(Model):
     type: Literal["link"]
 
 
-class RestEntity(EntityMapping):
+class RestEntity(IncrementalMapping):
     path: Raw
     #: Where the response holds the list, as a dotted path. Unset: the response is the list.
     items: Raw | None = None
@@ -179,9 +206,17 @@ class RestConnector(ConnectorBase):
     entities: Annotated[dict[Entity, RestEntity], Field(min_length=1)]
 
 
+def _file_name(value: str) -> str:
+    if "/" in value or "\\" in value:
+        fail("should be a file name or a pattern, not a path; `path` is the folder")
+    return value
+
+
 class FileEntity(EntityMapping):
+    """Every matching file is read on every sync, so there is no watermark to set."""
+
     #: A file name in the connector's folder, or a pattern such as ``orders-*.csv``.
-    file: Raw
+    file: Annotated[Raw, AfterValidator(_file_name)]
     #: XLSX only. Unset: the first sheet.
     sheet: Raw | None = None
 
@@ -202,6 +237,17 @@ class EinvoiceConnector(ConnectorBase):
     #: A folder. A relative path starts at the config folder.
     path: Text
     direction: Literal["received", "issued"]
+    #: FatturaPA document types to read although they are left out by default, because an ERP
+    #: usually holds the same invoice already.
+    include_types: UniqueList[Literal[
+        "TD16", "TD17", "TD18", "TD19", "TD20", "TD21", "TD22", "TD23", "TD27", "TD28", "TD29",
+    ]] = []
+
+    @model_validator(mode="after")
+    def _types_of_fatturapa(self) -> Self:
+        if self.include_types and self.format != "fatturapa":
+            fail("`include_types` is for the fatturapa format only")
+        return self
 
 
 KINDS = ("sql", "rest", "file", "einvoice")

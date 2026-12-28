@@ -101,8 +101,12 @@ jobs:
       - name: Install the package
         run: pip install -e ".[dev]"
 
+      # The example's source files are generated, never committed.
       - name: Migrate and load the example company
-        run: mela-company-desk db migrate && mela-company-desk sync --all
+        run: |
+          mela-company-desk config demo-files
+          mela-company-desk db migrate
+          mela-company-desk sync --all
 
       - name: pytest
         run: pytest -q

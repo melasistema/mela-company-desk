@@ -3,6 +3,7 @@
 name: Officina Demo S.r.l.
 country: IT                 # ISO 3166-1, two letters
 vat_id: IT00000000000
+tax_id: "00000000000"       # e-invoices may name the company by either; quote it if it is all digits
 currency: EUR
 timezone: Europe/Rome
 fiscal_year_start: 01-01    # MM-DD

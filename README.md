@@ -51,8 +51,8 @@ AI, or somebody using it, tried to.
 ## How it is built
 
 - **Connectors, not integrations rewritten per client.** SQL databases, REST
-  APIs, CSV/XLSX exports, e-invoices (FatturaPA/SDI, Peppol UBL, XRechnung,
-  ZUGFeRD) and file shares, each declared in YAML and read with read-only
+  APIs, CSV/XLSX exports, e-invoices (FatturaPA/SDI, Peppol UBL, XRechnung;
+  ZUGFeRD is planned) and file shares, each declared in YAML and read with read-only
   credentials.
 - **One canonical model** in PostgreSQL, with a master record per company and
   one definition per metric.

@@ -50,9 +50,9 @@ def counts(db):
 
 
 @pytest.mark.parametrize(("months", "name"), [
-    (3, "Meccanica Falconi S.r.l."),
-    (6, "Acciaierie Valdoro S.r.l."),
-    (12, "Macchine Utensili Corvara S.p.A."),
+    (3, "Meccanica Demo Alfa S.r.l."),
+    (6, "Acciai Demo S.r.l."),
+    (12, "Macchine Utensili Demo S.p.A."),
 ])
 def test_the_top_supplier(seeded, months, name):
     top = seeded(f"""
@@ -66,8 +66,8 @@ def test_the_top_supplier(seeded, months, name):
 
 
 def test_similar_names(seeded):
-    assert seeded("SELECT name FROM core.companies WHERE name ILIKE '%%falcon%%' ORDER BY 1") == [
-        ("Meccanica Falcone S.n.c.",), ("Meccanica Falconi S.r.l.",)]
+    assert seeded("SELECT name FROM core.companies WHERE name ILIKE 'meccanica%%' ORDER BY 1") == [
+        ("Meccanica Demo Alba S.n.c.",), ("Meccanica Demo Alfa S.r.l.",)]
 
 
 def test_credit_notes(seeded):
@@ -75,7 +75,7 @@ def test_credit_notes(seeded):
         SELECT direction, c.name FROM core.invoices i JOIN core.companies c ON c.id = company_id
         WHERE doc_type = 'credit_note' AND invoice_date > %(day)s::date - 40 AND net > 0
         ORDER BY 1""") == [
-        ("issued", "Nastri Quarzano S.r.l."), ("received", "Acciaierie Valdoro S.r.l.")]
+        ("issued", "Nastri Demo S.r.l."), ("received", "Acciai Demo S.r.l.")]
 
 
 OPEN = """
@@ -90,7 +90,7 @@ def test_who_owes_money(seeded):
     overdue = seeded(OPEN)
     assert {row[1] for row in overdue} == {"issued"}  # we pay on time ourselves
     assert {row[0] for row in overdue} == {
-        "Riduttori Valmarina S.r.l.", "Carpenteria Altolago S.r.l.", "Valvole Pregnana S.r.l."}
+        "Riduttori Demo S.r.l.", "Carpenteria Demo S.r.l.", "Valvole Demo S.r.l."}
     ages = seeded(f"SELECT (%(day)s::date - due_date - 1) / 30 FROM ({OPEN}) o "
                   "WHERE name LIKE 'Carpenteria%%' ORDER BY 1")
     assert ages == [(0,), (1,), (2,)]
@@ -105,42 +105,42 @@ def test_an_invoice_sent_twice(seeded):
            AND b.number <> a.number AND b.id > a.id
            AND abs(b.invoice_date - a.invoice_date) <= 7
         JOIN core.companies c ON c.id = a.company_id
-        WHERE a.direction = 'received'""") == [("Utensileria Montebruno S.p.A.",)]
+        WHERE a.direction = 'received'""") == [("Utensileria Demo S.p.A.",)]
 
 
 def test_a_shared_iban(seeded):
     assert seeded("""
         SELECT array_agg(name ORDER BY name) FROM core.companies WHERE iban IS NOT NULL
         GROUP BY iban HAVING count(*) > 1""") == [
-        (["Imballaggi Serravento S.r.l.", "Lubrificanti Nordalpe S.r.l."],)]
+        (["Imballaggi Demo S.r.l.", "Lubrificanti Demo S.r.l."],)]
 
 
 def test_invoices_and_their_orders(seeded):
     assert seeded("""
         SELECT c.name FROM core.invoices i JOIN core.companies c ON c.id = i.company_id
         WHERE direction = 'received' AND purchase_order_id IS NULL""") == [
-        ("Lubrificanti Nordalpe S.r.l.",)]
+        ("Lubrificanti Demo S.r.l.",)]
     assert seeded("""
         SELECT c.name, sum(i.net) - o.total_net FROM core.invoices i
         JOIN core.purchase_orders o ON o.id = i.purchase_order_id
         JOIN core.companies c ON c.id = i.company_id
         WHERE doc_type = 'invoice' GROUP BY c.name, o.id
         HAVING sum(i.net) > o.total_net AND count(*) = 1""") == [
-        ("Trasporti Rivachiara S.r.l.", 185)]
+        ("Trasporti Demo S.r.l.", 185)]
 
 
 def test_both_supplier_and_customer(seeded):
     assert seeded("""
         SELECT c.name FROM core.invoices i JOIN core.companies c ON c.id = i.company_id
         GROUP BY c.name HAVING count(DISTINCT direction) = 2""") == [
-        ("Trattamenti Solvara S.r.l.",)]
+        ("Trattamenti Demo S.r.l.",)]
 
 
 def test_a_foreign_currency(seeded):
     assert seeded("""
         SELECT DISTINCT c.name, currency FROM core.invoices i
         JOIN core.companies c ON c.id = i.company_id WHERE currency <> 'EUR'""") == [
-        ("Toolmark Precision Inc.", "USD")]
+        ("Demo Tools Inc.", "USD")]
 
 
 # -- loading and removing -----------------------------------------------------

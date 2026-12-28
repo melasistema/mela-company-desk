@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 
-from ..db.canonical import ENTITIES, MEASURES
+from ..db.canonical import ENTITIES, MEASURES, Field
 from ..demo import SOURCE as DEMO
-from .connectors import EinvoiceConnector
+from .connectors import EinvoiceConnector, EntityMapping, FieldSource, TransformStep
 from .errors import Problem, suggestion
 from .loader import Config
 
@@ -36,8 +36,13 @@ def _mappings(config: Config) -> Iterator[Problem]:
             yield Problem(f"connectors/{name}.yaml", "name",
                           "this name marks the rows of the demo data; choose another")
         if isinstance(connector, EinvoiceConnector):  # its format says where everything is
+            if config.company and not (config.company.vat_id or config.company.tax_id):
+                yield Problem("company.yaml", "vat_id",
+                              f"without it or `tax_id`, nothing checks that the invoices of "
+                              f"connectors/{name}.yaml are the company's own", "warning")
             continue
-        for entity, mapping in connector.entities.items():
+        entities: dict[str, EntityMapping] = getattr(connector, "entities", {})
+        for entity, mapping in entities.items():
             fields = ENTITIES[entity]
             path = f"entities.{entity}.fields"
             file = f"connectors/{name}.yaml"
@@ -45,10 +50,27 @@ def _mappings(config: Config) -> Iterator[Problem]:
                 if given not in fields:
                     yield Problem(file, f"{path}.{given}",
                                   f"{entity} has no such field{suggestion(given, fields)}")
+                elif isinstance(source := mapping.fields[given], FieldSource):
+                    for message in _source(source, fields[given]):
+                        yield Problem(file, f"{path}.{given}", message)
             missing = [f for f, field in fields.items()
                        if field.must_be_mapped and f not in mapping.fields]
             if missing:
                 yield Problem(file, path, f"{entity} also needs: {', '.join(missing)}")
+
+
+def _source(source: FieldSource, field: Field) -> Iterator[str]:
+    if isinstance(source.from_, list) and field.type != "reference":
+        yield "only a reference to another record can come from several columns"
+    if source.sum is not None and field.type not in MEASURES:
+        yield "only an amount or a quantity can be added up"
+    steps = source.transform if isinstance(source.transform, list) else [source.transform]
+    results = [source.value] if source.value is not None else []
+    for step in steps:
+        if isinstance(step, TransformStep):
+            results += [*(step.map or {}).values(), *([step.default] if step.default else [])]
+    if field.choices and any(result not in field.choices for result in results):
+        yield f"should become one of: {', '.join(field.choices)}"
 
 
 def _metrics(config: Config) -> Iterator[Problem]:

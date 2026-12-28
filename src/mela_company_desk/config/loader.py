@@ -19,7 +19,7 @@ from . import env as env_refs
 from . import yaml_source
 from .base import Context
 from .company import Company
-from .connectors import Connector
+from .connectors import Connector, ConnectorBase
 from .errors import ConfigError, Problem, format_path, from_pydantic, suggestion
 from .identity import Identity
 from .instructions import Instructions
@@ -65,7 +65,7 @@ class Config:
     schedules: Schedules | None = None
     notify: Notify | None = None
     instructions: Instructions | None = None
-    connectors: dict[str, Connector] = field(default_factory=dict)
+    connectors: dict[str, ConnectorBase] = field(default_factory=dict)
     tools: dict[str, DeclaredTool] = field(default_factory=dict)
 
     def resolve(self, path: str) -> Path:
@@ -150,10 +150,22 @@ def _load(
     path: Path, name: str, model: Any, env: Mapping[str, str], offline: bool,
     problems: list[Problem],
 ) -> Any:
+    # Imported here: the connectors are built on the config models.
+    from ..connectors.base import SourceError
+    from ..connectors.registry import plugin_settings
+
     data, unreadable = yaml_source.read(path, name)
     if unreadable:
         problems += unreadable
         return None
+
+    if model is Connector:
+        # A kind that an installed plugin brings has settings of its own.
+        try:
+            model = plugin_settings(data.get("kind")) or model
+        except SourceError as e:
+            problems.append(Problem(name, "kind", str(e)))
+            return None
 
     found = yaml_source.literal_secrets(data, name)
     context = Context(env)
@@ -183,6 +195,7 @@ def _unset_variables(
             f"the environment variable {variable} is not set"
             + ("" if offline else "; set it, or remove what needs it"),
             "warning" if offline else "error",
+            variable,
         )
         for loc, text in yaml_source.strings(data)
         for variable in env_refs.references(text)
