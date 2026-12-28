@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 
 from ..db.canonical import ENTITIES, MEASURES
+from ..demo import SOURCE as DEMO
 from .connectors import EinvoiceConnector
 from .errors import Problem, suggestion
 from .loader import Config
@@ -31,6 +32,9 @@ def _unknown(what: str, name: str, known: Iterable[str]) -> str:
 def _mappings(config: Config) -> Iterator[Problem]:
     """Every mapping names fields of the canonical model, and leaves out none that it needs."""
     for name, connector in config.connectors.items():
+        if name == DEMO:
+            yield Problem(f"connectors/{name}.yaml", "name",
+                          "this name marks the rows of the demo data; choose another")
         if isinstance(connector, EinvoiceConnector):  # its format says where everything is
             continue
         for entity, mapping in connector.entities.items():

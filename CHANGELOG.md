@@ -31,6 +31,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Each part of the software has its own database role with only the rights it
   needs. The one behind the tools can only read. A new installation needs
   the role passwords listed in `.env.example`.
+- `mela-company-desk db seed` loads two years of a fictional company's orders,
+  invoices and payments, to develop and try the software with. Its dates lead up
+  to today, and it holds situations with a known answer: late payers, a credit
+  note, an invoice sent twice. It refuses a database that holds any other data,
+  and `--remove` takes it out again.
 - `config check` knows the canonical model: it refuses a connector field or a
   metric that names something the model does not have, and names the required
   fields a connector leaves out.

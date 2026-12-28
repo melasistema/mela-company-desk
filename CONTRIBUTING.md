@@ -21,6 +21,7 @@ cp -r config.example config        # the fictional demo company, or see "Starter
 
 docker compose up -d --build       # the database and the app container
 docker compose exec app mela-company-desk db migrate   # its tables and roles
+docker compose exec app mela-company-desk db seed      # the demo company's data
 
 python3 -m venv .venv              # for the editor, lint and unit tests
 source .venv/bin/activate
@@ -46,6 +47,21 @@ The database tests create their own scratch database and drop it afterwards.
 `ruff format` is deliberately **not** run over this project. Comments and
 docstrings are wrapped by hand, and the formatter would unwrap them.
 `ruff check` enforces the line limit.
+
+### Demo data
+
+`db seed` fills a local database with two years of a fictional company's
+orders, invoices and payments, dated back from today. It includes situations
+with a known answer, such as late payers and an invoice sent twice; they are
+listed at the top of `src/mela_company_desk/demo/dataset.py`.
+
+```bash
+docker compose exec app mela-company-desk db seed --replace   # dates up to today again
+docker compose exec app mela-company-desk db seed --remove    # take it out
+```
+
+It refuses a database that holds any other data. Every demo row has the source
+`demo`, a name no connector may use.
 
 ### Starters
 

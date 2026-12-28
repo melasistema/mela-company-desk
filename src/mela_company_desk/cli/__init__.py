@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 from .. import __version__
@@ -17,6 +18,7 @@ from ..config.init import GROUPS, StarterError, available, init
 from ..config.schema import SCHEMA_DIR, write_schemas
 from ..db.migrate import migrate
 from ..db.settings import ROLES, DatabaseError, database
+from ..demo.load import remove, seed
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -64,7 +66,24 @@ def _parser() -> argparse.ArgumentParser:
     update = db_actions.add_parser(
         "migrate", help="create the database's tables and roles, or bring them up to date")
     update.set_defaults(run=_migrate)
+
+    demo = db_actions.add_parser(
+        "seed", help="load a fictional company, to develop and try the software with")
+    instead = demo.add_mutually_exclusive_group()
+    instead.add_argument("--replace", action="store_true",
+                         help="load it again, with its dates moved to today")
+    instead.add_argument("--remove", action="store_true", help="take it out again")
+    demo.add_argument("--as-of", metavar="YYYY-MM-DD", type=_day,
+                      help="the day its dates lead up to (default: today)")
+    demo.set_defaults(run=_seed)
     return parser
+
+
+def _day(text: str) -> date:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'"{text}" is not a date like 2026-01-31') from None
 
 
 def _error(message: str) -> None:
@@ -144,4 +163,25 @@ def _migrate(args: argparse.Namespace) -> int:
         print(f"warning: {ROLES[role]} is not set; no password was set for {role}",
               file=sys.stderr)
     print(f"{db}: up to date")
+    return 0
+
+
+def _seed(args: argparse.Namespace) -> int:
+    if args.remove and args.as_of:
+        _error("--as-of says what to load; leave it out with --remove")
+        return 2
+    try:
+        db = database()
+        if args.remove:
+            found = remove(db)
+            print(f"{db}: the demo data was removed" if found else f"{db}: no demo data here")
+            return 0
+        as_of = args.as_of or date.today()
+        rows = seed(db, as_of, args.replace)
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    for entity, count in rows.items():
+        print(f"{count:6}  {entity}")
+    print(f"{db}: demo data loaded, up to {as_of}")
     return 0
