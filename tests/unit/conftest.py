@@ -64,7 +64,14 @@ VALID = {
                 "fields": {
                     "name": "name",
                     "vat_id": {"from": "vat", "transform": ["trim", "upper"]},
-                    "since": {"from": "d", "transform": {"date": "%d/%m/%Y"}},
+                },
+            },
+            "purchase_orders": {
+                "table": "orders", "id": "no",
+                "fields": {
+                    "company": "supplier",
+                    "order_date": {"from": "d", "transform": {"date": "%d/%m/%Y"}},
+                    "total_net": "total",
                 },
             },
         },
@@ -77,7 +84,8 @@ VALID = {
     },
     "connectors/exports.yaml": {
         "name": "exports", "kind": "file", "format": "csv", "path": "data",
-        "entities": {"contacts": {"file": "c*.csv", "id": "id", "fields": {"name": "name"}}},
+        "entities": {"contacts": {
+            "file": "c*.csv", "id": "id", "fields": {"company": "co", "name": "name"}}},
     },
     "connectors/sdi.yaml": {
         "name": "sdi", "kind": "einvoice", "format": "fatturapa", "path": "/mnt/sdi",

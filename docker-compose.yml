@@ -19,6 +19,7 @@ services:
       retries: 20
 
   # There is no API to serve yet, so this container waits for commands:
+  #     docker compose exec app mela-company-desk db migrate
   #     docker compose exec app mela-company-desk config check
   #     docker compose exec app pytest -q
   app:
@@ -32,6 +33,9 @@ services:
         required: false
     environment:
       MELA_CONFIG_DIR: /srv/config
+      # The database as seen from here; POSTGRES_PORT in .env is the port on the host.
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
     depends_on:
       db:
         condition: service_healthy

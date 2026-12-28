@@ -20,6 +20,7 @@ cp .env.example .env               # secrets only; fill in what you use
 cp -r config.example config        # the fictional demo company, or see "Starters"
 
 docker compose up -d --build       # the database and the app container
+docker compose exec app mela-company-desk db migrate   # its tables and roles
 
 python3 -m venv .venv              # for the editor, lint and unit tests
 source .venv/bin/activate
@@ -32,13 +33,15 @@ Then:
 
 ```bash
 docker compose exec -T app pytest -q   # the whole suite, in the container
-pytest tests/unit                      # what runs without Docker
+pytest tests/unit                      # what runs without a database
 
 ruff check src tests                   # what CI lints
 mypy                                   # strict
 
 mela-company-desk config check         # validate a config folder
 ```
+
+The database tests create their own scratch database and drop it afterwards.
 
 `ruff format` is deliberately **not** run over this project. Comments and
 docstrings are wrapped by hand, and the formatter would unwrap them.
@@ -95,6 +98,12 @@ Several things follow:
   two forms, one and many; a language with more needs a code change first.
 - **A change to the prompt or a tool description:** run the eval before and
   after, and put both scores in the pull request.
+
+- **A change to the database:** a new numbered file in
+  `src/mela_company_desk/db/migrations/`. An applied file is never edited:
+  `db migrate` refuses it. A new field also goes into `db/canonical.py`, which
+  the config check reads, and a new right into `db/roles.py`, with a test of
+  what the role may do and what it may not.
 
 ## Commits
 

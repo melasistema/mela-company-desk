@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import VALID
+from conftest import ENV, VALID
 from jsonschema import Draft202012Validator
 
 from mela_company_desk import __version__
@@ -50,7 +50,6 @@ def test_the_example_needs_its_variables_otherwise(capsys):
 
 
 def test_check_says_that_no_source_was_tested(folder, monkeypatch, capsys):
-    from conftest import ENV
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("MELA_CONFIG_DIR", str(folder.root))

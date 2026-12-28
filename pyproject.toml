@@ -22,7 +22,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Office/Business",
 ]
-dependencies = ["pydantic>=2.9", "PyYAML>=6.0"]
+dependencies = ["psycopg[binary]>=3.2", "pydantic>=2.9", "PyYAML>=6.0"]
 
 [project.optional-dependencies]
 dev = [
@@ -48,7 +48,7 @@ mela-company-desk = "mela_company_desk.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mela_company_desk = ["py.typed", "i18n/*.yaml", "starters/**/*.yaml"]
+mela_company_desk = ["py.typed", "db/migrations/*.sql", "i18n/*.yaml", "starters/**/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

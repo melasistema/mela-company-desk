@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 
+from ..db.canonical import ENTITIES, MEASURES
+from .connectors import EinvoiceConnector
 from .errors import Problem, suggestion
 from .loader import Config
 
@@ -12,6 +14,8 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
     """``connectors`` and ``tools`` are the names of all files, invalid ones included, so that
     one mistake in a file is not reported again wherever the file is named."""
     return [
+        *_mappings(config),
+        *_metrics(config),
         *_identity(config, connectors),
         *_providers(config),
         *_languages(config),
@@ -22,6 +26,55 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
 
 def _unknown(what: str, name: str, known: Iterable[str]) -> str:
     return f'there is no {what} "{name}"{suggestion(name, known)}'
+
+
+def _mappings(config: Config) -> Iterator[Problem]:
+    """Every mapping names fields of the canonical model, and leaves out none that it needs."""
+    for name, connector in config.connectors.items():
+        if isinstance(connector, EinvoiceConnector):  # its format says where everything is
+            continue
+        for entity, mapping in connector.entities.items():
+            fields = ENTITIES[entity]
+            path = f"entities.{entity}.fields"
+            file = f"connectors/{name}.yaml"
+            for given in mapping.fields:
+                if given not in fields:
+                    yield Problem(file, f"{path}.{given}",
+                                  f"{entity} has no such field{suggestion(given, fields)}")
+            missing = [f for f, field in fields.items()
+                       if field.must_be_mapped and f not in mapping.fields]
+            if missing:
+                yield Problem(file, path, f"{entity} also needs: {', '.join(missing)}")
+
+
+def _metrics(config: Config) -> Iterator[Problem]:
+    if config.metrics is None:
+        return
+    for name, metric in config.metrics.root.items():
+        fields = ENTITIES[metric.from_]
+        dates = [f for f, field in fields.items() if field.type == "date"]
+        numbers = [f for f, field in fields.items() if field.type in MEASURES]
+
+        named = [("date", metric.date, dates, "date")]
+        named += [(f"measures[{i}]", m, numbers, "amount")
+                  for i, m in enumerate(metric.measures)]
+        named += [(f"group_by[{i}]", g, list(fields), "field")
+                  for i, g in enumerate(metric.group_by)]
+        named += [(f"where.{w}", w, list(fields), "field") for w in metric.where]
+        for path, given, known, what in named:
+            if given not in known:
+                yield Problem("metrics.yaml", f"{name}.{path}",
+                              f"{metric.from_} has no such {what}{suggestion(given, known)}")
+
+        for given, wanted in metric.where.items():
+            choices = fields[given].choices if given in fields else ()
+            values = wanted if isinstance(wanted, list) else [wanted]
+            if choices and any(value not in choices for value in values):
+                yield Problem("metrics.yaml", f"{name}.where.{given}",
+                              f"should be one of: {', '.join(choices)}")
+        if metric.sign and "doc_type" not in fields:
+            yield Problem("metrics.yaml", f"{name}.sign",
+                          f"{metric.from_} are not invoices or credit notes")
 
 
 def _identity(config: Config, connectors: set[str]) -> Iterator[Problem]:

@@ -42,6 +42,10 @@ when curated documents are due for review.
 written the way each language writes them. Another language is one more file to
 translate, not a change to the software.
 
+**Read-only, enforced by the database.** The part that answers questions signs
+in with an account that can only read. It could not change a figure even if the
+AI, or somebody using it, tried to.
+
 **Everything on record.** Every question the AI asks the data is logged.
 
 ## How it is built

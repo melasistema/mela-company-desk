@@ -25,6 +25,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - English and Italian, with English as the default. Each language is one file,
   and adding one needs no change to the code. Config files accept the languages
   that ship and no others.
+- `mela-company-desk db migrate` creates the database, or brings it up to date:
+  one canonical model for companies, contacts, orders, invoices and payments,
+  whatever systems they come from, and an audit of every tool call and sync.
+  Each part of the software has its own database role with only the rights it
+  needs. The one behind the tools can only read. A new installation needs
+  the role passwords listed in `.env.example`.
+- `config check` knows the canonical model: it refuses a connector field or a
+  metric that names something the model does not have, and names the required
+  fields a connector leaves out.
 - `config.example/`, a fictional company that shows the settings in use.
 - A Docker setup with PostgreSQL, pgvector and the application. One image
   serves every company: the config folder is mounted, read-only.

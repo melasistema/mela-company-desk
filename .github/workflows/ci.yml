@@ -83,6 +83,12 @@ jobs:
     env:
       DATABASE_URL: postgresql://app_owner:ci-only@localhost:5432/company
       MELA_CONFIG_DIR: config.example
+      STAGING_WRITER_PASSWORD: ci-only-staging
+      CORE_WRITER_PASSWORD: ci-only-core
+      TOOL_READER_PASSWORD: ci-only-tools
+      AUDIT_WRITER_PASSWORD: ci-only-audit
+      DOC_WRITER_PASSWORD: ci-only-doc-writer
+      DOC_READER_PASSWORD: ci-only-doc-reader
 
     steps:
       - uses: actions/checkout@v7

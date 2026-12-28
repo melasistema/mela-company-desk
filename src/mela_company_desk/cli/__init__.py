@@ -1,6 +1,7 @@
 """The ``mela-company-desk`` command.
 
-Exit codes: 0 when all is well, 1 when the config is invalid, 2 for wrong usage.
+Exit codes: 0 when all is well, 1 when the config is invalid or the
+database cannot be used, 2 for wrong usage.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from .. import __version__
 from ..config import config_dir, inspect
 from ..config.init import GROUPS, StarterError, available, init
 from ..config.schema import SCHEMA_DIR, write_schemas
+from ..db.migrate import migrate
+from ..db.settings import ROLES, DatabaseError, database
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -55,6 +58,12 @@ def _parser() -> argparse.ArgumentParser:
                        help="a system to connect; repeat for several")
     start.add_argument("--list", action="store_true", help="show the starters and exit")
     start.set_defaults(run=_init)
+
+    db = commands.add_parser("db", help="the database")
+    db_actions = db.add_subparsers(metavar="ACTION", required=True)
+    update = db_actions.add_parser(
+        "migrate", help="create the database's tables and roles, or bring them up to date")
+    update.set_defaults(run=_migrate)
     return parser
 
 
@@ -119,4 +128,20 @@ def _init(args: argparse.Namespace) -> int:
     for name in result.kept:
         print(f"kept     {folder / name} (already there)")
     print("Edit the files for your company, then run: mela-company-desk config check")
+    return 0
+
+
+def _migrate(args: argparse.Namespace) -> int:
+    try:
+        db = database()
+        result = migrate(db)
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    for name in result.applied:
+        print(f"applied  {name}")
+    for role in result.without_password:
+        print(f"warning: {ROLES[role]} is not set; no password was set for {role}",
+              file=sys.stderr)
+    print(f"{db}: up to date")
     return 0
