@@ -84,6 +84,25 @@ texts:
   desk.total: "Totale {currency}"
   desk.page: "Pagina {page} di {pages}"
   desk.company_page: "Su un'azienda"
+  error.key: "Questa chiave non è valida. Controllala o chiedi a chi gestisce Mela Company Desk."
+  error.path: "A questo indirizzo non c'è nulla."
+  error.missing: "Non esiste un pulsante o uno strumento con questo nome."
+  error.no_model: >-
+    Qui non è configurato alcun modello di IA. Gli elenchi e gli strumenti funzionano anche senza.
+  error.method: "Questo indirizzo non accetta questo tipo di richiesta."
+  error.too_large: "La richiesta è troppo grande."
+  error.invalid: "Qualcosa in questa richiesta non è corretto."
+  error.page: "La pagina {page} non esiste. L'ultima è la {pages}."
+  error.too_long: >-
+    Questo elenco ha {count} righe e se ne possono esportare al massimo {limit}. Restringilo prima.
+  error.busy: "In questo momento si sta rispondendo ad altre domande. Riprova tra poco."
+  error.failed: "Qualcosa è andato storto sul server. I dettagli sono nel log."
+  error.model: "Il modello di IA al momento non è utilizzabile. Gli elenchi funzionano comunque."
+  error.database: "Il database al momento non è utilizzabile. Riprova più tardi."
+  error.outdated: "Prima va aggiornato il database: mela-company-desk db migrate."
+  error.slow: "Ci è voluto troppo tempo. Chiedi un periodo più breve o meno dati."
+  error.model_slow: >-
+    Il modello di IA ha impiegato troppo tempo. Riprova o fai una domanda più semplice.
   note.unconfirmed: >-
     Una parte potrebbe essere contata due volte: per alcune di queste fatture nessuno ha
     ancora confermato se sono la stessa.

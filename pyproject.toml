@@ -36,6 +36,9 @@ dependencies = [
     # The models: Claude, and every server with an OpenAI-compatible API.
     "anthropic>=2,<3",
     "openai>=3,<4",
+    # The HTTP API.
+    "fastapi>=0.170,<1",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]

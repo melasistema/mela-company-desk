@@ -251,12 +251,16 @@ def _identity(config: Config, connectors: set[str]) -> Iterator[Problem]:
 
 
 def _providers(config: Config) -> Iterator[Problem]:
+    briefing = config.schedules.briefing if config.schedules else None
     if config.llm is None:
+        # One that is there and not valid has its own problems.
+        if briefing and briefing.provider and not (config.dir / "llm.yaml").is_file():
+            yield Problem("schedules.yaml", "briefing.provider",
+                          "there is no llm.yaml, so there is no provider to name")
         return
     providers = config.llm.providers
     if config.llm.default not in providers:
         yield Problem("llm.yaml", "default", _unknown("provider", config.llm.default, providers))
-    briefing = config.schedules.briefing if config.schedules else None
     if briefing and briefing.provider and briefing.provider not in providers:
         yield Problem("schedules.yaml", "briefing.provider",
                       _unknown("provider", briefing.provider, providers))

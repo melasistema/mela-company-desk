@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=.schema/llm.schema.json
-# Models and limits.
+# Models and limits. Without this file there is no AI model, and the lists still work.
 default: local
 providers:
   local:                    # any OpenAI-compatible server: oMLX, llama.cpp, Ollama, vLLM
@@ -24,4 +24,4 @@ embeddings:
   dim: 1024
   query_prefix: ""          # some models want "query: " here and "passage: " below
   document_prefix: ""
-limits: { max_agent_steps: 8, max_tool_rows: 200 }
+limits: { max_agent_steps: 8, max_tool_rows: 200, max_concurrent_chats: 2 }

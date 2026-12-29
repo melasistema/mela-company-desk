@@ -38,7 +38,14 @@ type Result = dict[str, Any]
 
 
 class ToolError(Exception):
-    """A failure that the caller can do something about. The message goes back to the model."""
+    """A failure that the caller can do something about. The message goes back to the model.
+
+    ``code`` and ``values`` are for people: `error.<code>` in the language files says it to them.
+    """
+
+    def __init__(self, message: str, code: str = "invalid", **values: object) -> None:
+        super().__init__(message)
+        self.code, self.values = code, values
 
 
 class Args(BaseModel):
@@ -125,6 +132,10 @@ class Outcome:
     duration_ms: int
     #: Why it failed, for the audit and the log and not for the caller.
     reason: str | None = None
+    #: What kind of failure, and what its text for people needs; see :class:`ToolError`. Besides
+    #: those: missing, slow and failed.
+    code: str | None = None
+    values: Mapping[str, object] = field(default_factory=dict)
 
 
 class Registry:
@@ -132,10 +143,10 @@ class Registry:
         # Imported here: every tool is built on this module.
         from . import BUILT_IN, declared
 
-        assert config.metrics and config.company and config.llm and config.roles
+        assert config.metrics and config.company and config.roles
         self._config, self._db = config, db
         self._company, self._roles = config.company, config.roles
-        self._limits = config.llm.limits
+        self._limits = config.limits
         self._views = metric_views.definitions(config.metrics)
         choices = config.instructions.tools if config.instructions else None
         self._disabled = frozenset(choices.disabled if choices else ())
@@ -187,26 +198,30 @@ class Registry:
         with self._db.connect("audit_writer") as record:
             start = time.monotonic()
             reason: str | None = None
+            code: str | None = None
+            values: Mapping[str, object] = {}
             try:
                 content = work()
             except NotThere as e:
                 content = _error(not_there())
-                reason = str(e)
+                reason, code = str(e), "missing"
             except ToolError as e:
                 content, reason = _error(str(e)), str(e)
+                code, values = e.code, e.values
             except psycopg.errors.QueryCanceled:
                 content = _error("this took too long; ask for a shorter period or fewer rows")
-                reason = "statement timeout"
+                reason, code = "statement timeout", "slow"
             except Exception as e:
                 # What went wrong inside is not for a model, nor for whoever talks to it.
                 content = _error(f"the tool failed (request {caller.request_id})")
-                reason = _inner(e)
+                reason, code = _inner(e), "failed"
             duration = int((time.monotonic() - start) * 1000)
             audit.record(
                 record, request_id=caller.request_id, caller=caller.name,
                 provider=caller.provider, model=caller.model, tool=name, arguments=arguments,
                 ok=reason is None, error=reason, duration_ms=duration)
-        return Outcome(reason is None, content, caller.request_id, duration, reason)
+        return Outcome(
+            reason is None, content, caller.request_id, duration, reason, code, values)
 
     def _run(self, caller: Caller, name: str, arguments: object) -> str:
         tool = self._tools.get(name)
@@ -232,13 +247,14 @@ class Registry:
                 try:
                     yield Run(conn, self._config, language, self._limits.max_tool_rows)
                 except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
-                    raise ToolError(_MIGRATE.format("the database has no tables yet")) from None
+                    raise ToolError(
+                        _MIGRATE.format("the database has no tables yet"), "outdated") from None
 
     def _check_views(self, conn: psycopg.Connection, tool: Tool[Any]) -> None:
         names = {*map(metric_views.view, tool.metrics), *tool.views}
         if old := metric_views.outdated(conn, names, self._views):
             raise ToolError(_MIGRATE.format(
-                f"core.{old[0]} is not there or no longer fits metrics.yaml"))
+                f"core.{old[0]} is not there or no longer fits metrics.yaml"), "outdated")
 
 
 _MIGRATE = "{}; somebody has to run: mela-company-desk db migrate"

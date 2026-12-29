@@ -8,7 +8,7 @@ server and database.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 import psycopg
@@ -35,9 +35,9 @@ class Database:
     port: str
     name: str
     owner: str
-    #: What the owner's password was read from.
+    #: What the owner's password was read from. Empty: there is none here.
     source: str
-    #: Everything libpq needs, the owner's password included.
+    #: Everything libpq needs, the owner's password included if there is one.
     params: Mapping[str, str] = field(repr=False)
     passwords: Mapping[str, str] = field(repr=False)
 
@@ -53,6 +53,8 @@ class Database:
             if role not in self.passwords:
                 raise DatabaseError(f"{variable} is not set, so {role} cannot connect")
             params |= {"user": role, "password": self.passwords[role]}
+        elif not self.source:
+            raise DatabaseError("this part of the software does not connect as the owner")
         params.setdefault("connect_timeout", "10")
         params.setdefault("application_name", "mela-company-desk")
         try:
@@ -64,7 +66,10 @@ class Database:
                 f"check {variable} and that the server is running ({reason})") from None
 
 
-def database(env: Mapping[str, str] = os.environ) -> Database:
+def database(env: Mapping[str, str] = os.environ,
+             only: Collection[str] | None = None) -> Database:
+    """``only``: the roles that this process may be. It then has no use for the owner's password,
+    and does not keep it, nor that of another role."""
     if url := env.get("DATABASE_URL"):
         source = "DATABASE_URL"
         try:
@@ -76,17 +81,22 @@ def database(env: Mapping[str, str] = os.environ) -> Database:
             raise DatabaseError(
                 "DATABASE_URL should be postgresql://user:password@host:port/database, "
                 "with special characters in the password written as %XX")
-    elif password := env.get("POSTGRES_PASSWORD"):
+    elif (password := env.get("POSTGRES_PASSWORD")) or only is not None:
         source = "POSTGRES_PASSWORD"
         params = {"host": env.get("POSTGRES_HOST") or "127.0.0.1",
                   "port": env.get("POSTGRES_PORT") or "5432",
                   "dbname": env.get("POSTGRES_DB") or "company",
                   "user": env.get("POSTGRES_USER") or "app_owner",
-                  "password": password}
+                  "password": password or ""}
     else:
         raise DatabaseError("no database is configured; set DATABASE_URL or POSTGRES_PASSWORD")
     params.setdefault("port", "5432")
     params.setdefault("dbname", params["user"])
+    owner = params["user"]
+    if only is not None:
+        source = ""
+        params = {k: v for k, v in params.items() if k not in ("user", "password")}
     return Database(
-        params["host"], params["port"], params["dbname"], params["user"], source, params,
-        {role: env[variable] for role, variable in ROLES.items() if env.get(variable)})
+        params["host"], params["port"], params["dbname"], owner, source, params,
+        {role: env[variable] for role, variable in ROLES.items()
+         if env.get(variable) and (only is None or role in only)})

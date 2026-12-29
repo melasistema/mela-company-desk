@@ -112,7 +112,8 @@ class Desk:
             found = self._list(caller, tool, args, order, PAGE, (page - 1) * PAGE)
             pages = max(1, -(-found.count // PAGE))
             if page > pages:
-                raise ToolError(f"there is no page {page}; the last one is {pages}")
+                raise ToolError(f"there is no page {page}; the last one is {pages}", "page",
+                                page=page, pages=pages)
             result: Result = {
                 "name": action.id, "title": _title(action, tool, caller.language),
                 "arguments": args.model_dump(by_alias=True, exclude_none=True),
@@ -229,7 +230,7 @@ def _declared(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
         count = sum(group[1] for group in groups)
         if offset is None and count > limit:
             raise ToolError(f"the list has {count} rows, and an export at most {limit}; "
-                            "narrow it down first")
+                            "narrow it down first", "too_long", count=count, limit=limit)
         by = sql.SQL("{} {} NULLS LAST, ").format(
             _name(order.column), sql.SQL("DESC" if order.descending else "ASC")
         ) if order else sql.SQL("")

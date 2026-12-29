@@ -77,6 +77,9 @@ use which tool.
 - **Documents** in pgvector with hybrid search, and roles enforced in the
   database query itself.
 - **A desktop app** in Tauri, and an HTTP API and CLI.
+- **Open to your other systems.** An intranet page or a script gets the same lists
+  over HTTP, with a key of its own that says what it may see. The server behind it
+  holds no password that could change the data.
 
 Python, PostgreSQL with pgvector, Docker Compose.
 

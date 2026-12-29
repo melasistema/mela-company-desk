@@ -117,6 +117,13 @@
           "minimum": 1,
           "title": "Max Tool Rows",
           "type": "integer"
+        },
+        "max_concurrent_chats": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Max Concurrent Chats",
+          "type": "integer"
         }
       },
       "title": "Limits",
@@ -235,11 +242,7 @@
       "default": null
     },
     "limits": {
-      "$ref": "#/$defs/Limits",
-      "default": {
-        "max_agent_steps": 8,
-        "max_tool_rows": 200
-      }
+      "$ref": "#/$defs/Limits"
     }
   },
   "required": [

@@ -106,10 +106,10 @@ def ask(question: str, *, config: Config, db: Database, registry: Registry, prov
 class _Question:
     def __init__(self, question: str, spoken: str | None, config: Config, registry: Registry,
                  provider: Provider, caller: Caller, found: Answer) -> None:
-        assert config.company and config.llm
+        assert config.company
         self.question, self.spoken, self.registry = question, spoken, registry
         self.caller, self.found, self.provider = caller, found, provider
-        self.max_steps = config.llm.limits.max_agent_steps
+        self.max_steps = config.limits.max_agent_steps
         self.today = calendar.today(config.company)
         self.tools = registry.tools(caller.roles)
         self.system = prompt.system(

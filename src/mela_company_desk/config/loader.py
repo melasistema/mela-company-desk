@@ -24,7 +24,7 @@ from .desk import Desk
 from .errors import ConfigError, Problem, format_path, from_pydantic, suggestion
 from .identity import Identity
 from .instructions import Instructions
-from .llm import Llm
+from .llm import Limits, Llm
 from .metrics import Metrics
 from .notify import Notify
 from .roles import Roles
@@ -39,9 +39,9 @@ REQUIRED: dict[str, Any] = {
     "identity": Identity,
     "metrics": Metrics,
     "roles": Roles,
-    "llm": Llm,
 }
 OPTIONAL: dict[str, Any] = {
+    "llm": Llm,
     "schedules": Schedules,
     "notify": Notify,
     "instructions": Instructions,
@@ -70,6 +70,10 @@ class Config:
     desk: Desk | None = None
     connectors: dict[str, ConnectorBase] = field(default_factory=dict)
     tools: dict[str, DeclaredTool] = field(default_factory=dict)
+
+    @property
+    def limits(self) -> Limits:
+        return self.llm.limits if self.llm else Limits()
 
     def resolve(self, path: str) -> Path:
         """A path from a config file: a relative one starts at the config folder."""

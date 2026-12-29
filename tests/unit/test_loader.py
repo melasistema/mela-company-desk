@@ -3,7 +3,7 @@
 import copy
 
 import pytest
-from conftest import ENV, VALID
+from conftest import DELETE, ENV, VALID
 
 from mela_company_desk.config import ConfigError, config_dir, load
 from mela_company_desk.config.schedules import AtTime, Every
@@ -17,10 +17,19 @@ def test_missing_folder(folder):
     assert "does not exist" in folder.errors()[0]
 
 
-@pytest.mark.parametrize("name", ["company", "identity", "metrics", "roles", "llm"])
+@pytest.mark.parametrize("name", ["company", "identity", "metrics", "roles"])
 def test_required_files(folder, name):
     (folder.root / f"{name}.yaml").unlink()
     assert f"{name}.yaml: this file is required" in folder.errors()
+
+
+def test_without_llm_yaml_nothing_can_name_a_provider(folder):
+    (folder.root / "llm.yaml").unlink()
+    assert folder.errors() == [
+        "schedules.yaml: briefing.provider: there is no llm.yaml, so there is no provider to name"]
+    folder.set("schedules.yaml", "briefing", "provider", DELETE)
+    config, problems = folder.check()
+    assert problems == [] and config.limits.max_tool_rows == 200
 
 
 @pytest.mark.parametrize("name", ["schedules", "notify", "instructions"])

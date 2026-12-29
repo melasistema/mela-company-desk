@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=.schema/llm.schema.json
-# Models and limits. This one runs on your own machine; any OpenAI-compatible server works.
+# Models and limits. Without this file there is no AI model, and the lists still work.
+# This one runs on your own machine; any OpenAI-compatible server works.
 default: local
 providers:
   local:
@@ -9,4 +10,4 @@ providers:
     model: qwen3-27b
     thinking: auto          # default | off | on | auto
     timeout: 180            # seconds for one model step
-limits: { max_agent_steps: 8, max_tool_rows: 200 }
+limits: { max_agent_steps: 8, max_tool_rows: 200, max_concurrent_chats: 2 }

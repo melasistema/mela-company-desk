@@ -257,6 +257,7 @@ CASES = [
      "required"),
     ("llm.yaml", ("embeddings", {"base_url": "http://x/v1", "model": "m", "dim": 0}),
      "embeddings.dim", "greater than or equal to 1"),
+    ("llm.yaml", ("limits", {"max_concurrent_chats": 0}), "limits.max_concurrent_chats", "greater"),
     ("llm.yaml", ("limits", {"max_agent_steps": 0}), "limits.max_agent_steps", "greater than"),
     # schedules.yaml
     ("schedules.yaml", ("timezone", "Mars/Base"), "timezone", "IANA"),

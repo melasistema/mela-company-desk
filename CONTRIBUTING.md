@@ -19,7 +19,7 @@ cd mela-company-desk
 cp .env.example .env               # secrets only; fill in what you use
 cp -r config.example config        # the fictional demo company, or see "Starters"
 
-docker compose up -d --build       # the database and the app container
+docker compose up -d --build       # the database, the app container and the HTTP API
 docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files   # its source files
 docker compose exec app mela-company-desk db migrate   # its tables, roles and views
 docker compose exec app mela-company-desk sync --all   # read them, and load the demo company
@@ -222,6 +222,57 @@ A folder that exists already gets the ready-made buttons, and no file of its own
 changed, with `config init --business` and the type it was started with. Then run
 `db migrate`, for the new views. `config check` names the titles that an older tool still
 needs to be a button.
+
+### Over HTTP
+
+The `api` container serves the same buttons, tools and questions to the desktop app and to
+other systems. It needs at least one key in `API_KEYS`, and stops at the start without:
+
+```bash
+openssl rand -hex 32                      # a key, for API_KEYS in .env
+docker compose up -d api
+docker compose logs api                   # shows the id of each key, and its roles
+```
+
+`api_keys` in `roles.yaml` gives roles to a key by that id; any other key has `default_roles`.
+The API reads the config when it starts, so run `docker compose restart api` after a change.
+
+```bash
+curl -H "X-API-Key: $KEY" http://localhost:8080/desk
+curl -H "X-API-Key: $KEY" http://localhost:8080/desk/supplier_invoices_to_pay \
+     -H "Content-Type: application/json" \
+     -d '{"arguments": {"days": 60}, "sort": {"column": "due_date"}, "page": 1}'
+```
+
+| Request | Gives |
+|---|---|
+| `GET /health` | whether the server and the database respond; the only one without a key |
+| `GET /info`, `GET /me` | the company, and whether there is a model; the id and roles of the key |
+| `GET /desk` | the buttons, by department |
+| `POST /desk/{button}` | one page of a list: `arguments`, `sort` and `page` are optional |
+| `POST /desk/{button}/export` | the whole list as CSV; the same, without `page` |
+| `GET /tools`, `POST /tools/{name}/invoke` | the tools; one tool, with its arguments as the body |
+| `POST /chat` | the answer to `{"question": "..."}`, if there is a model |
+| `GET /openapi.json` | all this, for programs |
+
+- Amounts are text, such as `"7938.54"`, so that no program rounds them.
+- The language is `?lang=it`, or else the `Accept-Language` header.
+- An error is `{"error": {"code", "message", "request_id"}}`. `message` is for people, in their
+  language. `detail` is there if the request can be mended, in English. The request id is also in
+  the `X-Request-ID` header, the log and the audit.
+- An answer of `/chat` has `stop`, which is `answered` if it is one. Figures that were not found in
+  the data are under `check`, and whoever shows the answer has to show them too.
+- `max_concurrent_chats` in `llm.yaml` says how many questions a model works on at once. The next
+  one gets a 429.
+
+It listens on this machine only. For others, put a reverse proxy with TLS in front, or the key and
+the figures cross the network readable.
+
+The container gets the variables that `docker-compose.yml` names and not the rest of `.env`. The
+key of a model under another name has to be added there.
+
+**Without a model:** delete `llm.yaml`, and `provider` in `schedules.yaml`. Everything but `ask`,
+`eval` and `/chat` works.
 
 ### Starters
 

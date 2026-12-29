@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
@@ -192,6 +193,15 @@ def _parser() -> argparse.ArgumentParser:
                            "(default: every button is allowed)")
     desk.add_argument("--lang", metavar="L", help="the language of titles, headings and notes")
     desk.set_defaults(run=_desk)
+
+    server = commands.add_parser(
+        "serve", parents=[folder],
+        help="answer over HTTP, for the desktop app and other systems; needs API_KEYS")
+    server.add_argument("--host", metavar="H", default="127.0.0.1",
+                        help="the address to listen on (default: %(default)s, this machine only)")
+    server.add_argument("--port", metavar="P", type=int, default=8080,
+                        help="default: %(default)s")
+    server.set_defaults(run=_serve)
     return parser
 
 
@@ -234,7 +244,9 @@ def _check(args: argparse.Namespace) -> int:
 
 def _check_models(config: Config) -> None:
     """Only warnings: a model server may be off, and everything but `ask` works without."""
-    assert config.llm is not None
+    if config.llm is None:
+        print("llm.yaml is not there: everything but `ask` works without a model")
+        return
     for name, settings in config.llm.providers.items():
         try:
             problem = provider(config.llm, name).missing()
@@ -568,7 +580,9 @@ def _caller(args: argparse.Namespace, config: Config, name: str) -> Caller | Non
 
 def _model(args: argparse.Namespace, config: Config) -> Provider | None:
     """None: there is no such provider, and it was said."""
-    assert config.llm is not None
+    if config.llm is None:
+        raise ProviderError("unset", f"{config.dir} has no llm.yaml, so there is no model to ask; "
+                                     "`desk` and `call` need none")
     known = config.llm.providers
     if args.provider and args.provider not in known:
         _error(f'llm.yaml has no provider "{args.provider}"{suggestion(args.provider, known)}')
@@ -757,6 +771,38 @@ def _desk(args: argparse.Namespace) -> int:
         print(json.dumps(json.loads(outcome.content), indent=2, ensure_ascii=False))
     else:
         _show_list(json.loads(outcome.content), caller.language)
+    return 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    # Imported here: no other command needs a web server.
+    from .. import api
+    from ..api.auth import KeyProblem, read_keys
+
+    config, problems = inspect(config_dir(args.dir), offline=True)
+    # What a source needs from the environment is not needed here, and the model can come later.
+    for problem in problems:
+        if problem.level == "error" or (problem.variable and problem.file == "llm.yaml"):
+            print(f"{problem.level}: {problem}", file=sys.stderr)
+    if any(p.level == "error" for p in problems):
+        return 1
+    assert config.roles
+    try:
+        keys = read_keys(os.environ.get("API_KEYS"), config.roles)
+        db = database(only=api.ROLES)
+    except (KeyProblem, DatabaseError) as e:
+        _error(str(e))
+        return 1
+    if unset := [ROLES[r] for r in ("tool_reader", "audit_writer") if r not in db.passwords]:
+        _error(f"{' and '.join(unset)} should be set; nothing can be answered without")
+        return 1
+    for key in keys.values():
+        print(f"key {key.id}: {', '.join(sorted(key.roles)) or 'no roles'}")
+    for id in sorted(config.roles.api_keys.keys() - {key.id for key in keys.values()}):
+        print(f"warning: roles.yaml: api_keys.{id}: no key of API_KEYS has this id",
+              file=sys.stderr)
+    sys.stdout.flush()
+    api.serve(api.create(config, db, keys), args.host, args.port)
     return 0
 
 

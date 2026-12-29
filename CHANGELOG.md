@@ -97,6 +97,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `companies` or `orders`.
 - A declared tool can have a `title`, `totals`, headings for its `columns` and a
   parameter of the type `company`. `for` says whether people, the model or both use it.
+- An HTTP API, `mela-company-desk serve`, for the desktop app and other systems: the
+  buttons with their lists and CSV exports, the tools, and questions to the model. Every
+  caller needs a key with its own roles, and the server does not start without one. Errors
+  are in the language of the caller, and carry the id under which the call is on record.
+  In Docker it is a container of its own, without any password that could change the data.
+- `llm.yaml` is optional. Without it there is no AI model, and everything but asking
+  questions works.
 - Every question is on record with the model, the time it took and the result of
   the check, but without its text. If it cannot be recorded, no answer is given.
 - `config check` says whether each model of `llm.yaml` can be reached.

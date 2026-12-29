@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from conftest import ENV, VALID
+from conftest import DELETE, ENV, VALID
 from jsonschema import Draft202012Validator
 
 from mela_company_desk import __version__, cli
@@ -83,6 +83,15 @@ def test_a_model_that_is_not_there_is_only_a_warning(folder, monkeypatch, capsys
     out, err = capsys.readouterr()
     assert "providers.local: m is there" in out
     assert "warning: llm.yaml: providers.claude: no key" in err
+
+
+def test_ask_without_llm_yaml_says_why(folder, capsys):
+    (folder.root / "llm.yaml").unlink()
+    folder.set("schedules.yaml", "briefing", "provider", DELETE)
+    assert main(["ask", "q", "--dir", str(folder.root)]) == 1
+    assert "no llm.yaml, so there is no model to ask" in capsys.readouterr().err
+    cli._check_models(folder.check()[0])
+    assert "everything but `ask` works" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("args", "message"), [

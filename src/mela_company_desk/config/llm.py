@@ -1,4 +1,4 @@
-"""``llm.yaml``: models and limits."""
+"""``llm.yaml``: models and limits. Without the file there is no model, and only `ask` needs one."""
 
 from __future__ import annotations
 
@@ -66,10 +66,12 @@ class Embeddings(Model):
 class Limits(Model):
     max_agent_steps: int = Field(8, ge=1, le=50)
     max_tool_rows: int = Field(200, ge=1, le=1000)
+    #: Questions that the API lets a model work on at once. The next one is refused.
+    max_concurrent_chats: int = Field(2, ge=1, le=10)
 
 
 class Llm(Model):
     default: Name
     providers: Annotated[dict[Name, Provider], Field(min_length=1)]
     embeddings: Embeddings | None = None
-    limits: Limits = Limits(max_agent_steps=8, max_tool_rows=200)
+    limits: Limits = Field(default_factory=Limits)

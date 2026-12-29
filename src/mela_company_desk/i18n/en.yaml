@@ -81,6 +81,23 @@ texts:
   desk.total: "Total {currency}"
   desk.page: "Page {page} of {pages}"
   desk.company_page: "About one company"
+  error.key: "This key is not valid. Check it, or ask whoever manages Mela Company Desk."
+  error.path: "There is nothing at this address."
+  error.missing: "There is no button or tool with this name."
+  error.no_model: "No AI model is set up here. The lists and the tools work without one."
+  error.method: "This address does not take this kind of request."
+  error.too_large: "The request is too large."
+  error.invalid: "Something in this request is not right."
+  error.page: "There is no page {page}. The last one is {pages}."
+  error.too_long: >-
+    This list has {count} rows, and an export can have at most {limit}. Narrow it down first.
+  error.busy: "Other questions are being answered right now. Try again in a moment."
+  error.failed: "Something went wrong on the server. The log has the details."
+  error.model: "The AI model cannot be used at the moment. The lists still work."
+  error.database: "The database cannot be used at the moment. Try again later."
+  error.outdated: "The database has to be updated first: mela-company-desk db migrate."
+  error.slow: "This took too long. Ask for a shorter period, or for less."
+  error.model_slow: "The AI model took too long to answer. Try again, or ask something simpler."
   note.unconfirmed: >-
     Part of this may be counted twice: some of these invoices wait for somebody to confirm
     whether they are the same.

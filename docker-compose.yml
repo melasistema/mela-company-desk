@@ -18,7 +18,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # There is no API to serve yet, so this container waits for commands:
+  # Waits for commands. The HTTP API is `api`, below.
   #     docker compose exec app mela-company-desk db migrate
   #     docker compose exec app mela-company-desk config check
   #     docker compose exec app pytest -q
@@ -49,6 +49,51 @@ services:
         read_only: true
         # A missing folder is an error, not a new empty one.
         bind: { create_host_path: false }
+
+  # The HTTP API, for the desktop app and other systems. It does not start without API_KEYS.
+  # It gets the variables named here and not all of .env: neither the owner's password, nor
+  # those of the roles that write the data, nor the credentials of the source systems. After a
+  # change in the config folder: docker compose restart api
+  api:
+    image: mela-company-desk-app
+    build: .
+    restart: unless-stopped
+    init: true
+    command: ["mela-company-desk", "serve", "--host", "0.0.0.0"]
+    environment:
+      MELA_CONFIG_DIR: /srv/config
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-company}
+      API_KEYS: ${API_KEYS:-}
+      TOOL_READER_PASSWORD: ${TOOL_READER_PASSWORD:-}
+      AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-}
+      # The keys of the models. One with another name in llm.yaml has to be added here, or in
+      # a docker-compose.override.yml.
+      LOCAL_LLM_KEY: ${LOCAL_LLM_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Open to this machine only. For others, put a reverse proxy with TLS in front.
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - type: bind
+        source: ${MELA_CONFIG_DIR:-./config}
+        target: /srv/config
+        read_only: true
+        bind: { create_host_path: false }
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
 
   # The only one that may write to the config folder. It runs once, when asked:
   #     mkdir -p config
