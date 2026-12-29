@@ -75,6 +75,9 @@ GRANT INSERT, SELECT ON audit.notices TO audit_writer;
 GRANT USAGE ON SCHEMA reports TO core_writer, tool_reader;
 GRANT SELECT, INSERT ON reports.decisions TO core_writer;
 GRANT SELECT ON reports.decisions TO tool_reader;
+-- The briefings that were written. Who may read one is in the query, by the tools it is made of.
+GRANT SELECT, INSERT ON reports.briefings TO core_writer;
+GRANT SELECT ON reports.briefings TO tool_reader;
 
 -- Documents. The indexer writes them and the document tools read them. Of the data both see only
 -- which companies there are: to find them in a text, and to name them.

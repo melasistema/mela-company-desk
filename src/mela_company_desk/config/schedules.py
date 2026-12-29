@@ -79,6 +79,7 @@ Timezone = Annotated[str, AfterValidator(_timezone)]
 class BriefingSchedule(Model):
     when: When
     languages: Annotated[UniqueList[Language], Field(min_length=1)] | None = None
+    #: Who writes the summary. Without it no model is asked, not even the default one.
     provider: Name | None = None
 
 

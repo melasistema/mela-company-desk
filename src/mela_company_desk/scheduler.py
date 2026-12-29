@@ -1,5 +1,5 @@
 """Runs every connector when it is due, one after the other, and then one load. After that, the
-alert, so that it sees what was just read.
+alert and the briefing, so that they see what was just read.
 
 It keeps no state of its own: what is due follows from the runs in the audit, those started by
 hand included. So it can be stopped and started at any time.
@@ -15,13 +15,14 @@ from typing import Any, NoReturn
 
 import psycopg
 
-from . import alerts
+from . import alerts, briefing
 from .config.connectors import ConnectorBase
 from .config.loader import Config
 from .connectors.base import Setting
 from .connectors.sync import Result, sync
 from .db.settings import Database, DatabaseError
 from .identity.load import Loaded, check, load
+from .jobs import Busy
 from .timetable import due, following
 
 #: What it connects as.
@@ -51,8 +52,8 @@ class Job:
 class Scheduler:
     db: Database
     config: Config
-    #: Called with a finished sync, load or alert, or a message about trouble.
-    report: Callable[[Result | Loaded | alerts.Report | str], None]
+    #: Called with a finished sync, load, alert or briefing, or a message about trouble.
+    report: Callable[[Result | Loaded | alerts.Report | briefing.Report | str], None]
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     sleep: Callable[[float], None] = time.sleep
     #: Connector or job → not before this time.
@@ -90,17 +91,23 @@ class Scheduler:
         """When each job runs next. One that never ran waits for its time: nobody expects a
         message at the moment the software is installed."""
         self._started = self._started or now
-        schedules, found = self.config.schedules, []
+        schedules, wanted = self.config.schedules, {}
         hooks = self.config.notify.webhooks if self.config.notify else []
-        if schedules and schedules.alert and hooks:
-            with self.db.connect("audit_writer") as conn:
+        if schedules and schedules.alert and any(hook.checks for hook in hooks):
+            wanted["alert"] = schedules.alert.when
+        if schedules and schedules.briefing:
+            wanted["briefing"] = schedules.briefing.when
+        if not wanted:
+            return []
+        found, zone = [], self.config.zone
+        with self.db.connect("audit_writer") as conn:
+            for name, schedule in wanted.items():
                 tries = conn.execute(
-                    "SELECT started_at, status = 'ok' FROM audit.job_runs WHERE job = 'alert' "
-                    "ORDER BY started_at DESC LIMIT %s", (_TRIES,)).fetchall()
-            zone = self.config.zone
-            when = (due(schedules.alert.when, tries, zone, now) if tries
-                    else following(schedules.alert.when, self._started, zone))
-            found.append(Job("alert", max(when, self._paused.get("alert", when))))
+                    "SELECT started_at, status = 'ok' FROM audit.job_runs WHERE job = %s "
+                    "ORDER BY started_at DESC LIMIT %s", (name, _TRIES)).fetchall()
+                when = (due(schedule, tries, zone, now) if tries
+                        else following(schedule, self._started, zone))
+                found.append(Job(name, max(when, self._paused.get(name, when))))
         return found
 
     def forever(self) -> NoReturn:
@@ -117,7 +124,7 @@ class Scheduler:
                 self._run(waiting)
             for job in self.jobs(now):
                 if job.when <= now:
-                    self._alert()
+                    self._job(job.name)
             self._trouble = ""
             if self._paused:
                 self._paused = {n: t for n, t in self._paused.items() if t > self.clock()}
@@ -135,11 +142,12 @@ class Scheduler:
             return _PAUSE.total_seconds()
         return min(max(left, 0), _NAP)
 
-    def _alert(self) -> None:
+    def _job(self, name: str) -> None:
         try:
-            self.report(alerts.run(self.db, self.config, now=self.clock()))
-        except alerts.Busy as e:
-            self._paused["alert"] = self.clock() + _PAUSE
+            self.report(alerts.run(self.db, self.config, now=self.clock()) if name == "alert"
+                        else briefing.run(self.db, self.config, again=True))
+        except Busy as e:
+            self._paused[name] = self.clock() + _PAUSE
             self.report(str(e))
 
     def _run(self, waiting: list[Next]) -> None:

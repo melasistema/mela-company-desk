@@ -88,6 +88,11 @@ fn company_param(required: bool) -> Value {
     json!({"name": "company", "type": "company", "title": "Company", "required": required})
 }
 
+fn briefing(id: u64) -> Value {
+    json!({"id": id, "as_of": "2026-12-28", "model": null, "more": false, "notes": [], "sections": [],
+           "actions": [], "all": [{"id": 5, "as_of": "2026-12-28"}, {"id": 3, "as_of": "2026-12-21"}]})
+}
+
 fn answers() -> Vec<(&'static str, u16, Value)> {
     let list = json!({"columns": [{"name": "net", "type": "number", "title": "Net"}],
         "rows": [{"net": "1234.50"}], "count": 1, "page": 1, "pages": 1, "totals": []});
@@ -107,7 +112,7 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
                 {"name": "query", "type": "string", "title": "Cosa", "required": true, "max_length": 500},
                 {"name": "type", "type": "string", "title": "Tipo", "required": false,
                  "choices": ["policy"], "choice_titles": {"policy": "Regolamento"}}]}]}],
-            "documents": true, "assistant": true, "alerts": true,
+            "documents": true, "assistant": true, "alerts": true, "briefing": true,
             "company_page": [{"name": "about", "title": "About", "params": [company_param(true)]}]})),
         ("/desk/search_documents", 200, json!({"columns": [
             {"name": "document_id", "type": "document", "title": "Id"},
@@ -134,6 +139,8 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
         ("/companies/7", 200, json!({"company_id": 7, "company": "Test S.r.l.", "vat_id": "IT1",
             "tax_id": "IT1", "city": null, "is_supplier": true, "is_customer": true,
             "systems": [{"name": "erp", "ids": ["V001", "V009"]}, {"name": "crm", "ids": ["A1"]}]})),
+        ("/briefing", 200, briefing(5)),
+        ("/briefing/3", 200, briefing(3)),
         ("/alerts", 200, json!({"checks": [
             {"event": "duplicate_invoice", "title": "Possible duplicate invoices", "ok": true,
              "complete": true, "findings": [{"finding": "invoices:1-2", "text": "Test S.r.l.: 9 EUR",
@@ -190,6 +197,19 @@ async fn the_first_start() {
     assert_eq!(home["sections"][0]["buttons"][0], json!({"name": "to_pay", "title": "Da pagare"}));
     assert!(fake.last().to_lowercase().contains("accept-language: en"));
     assert_eq!(it.desk.call("start", json!({})).await.unwrap()["connected"], true);
+}
+
+#[tokio::test]
+async fn the_latest_briefing_and_an_earlier_one() {
+    let (it, fake) = connected().await;
+    assert_eq!(it.desk.call("home", json!({})).await.unwrap()["briefing"], true);
+    let latest = it.desk.call("briefing", json!({})).await.unwrap();
+    assert_eq!((&latest["title"], &latest["earlier"][0]["id"]), (&json!("Briefing of 2026-12-28"), &json!(3)));
+    assert!(fake.last().starts_with("GET /briefing HTTP"));
+    assert_eq!(it.desk.call("briefing", json!({"id": 3})).await.unwrap()["earlier"][0]["id"], 5);
+    // Nothing but a number gets into the path.
+    it.desk.call("briefing", json!({"id": "../me"})).await.unwrap();
+    assert!(fake.last().starts_with("GET /briefing HTTP"));
 }
 
 #[tokio::test]

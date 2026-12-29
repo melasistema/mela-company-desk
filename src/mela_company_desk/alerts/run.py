@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
 
 import psycopg
-from psycopg.types.json import Jsonb
 
 from .. import i18n
 from ..agent import calendar
@@ -18,7 +15,8 @@ from ..config.loader import Config
 from ..config.notify import CHECKS, Event, Webhook
 from ..config.schedules import AlertSchedule
 from ..connectors.status import status
-from ..db.settings import Database, DatabaseError
+from ..db.settings import Database
+from ..jobs import recorded
 from ..tools.registry import Caller, Registry
 from . import message, webhook
 from .findings import Finding, Found, find
@@ -26,10 +24,6 @@ from .findings import Finding, Found, find
 #: A nightly run is never at the very same second, so a reminder may be this much early.
 _EARLY = timedelta(hours=12)
 _BETWEEN = "\n\n————————\n\n"
-
-
-class Busy(Exception):
-    """Another run is still going."""
 
 
 @dataclass(frozen=True)
@@ -73,39 +67,6 @@ def run(db: Database, config: Config, send: bool = True,
         return report
 
 
-@contextmanager
-def recorded(db: Database, job: str) -> Iterator[tuple[psycopg.Connection, int, Any]]:
-    """The row of a scheduled job in the audit, and the lock that keeps a second one away."""
-    with db.connect("audit_writer") as conn:
-        found = conn.execute("SELECT pg_try_advisory_lock(hashtext('mela job'), hashtext(%s))",
-                             (job,)).fetchone()
-        if found != (True,):
-            raise Busy(f"another run of the {job} is still going")
-        try:
-            conn.execute("UPDATE audit.job_runs SET status = 'failed', finished_at = now(), "
-                         "error = 'the run was interrupted' WHERE job = %s AND status = 'running'",
-                         (job,))
-            row = conn.execute("INSERT INTO audit.job_runs (job) VALUES (%s) RETURNING id",
-                               (job,)).fetchone()
-        except (psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege):
-            raise DatabaseError(
-                f"{db} is not up to date; run: mela-company-desk db migrate") from None
-        assert row is not None
-        id: int = row[0]
-
-        def done(counts: Mapping[str, Any], error: str | None) -> None:
-            conn.execute(
-                "UPDATE audit.job_runs SET status = %s, finished_at = now(), counts = %s, "
-                "error = %s WHERE id = %s",
-                ("failed" if error else "ok", Jsonb(counts), error and error[:1000], id))
-        try:
-            yield conn, id, done
-        except BaseException as e:
-            if not conn.broken:
-                done({}, str(e) if isinstance(e, DatabaseError) else type(e).__name__)
-            raise
-
-
 class _Alert:
     def __init__(self, db: Database, config: Config, conn: psycopg.Connection,
                  run: int | None, now: datetime) -> None:
@@ -137,7 +98,7 @@ class _Alert:
             name = ""  # to show what it would send, the address is not needed
         languages = hook.languages or [self.company.languages[0]]
         roles = frozenset(hook.roles)
-        checked = [self.check(roles, languages[0], event) for event in hook.events]
+        checked = [self.check(roles, languages[0], event) for event in hook.checks]
         problems = [f"{found.event}: {found.error}" for found in checked
                     if found.error and not found.not_there]
         left_out = tuple(f"{found.event}: its roles may not use {CHECKS[found.event]}"
@@ -150,7 +111,7 @@ class _Alert:
         if not news and not gone:
             return Message(to, problems=tuple(problems), left_out=left_out)
 
-        text = _BETWEEN.join(self.write(roles, language, hook.events, news, gone)
+        text = _BETWEEN.join(self.write(roles, language, hook.checks, news, gone)
                              for language in languages)
         if self.id is None:
             return Message(to, text, False, tuple(problems), left_out)

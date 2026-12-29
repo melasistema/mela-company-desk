@@ -143,11 +143,11 @@ def test_trouble_with_the_database_is_told_once(env, scheduler):
 def test_the_command(env, scheduler):
     out = env.run("schedule", "--list", "--dir", str(env.root)).out
     assert "erp: now, everything\nsdi: now\n" in out
-    assert "not run by this version yet: briefing\n" in out
+    assert "briefing: Mon " in out  # it waits for its time
     assert "alert" not in out  # no webhook: the app asks on its own
     env.sync("--all", "--full")
     out = env.run("schedule", "--list", "--dir", str(env.root)).out
-    assert "now" not in out and out.startswith("sdi: ")
+    assert "now" not in out and "sdi: " in out
     for name in ("erp", "sdi"):
         schedule(env, name)
     assert "there is nothing to run" in env.run(

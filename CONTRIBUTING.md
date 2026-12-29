@@ -136,7 +136,7 @@ With `watermark`, a sync asks only for what changed since the last one. Some thi
 ### Syncing on a schedule
 
 The container `scheduler` runs each enabled connector at its `schedule`, and loads what changed. After
-that it sends the alert, if it is time.
+that it sends the alert and writes the briefing, if it is time.
 
 ```bash
 docker compose logs -f scheduler
@@ -175,6 +175,27 @@ docker compose exec app mela-company-desk alert reopen iban:5-9
 What was sent is in `audit.notices`, by ids and without names. A webhook that is down gets its message
 at the next try, and does not hold up the others. What people checked is only in `reports.decisions`,
 so a backup has to include the database.
+
+### The briefing
+
+At the time of `briefing` in `schedules.yaml`, fixed calls of the tools give the figures, and rules in
+code (`briefing/actions.py`) rank what to do: a possible duplicate or a shared bank account is critical,
+more than 90 days overdue or billed above the order is high, more than 30 days overdue is medium. The text is
+written by code too. What a company does not have, such as payments, is left out. If a tool fails, there
+is no briefing, and it is tried again.
+
+With `provider`, that model of `llm.yaml` writes the summary, in one call and without tools. Each paragraph
+is checked against the figures of its own part, and for its language. The model may correct it once. After
+that the fixed text is used, and the briefing says so.
+
+```bash
+docker compose exec app mela-company-desk briefing --dry-run --no-model   # only shows it
+docker compose exec app mela-company-desk briefing                        # write and store it now
+```
+
+It is in the app, at `GET /briefing`, and in the chats whose webhook lists the event `briefing`. Whoever may
+not use one of its tools gets the same answer as if there were none: a new tool in it narrows who may read
+it. They are kept in `reports.briefings`, one row for each language.
 
 ### One company, one invoice
 

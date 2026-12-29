@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -335,7 +335,10 @@ def _webhooks(config: Config) -> Iterator[Problem]:
                 yield Problem("notify.yaml", f"webhooks[{i}].roles",
                               _unknown("role", role, known) + " in roles.yaml")
         roles = frozenset(hook.roles)
-        for event in hook.events:
+        if "briefing" in hook.events and (why := _no_briefing(config, roles, disabled)):
+            yield Problem("notify.yaml", f"webhooks[{i}].events",
+                          f"briefing is never sent: {why}", "warning")
+        for event in hook.checks:
             tool = CHECKS[event]
             why = None
             if tool in disabled:
@@ -347,6 +350,23 @@ def _webhooks(config: Config) -> Iterator[Problem]:
             if why:
                 yield Problem("notify.yaml", f"webhooks[{i}].events",
                               f"{event} is never sent: {why}", "warning")
+
+
+def _no_briefing(config: Config, roles: frozenset[str], disabled: Collection[str]) -> str | None:
+    from ..briefing.facts import TOOLS
+    from ..tools import BUILT_IN
+
+    assert config.roles
+    if not (config.schedules and config.schedules.briefing):
+        return "schedules.yaml has no `briefing`"
+    metrics = config.metrics.root if config.metrics else {}
+    for tool in BUILT_IN:
+        # What the company does not have is no part of it.
+        if tool.name in TOOLS and tool.name not in disabled and all(
+                name in metrics for name in tool.metrics) and (
+                not config.roles.may_use(tool.name, roles)):
+            return f"its roles may not use {tool.name}"
+    return None
 
 
 def _roles(config: Config, tools: set[str]) -> Iterator[Problem]:

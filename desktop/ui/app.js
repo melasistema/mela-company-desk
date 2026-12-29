@@ -34,7 +34,8 @@ function el(tag, given = {}, ...children) {
 // -- from one screen to another -------------------------------------------------
 
 const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, list: drawList,
-                  company: drawCompany, document: drawDocument, assistant: drawAssistant, alerts: drawAlerts };
+                  company: drawCompany, document: drawDocument, assistant: drawAssistant, alerts: drawAlerts,
+                  briefing: drawBriefing };
 
 function show() {
   turn += 1;
@@ -284,6 +285,8 @@ async function drawHome(now) {
   const department = (name, buttons) => el("section", { class: "department" }, el("h2", {}, name),
     el("div", { class: "tiles" }, buttons.map(tile)));
   $("main").replaceChildren(
+    ...(home.briefing ? [el("button", { class: "plain briefing", onclick: () => open("briefing") },
+      t("app.briefing"))] : []),
     ...(favourites.length ? [department(t("app.favourites"), favourites)] : []),
     ...home.sections.map((section) => department(section.title, section.buttons)),
     ...(all.length ? [] : [el("p", {}, t("app.no_buttons"))]));
@@ -563,6 +566,43 @@ async function drawAlerts(now) {
     el("h2", {}, check.title),
     check.findings.length ? el("ul", { class: "findings" }, check.findings.map(one)) : null,
     check.note ? el("p", { class: check.failed ? "note" : "soft" }, check.note) : null)));
+  settle(now);
+}
+
+// -- the briefing ---------------------------------------------------------------
+
+/** `now.id`: an earlier one. */
+async function drawBriefing(now) {
+  $("main").append(el("p", { class: "soft" }, t("app.loading")));
+  const answer = await ask("briefing", { id: now.id });
+  if (!answer) return;
+  if (answer.failure) {
+    $("main").replaceChildren(failed(answer.failure, show));
+    return;
+  }
+  const { found } = answer;
+  const heading = title(found.title);
+  const action = (one) => el("li", { class: "hit" },
+    el("p", {}, el("span", { class: `severity ${one.severity}` }, one.label), " ",
+      one.company ? el("button", { class: "link", onclick: () => open("company", { id: one.company }) }, one.title)
+        : el("b", {}, one.title)),
+    el("p", {}, one.text), one.to_do ? el("p", { class: "soft" }, one.to_do) : null);
+  $("main").replaceChildren(...[
+    el("div", { class: "head" }, el("div", { class: "grow" }, heading, el("p", { class: "soft" }, found.by))),
+    ...found.notes.map((note) => el("p", { class: "note" }, note)),
+    el("div", { class: "paper summed" }, found.sections.map((one) =>
+      el("p", { class: "text" }, el("b", {}, one.title), ` ${one.text}`))),
+    el("section", { class: "about" }, el("h2", {}, t("briefing.to_do")),
+      found.actions.length ? el("ul", { class: "findings" }, found.actions.map(action))
+        : el("p", { class: "soft" }, t("briefing.no_actions")),
+      found.more ? el("p", { class: "soft" }, found.more) : null),
+    ...found.sections.filter((one) => one.table).map((one) =>
+      el("section", { class: "about" }, el("h2", {}, one.title), drawTable(one.table, { most: one.table.rows.length }))),
+    found.earlier.length ? el("p", { class: "also" }, `${t("app.briefing_earlier")}: `,
+      found.earlier.map((one, i) => [i ? ", " : null, el("button", { class: "link",
+        onclick: () => open("briefing", { id: one.id }) }, one.title)]).flat()) : null,
+  ].filter(Boolean));
+  heading.focus({ preventScroll: true });
   settle(now);
 }
 

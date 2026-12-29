@@ -11,3 +11,4 @@ desktop:
 #     roles: [management]
 #     languages: [en]
 #     events: [duplicate_invoice, shared_iban, knowledge_overdue]
+#                                 # and `briefing`, at its own time, if these roles may use all its tools

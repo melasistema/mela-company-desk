@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .. import __version__, alerts, evaluation, i18n
+from .. import __version__, alerts, briefing, evaluation, i18n
 from ..agent.loop import Answer, ask
 from ..alerts import decisions
 from ..config import config_dir, inspect
@@ -36,6 +36,7 @@ from ..demo.load import remove, seed
 from ..i18n import negotiate, t
 from ..identity import review
 from ..identity.load import Loaded, Total, check, load
+from ..jobs import Busy
 from ..metrics.views import definitions
 from ..providers import Provider, ProviderError, provider
 from ..scheduler import ROLES as SCHEDULER_ROLES
@@ -124,7 +125,8 @@ def _parser() -> argparse.ArgumentParser:
 
     plan = commands.add_parser(
         "schedule", parents=[folder],
-        help="keep running: sync each connector, and send the alert, when it is time")
+        help="keep running: sync each connector, send the alert and write the briefing, "
+             "when it is time")
     plan.add_argument("--list", action="store_true", help="show the next runs and exit")
     plan.set_defaults(run=_schedule)
 
@@ -165,6 +167,16 @@ def _parser() -> argparse.ArgumentParser:
                           help="as `alert list` shows it, such as invoices:12-34")
         step.add_argument("--by", metavar="NAME", help="who decided, for the record")
         step.set_defaults(run=_alert_decide, fine=fine)
+
+    letter = commands.add_parser(
+        "briefing", parents=[folder],
+        help="write the briefing now, for the app and the webhooks that want it")
+    letter.add_argument("--dry-run", action="store_true",
+                        help="only show it: it is neither stored nor sent")
+    letter.add_argument("--no-model", action="store_true",
+                        help="the fixed text, whatever schedules.yaml says")
+    letter.add_argument("--lang", metavar="L", help="only in this language")
+    letter.set_defaults(run=_briefing)
 
     model = argparse.ArgumentParser(add_help=False, parents=[folder])
     model.add_argument("--provider", metavar="P", help="one of llm.yaml (default: its `default`)")
@@ -481,7 +493,7 @@ def _schedule(args: argparse.Namespace) -> int:
     if errors:
         return 1
 
-    def report(what: Result | Loaded | alerts.Report | str) -> None:
+    def report(what: Result | Loaded | alerts.Report | briefing.Report | str) -> None:
         print(f"-- {datetime.now(config.zone):%Y-%m-%d %H:%M}")
         if isinstance(what, Result):
             _report(what)
@@ -489,6 +501,8 @@ def _schedule(args: argparse.Namespace) -> int:
             _report_load(what)
         elif isinstance(what, alerts.Report):
             _report_alert(what)
+        elif isinstance(what, briefing.Report):
+            _report_briefing(what)
         else:
             _error(what)
         sys.stdout.flush()
@@ -508,9 +522,6 @@ def _schedule(args: argparse.Namespace) -> int:
     except DatabaseError as e:
         _error(str(e))
         return 1
-    if config.schedules:
-        if config.schedules.briefing:
-            print("schedules.yaml: not run by this version yet: briefing")
     if not scheduler.connectors:
         print("no enabled connector has a `schedule`, so there is nothing to run")
     if args.list:
@@ -534,7 +545,7 @@ def _alert(args: argparse.Namespace) -> int:
         return 1
     try:
         report = alerts.run(database(only=SCHEDULER_ROLES), config, send=not args.dry_run)
-    except (DatabaseError, alerts.Busy) as e:
+    except (DatabaseError, Busy) as e:
         _error(str(e))
         return 1
     if args.dry_run:
@@ -554,6 +565,43 @@ def _report_alert(report: alerts.Report, quiet: bool = False) -> None:
             print(f"warning: alert: {message.to}: {reason}", file=sys.stderr)
     for problem in report.problems:
         _error(f"alert: {problem}")
+
+
+def _briefing(args: argparse.Namespace) -> int:
+    config = _config(args)
+    if config is None:
+        return 1
+    assert config.company
+    if args.lang and args.lang not in config.company.languages:
+        _error(f"--lang should be one of: {', '.join(config.company.languages)}")
+        return 2
+    try:
+        report = briefing.run(
+            database(only=SCHEDULER_ROLES), config, keep=not args.dry_run,
+            use_model=not args.no_model, languages=[args.lang] if args.lang else [])
+    except (DatabaseError, Busy) as e:
+        _error(str(e))
+        return 1
+    print("\n\n————————\n\n".join(map(report.text, report.editions)), end="\n\n")
+    _report_briefing(report, stored=not args.dry_run)
+    return 1 if report.problems else 0
+
+
+def _report_briefing(report: briefing.Report, stored: bool = True) -> None:
+    """Who wrote it and not what it says, which is not for a log."""
+    for one in report.editions:
+        by = "the fixed text" if one.model is None else (
+            f"{one.model}{', corrected once' if one.corrected else ''}")
+        print(f"briefing: {one.language}: {by}")
+        if one.why:
+            print(f"warning: briefing: {one.language}: the text of the model was not used: "
+                  f"{one.why}", file=sys.stderr)
+    if stored and report.counts["sent"]:
+        print(f"briefing: sent to {_plural(report.counts['sent'], 'webhook', 'webhooks')}")
+    for reason in report.left_out:
+        print(f"warning: briefing: {reason}", file=sys.stderr)
+    for problem in report.problems:
+        _error(f"briefing: {problem}")
 
 
 def _alert_list(args: argparse.Namespace) -> int:

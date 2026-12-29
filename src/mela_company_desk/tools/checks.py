@@ -206,7 +206,11 @@ def _companies(run: Run, args: CompanyChecks) -> Result:
                     "company": row["company"], "system": row["source"],
                     "records": row["records"], "to_do": run.text("check.double_record"),
                     "finding": name})
-    return _result(run, {}, found, args.limit, fine)
+    about: Result = {}
+    if args.issue is None and (waiting := run.row(
+            "SELECT count(*) AS n FROM core.match_suggestions")["n"]):
+        about["matches_to_confirm"] = waiting
+    return _result(run, about, found, args.limit, fine)
 
 
 def _shared(run: Run) -> dict[str, list[Result]]:

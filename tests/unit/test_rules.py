@@ -282,6 +282,7 @@ CASES = [
     # notify.yaml
     ("notify.yaml", ("webhooks", 0, "events", ["shared_ibans"]), "webhooks[0].events[0]",
      'did you mean "shared_iban"?'),
+    ("notify.yaml", ("desktop", {"events": ["briefing"]}), "desktop.events[0]", ""),
     ("notify.yaml", ("webhooks", 0, "roles", ["managment"]), "webhooks[0].roles", "management"),
     ("notify.yaml", ("webhooks", 0, "roles", []), "webhooks[0].roles", "at least 1"),
     ("notify.yaml", ("webhooks", 0, "roles", DELETE), "webhooks[0].roles", ""),
@@ -501,3 +502,13 @@ def test_a_scan_that_is_not_scheduled_is_a_warning(folder):
     folder.set("schedules.yaml", "documents_scan", DELETE)
     [warning] = folder.warnings()
     assert "only read by `docs scan`" in warning
+
+
+def test_a_briefing_that_no_webhook_gets_is_a_warning(folder):
+    folder.set("notify.yaml", "webhooks", 0, "events", ["briefing"])
+    assert folder.errors() == folder.warnings() == []
+    folder.set("roles.yaml", "tools", {"management": ["top_suppliers"], "staff": "all"})
+    assert any("briefing is never sent: its roles may not use" in w for w in folder.warnings())
+    folder.set("roles.yaml", "tools", DELETE)
+    folder.set("schedules.yaml", "briefing", DELETE)
+    assert any("schedules.yaml has no `briefing`" in w for w in folder.warnings())

@@ -192,6 +192,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (Slack, Mattermost, Google Chat). Each is sent once, again after `remind_days`, and once more
   when it is no longer found. It uses no AI model. `mela-company-desk alert --dry-run` shows what
   it would send, and `alert checked` records that somebody looked at a finding and it is fine.
+- A briefing at the time of `briefing` in `schedules.yaml`: the spend of twelve months, the last three
+  against the three before, what customers owe past the due date, what the checks found, and what to do, the
+  most urgent first. It is on a page of the app, at `GET /briefing`, and in a chat if a webhook
+  lists `briefing`. Only whoever may use every tool in it can read it. `mela-company-desk briefing` writes
+  one now. `db migrate` has to run again.
+- With `provider`, a model writes the summary of the briefing. Every figure and date is checked against its own
+  paragraph's data, and the language too. If it is still wrong after one correction, the
+  fixed text is used and the briefing says so. Without `provider` no model is used, not even the default.
 - Each webhook of `notify.yaml` now needs `roles`, and its messages have only what those roles may
   see. `db migrate` has to run again.
 

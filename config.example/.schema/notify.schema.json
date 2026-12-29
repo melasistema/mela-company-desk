@@ -32,12 +32,13 @@
       },
       "type": "array"
     },
-    "UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____MinLen_min_length_1_": {
+    "UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____briefing____MinLen_min_length_1_": {
       "items": {
         "enum": [
           "duplicate_invoice",
           "shared_iban",
-          "knowledge_overdue"
+          "knowledge_overdue",
+          "briefing"
         ],
         "type": "string"
       },
@@ -67,7 +68,7 @@
           "default": null
         },
         "events": {
-          "$ref": "#/$defs/UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____MinLen_min_length_1_",
+          "$ref": "#/$defs/UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____briefing____MinLen_min_length_1_",
           "minItems": 1
         }
       },

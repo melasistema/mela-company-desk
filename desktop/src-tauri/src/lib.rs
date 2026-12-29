@@ -6,6 +6,7 @@
 //! somebody exports.
 
 mod alerts;
+mod briefing;
 mod chat;
 mod client;
 pub mod desk;

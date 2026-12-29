@@ -73,7 +73,9 @@ themselves and never written to.
 allowed to read it. For everybody else its documents are not there: not in a search,
 not in a count, not in an answer of the AI.
 
-**Work on its own.** A Monday briefing for management, and a notification on the
+**Work on its own.** On Monday morning a briefing is ready: what was spent and with whom, who
+owes you money, and what to do first. It is complete without an AI, and whoever may not see all
+of its figures does not see it at all. There is also a notification on the
 computer for duplicate invoices, bank accounts shared by two companies and curated
 documents due for review. Each person is told only what they may see, and only once. The
 notification has no names and no amounts, and a monthly fee is no duplicate to it. The same

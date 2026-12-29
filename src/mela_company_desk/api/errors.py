@@ -32,11 +32,13 @@ STATUS = {
     "missing": 404,
     "company": 404,
     "document": 404,
+    "briefing": 404,
     "no_model": 404,
     "method": 405,
     "too_large": 413,
     "invalid": 422,
     "page": 422,
+    "no_payments": 422,
     "too_long": 422,
     "busy": 429,
     # Nobody reads it: the caller hung up. It is what the access log shows.

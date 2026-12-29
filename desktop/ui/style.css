@@ -167,6 +167,15 @@ tbody tr:hover td { background: var(--tint); }
 .about .head { margin-bottom: .5rem; }
 .about .summary { margin-bottom: .5rem; }
 
+/* The briefing. */
+.briefing { margin-bottom: 1.6rem; font-weight: 600; }
+.summed .text:last-child { margin-bottom: 0; }
+.about > h2 { margin-bottom: .5rem; }
+.severity { padding: .1rem .5rem; margin-right: .3rem; border-radius: 6px; font-size: .82rem; font-weight: 600;
+            background: var(--tint); }
+.severity.critical { background: var(--bad-tint); color: var(--bad); }
+.severity.high { background: var(--warn-tint); color: var(--warn); }
+
 /* The assistant. */
 [hidden] { display: none !important; }
 #talk { max-width: 60rem; }

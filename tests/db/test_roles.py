@@ -45,6 +45,7 @@ def rows(db):
     ("audit_writer", "SELECT finding, what FROM audit.notices"),
     ("core_writer", "INSERT INTO reports.decisions (finding, fine) VALUES ('iban:1-2', false)"),
     ("tool_reader", "SELECT * FROM reports.decisions"),
+    ("tool_reader", "SELECT * FROM reports.briefings"),
 ])
 def test_may(db, role, statement):
     with db.connect(role) as conn:

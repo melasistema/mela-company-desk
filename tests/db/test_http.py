@@ -77,7 +77,7 @@ def test_a_tool_is_the_one_of_the_command_line(client, command, demo):
 
 def test_the_buttons_are_those_of_the_command_line(client, command):
     found = client().get("/desk?lang=it").json()
-    assert found.pop("alerts") is True  # for the app only
+    assert found.pop("alerts") is True and found.pop("briefing") is False  # for the app only
     assert found == command("desk", "--json", "--lang", "it")
     found = client().post("/desk/all_customers", json={
         "sort": {"column": "city", "descending": True}})

@@ -11,6 +11,8 @@ from .base import Language, Model, Secret, UniqueList
 from .roles import RoleList
 
 Event = Literal["duplicate_invoice", "shared_iban", "knowledge_overdue"]
+#: What a webhook can also get: the weekly briefing, once it is written.
+WebhookEvent = Literal[Event, "briefing"]
 #: The tool behind each event.
 CHECKS: Mapping[Event, str] = {
     "duplicate_invoice": "invoice_checks",
@@ -25,7 +27,12 @@ class Webhook(Model):
     #: Of roles.yaml: the message has only what somebody with these roles may see.
     roles: RoleList
     languages: Annotated[UniqueList[Language], Field(min_length=1)] | None = None
-    events: Annotated[UniqueList[Event], Field(min_length=1)]
+    events: Annotated[UniqueList[WebhookEvent], Field(min_length=1)]
+
+    @property
+    def checks(self) -> list[Event]:
+        """What the alert looks for."""
+        return [event for event in self.events if event != "briefing"]
 
 
 class Desktop(Model):

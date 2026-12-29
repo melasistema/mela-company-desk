@@ -9,6 +9,7 @@ use tokio::sync::Notify;
 
 use crate::{
     alerts::{self, Notice, Seen},
+    briefing,
     chat::{self, May},
     client::{Client, Failure, Server, worded},
     i18n::{self, LANGUAGES, Language},
@@ -31,6 +32,9 @@ struct Layout {
     /// Whether there is something for this caller in /alerts. Not there on an older server.
     #[serde(default)]
     alerts: bool,
+    /// Whether there is a briefing that this caller may read. Not there on an older server.
+    #[serde(default)]
+    briefing: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -180,6 +184,7 @@ impl Desk {
             "pin" => self.pin(&word("name"), given["on"] == true),
             "sources" => self.sources().await,
             "alerts" => self.alerts().await,
+            "briefing" => self.briefing(&given["id"]).await,
             "open_findings" => Ok(json!(self.open_findings())),
             "actions" => Ok(self.actions(&word("text"))),
             "companies" => self.companies(&word("text")).await,
@@ -357,7 +362,7 @@ impl Desk {
             "company": info.company,
             "roles": server.language.with("app.roles", &[("roles", &me.roles.join(", "))]),
             "sections": sections, "companies": layout.companies, "assistant": layout.assistant,
-            "alerts": layout.alerts,
+            "alerts": layout.alerts, "briefing": layout.briefing,
             "search": layout.search().map(|button| &button.name),
             "favourites": self.state().settings.favourites});
         Ok((layout, home))
@@ -440,6 +445,21 @@ impl Desk {
         Some(Notice { title: language.t("app.tray_title").into(), body: language.t("app.tray_told").into() })
     }
 
+    // -- the briefing ---------------------------------------------------------
+
+    /// The latest, or the one with this id.
+    async fn briefing(&self, id: &Value) -> Answer {
+        let server = self.server()?;
+        let path = id.as_u64().map_or("/briefing".into(), |id| format!("/briefing/{id}"));
+        let found = self.client.get(&server, &path).await?;
+        briefing::page(&found, server.language, self.may()).ok_or_else(|| self.too_different())
+    }
+
+    fn may(&self) -> May {
+        let layout = &self.state().layout;
+        May { companies: layout.companies, documents: layout.documents }
+    }
+
     // -- the search -----------------------------------------------------------
 
     /// Buttons with every typed word in their title or in that of their department.
@@ -487,10 +507,7 @@ impl Desk {
     /// server then stops too, because nobody is on the line any more.
     pub async fn chat(&self, given: Value, tell: impl Fn(Value) + Send + Sync) -> Answer {
         let server = self.server()?;
-        let may = {
-            let layout = &self.state().layout;
-            May { companies: layout.companies, documents: layout.documents }
-        };
+        let may = self.may();
         let body = json!({"question": given["question"], "previous": given["previous"]});
         let work = self.client.lines(&server, "/chat", &body, |line| match line["event"].as_str() {
             Some("answer") => Some(chat::answer(&line["answer"], server.language, may)

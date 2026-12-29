@@ -6,12 +6,13 @@ import json
 import logging
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from .. import __version__, alerts
+from .. import __version__, alerts, briefing
 from ..agent.loop import Answer, Progress, ask
 from ..config.llm import Llm
 from ..config.loader import Config
@@ -132,8 +133,10 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
     @router.get("/desk")
     def layout(who: Who) -> Response:
         """The buttons this caller may use, by department. `companies`: whether it may look up a
-        company. `alerts`: whether there is something for it in /alerts."""
-        return _json({**desk.layout(who), "alerts": bool(alerts.events(config, registry, who))})
+        company. `alerts`: whether there is something for it in /alerts. `briefing`: whether it
+        has one to read."""
+        return _json({**desk.layout(who), "alerts": bool(alerts.events(config, registry, who)),
+                      "briefing": briefing.exists(db, registry, who)})
 
     @router.post("/desk/{button}")
     def push(button: str, who: Who, body: Push | None = None) -> Response:
@@ -169,6 +172,20 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
         """What somebody should look at now. The app asks every hour, and notifies its person of
         what is new."""
         return _json(alerts.to_check(config, registry, who))
+
+    @router.get("/briefing")
+    def latest_briefing(who: Who) -> Response:
+        """The latest one: the summary, what to do, and the lists it comes from. `all` has the
+        ids of the earlier ones. It is there for whoever may use every tool it is made of."""
+        return _briefing(who, None)
+
+    @router.get("/briefing/{briefing_id}")
+    def one_briefing(briefing_id: int, who: Who) -> Response:
+        return _briefing(who, briefing_id)
+
+    def _briefing(who: Caller, id: int | None) -> Response:
+        found = briefing.read(db, config, registry, who, id)
+        return _content(replace(found, code="briefing") if found.code == "missing" else found)
 
     @router.get("/sources")
     def sources() -> Response:

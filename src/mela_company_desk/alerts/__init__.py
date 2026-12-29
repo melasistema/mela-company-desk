@@ -4,7 +4,8 @@ and `run` for the chat channels of a company that wants it there, once a night.
 No model is involved. What was sent is read from the audit, so nothing else keeps a state.
 """
 
+from ..jobs import Busy
 from .desktop import events, to_check
-from .run import Busy, Message, Report, run
+from .run import Message, Report, run
 
 __all__ = ["Busy", "Message", "Report", "events", "run", "to_check"]

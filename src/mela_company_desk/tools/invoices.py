@@ -79,7 +79,7 @@ def _overdue(run: Run, args: Overdue) -> Result:
     found = None if args.company_id is None else company(run, args.company_id)
     if not payments_known(run, "issued"):
         raise ToolError("no payments from customers are on record, so what is overdue cannot be "
-                        "told; every invoice would look unpaid")
+                        "told; every invoice would look unpaid", "no_payments")
     assert run.config.company
     params = {"id": args.company_id, "days": args.min_days_overdue,
               "limit": min(args.limit, run.max_rows), "each": args.invoices_per_customer,
