@@ -34,7 +34,7 @@ function el(tag, given = {}, ...children) {
 // -- from one screen to another -------------------------------------------------
 
 const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, list: drawList,
-                  company: drawCompany, document: drawDocument, assistant: drawAssistant };
+                  company: drawCompany, document: drawDocument, assistant: drawAssistant, alerts: drawAlerts };
 
 function show() {
   turn += 1;
@@ -43,6 +43,7 @@ function show() {
   $("main").replaceChildren();
   screens[now.screen](now);
   if (!["connect", "settings"].includes(now.screen)) refreshSources();
+  refreshCount();
 }
 
 function open(screen, given = {}) {
@@ -124,12 +125,22 @@ function drawBar(screen) {
     home.assistant ? el("button", { class: "icon", onclick: () => {
       if (screen !== "assistant") open("assistant");
     } }, t("app.assistant")) : "",
+    home.alerts ? el("button", { class: "icon", id: "to-check", onclick: () => {
+      if (screen !== "alerts") open("alerts");
+    } }, t("app.to_check")) : "",
     el("button", { class: "icon", onclick: () => { if (screen !== "settings") open("settings"); } },
       t("app.settings")));
 }
 
 const backButton = () =>
   el("button", { class: "icon", title: t("app.back"), "aria-label": t("app.back"), onclick: back }, "←");
+
+/** What the app found on its own in the background, so nothing is asked here. */
+async function refreshCount() {
+  const count = await core("open_findings").catch(() => null);
+  $("to-check")?.replaceChildren(t("app.to_check"), ...(count ? [" ", el("b", {}, String(count))] : []));
+}
+setInterval(refreshCount, 30000);
 
 async function refreshSources() {
   let found;
@@ -526,6 +537,35 @@ async function drawDocument(now) {
   else if (there && now.page > 1) there.scrollIntoView();
 }
 
+// -- what there is to check -----------------------------------------------------
+
+async function drawAlerts(now) {
+  const heading = title(t("app.to_check"));
+  const result = el("div", {}, el("p", { class: "soft" }, t("app.loading")));
+  $("main").append(el("div", { class: "head" }, el("div", { class: "grow" }, heading,
+    el("p", { class: "soft" }, t("app.to_check_hint")))), result);
+  heading.focus({ preventScroll: true });
+  const answer = await ask("alerts");
+  if (!answer) return;
+  if (answer.failure) {
+    result.replaceChildren(failed(answer.failure, show));
+    return;
+  }
+  refreshCount();
+  const one = (found) => el("li", { class: "hit" },
+    el("p", {}, found.document
+      ? el("button", { class: "link", onclick: () => open("document", { id: found.document }) }, found.text)
+      : found.company
+        ? el("button", { class: "link", onclick: () => open("company", { id: found.company }) }, found.text)
+        : found.text),
+    found.to_do ? el("p", { class: "soft" }, found.to_do) : null);
+  result.replaceChildren(...answer.found.checks.map((check) => el("section", { class: "department" },
+    el("h2", {}, check.title),
+    check.findings.length ? el("ul", { class: "findings" }, check.findings.map(one)) : null,
+    check.note ? el("p", { class: check.failed ? "note" : "soft" }, check.note) : null)));
+  settle(now);
+}
+
 const FEW = 8;
 
 /** One list on the page of a company. An empty one takes one line, under the others. */
@@ -732,6 +772,19 @@ function drawConnect(now) {
   language.value = app.chosen;
   const hint = (text) => el("small", {}, text);
 
+  // What the app does without its window.
+  const background = el("div");
+  const drawBackground = async (given = {}) => {
+    const answer = await ask("background", given);
+    if (answer?.failure) problem.replaceChildren(failed(answer.failure));
+    if (!answer?.found) return;
+    background.replaceChildren(...["notifications", "autostart"].map((name) => el("div", { class: "field" },
+      el("label", { class: "check" }, el("input", { type: "checkbox", checked: answer.found[name],
+        onchange: (event) => drawBackground({ [name]: event.target.checked }) }), t(`app.${name}`)),
+      hint(t(`app.${name}_hint`)))));
+  };
+  if (!first) drawBackground();
+
   $("main").append(el("form", { class: first ? "connect" : null, novalidate: true,
     onsubmit: async (event) => {
       event.preventDefault();
@@ -757,6 +810,7 @@ function drawConnect(now) {
       t("app.key_show")),
     problem, connect,
     el("label", {}, el("b", {}, t("app.language")), language),
+    first ? null : background,
     first ? null : el("div", { class: "field" },
       el("button", { type: "button", class: "plain", onclick: async () => {
         const answer = await ask("disconnect");

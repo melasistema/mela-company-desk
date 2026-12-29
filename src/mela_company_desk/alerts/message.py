@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from typing import Any
 
 from .. import i18n
 from ..config.notify import Event
@@ -27,7 +28,7 @@ def text(language: str, company: str, today: str, news: Sequence[tuple[Finding, 
         lines = [f"{t(f'alert.{event}')}: {len(of)}"]
         for finding, again in of[:MOST]:
             mark = t("alert.again" if again else "alert.new")
-            lines.append(f"• [{mark}] {_line(finding, language)}")
+            lines.append(f"• [{mark}] {line(finding.event, _harmless(finding.row), language)}")
         if len(of) > MOST:
             lines.append(t("alert.more", count=len(of) - MOST))
         # The same for all of a kind, so once is enough.
@@ -44,10 +45,13 @@ def text(language: str, company: str, today: str, news: Sequence[tuple[Finding, 
     return "\n\n".join(parts)
 
 
-def _line(finding: Finding, language: str) -> str:
-    row = {key: plain(value) if isinstance(value, str) else value
-           for key, value in finding.row.items()}
-    match finding.event:
+def _harmless(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {key: plain(value) if isinstance(value, str) else value for key, value in row.items()}
+
+
+def line(event: Event, row: Mapping[str, Any], language: str) -> str:
+    """One finding in a line."""
+    match event:
         case "duplicate_invoice":
             return i18n.t(
                 language, "alert.duplicate_line", company=row["company"], number=row["number"],

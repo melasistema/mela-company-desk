@@ -155,9 +155,13 @@ Two tools look for what a person should check, `invoice_checks` and `company_che
 came twice, more billed than the order, an order that is missing, a bank account that two companies
 share, a company that one system has twice. They are leads and no proof, and change nothing.
 
-The `alert` of `schedules.yaml` sends the duplicates, the shared accounts and the documents due for
-review to the webhooks of `notify.yaml`, each once and again after `remind_days`. No model is involved.
-It needs the address of an incoming webhook of Slack, Mattermost or Google Chat in `.env`, and `roles`:
+The desktop app asks `GET /alerts` at its start and every hour, and shows a notification of the
+operating system for the duplicates, the shared accounts and the documents due for review that are new on
+that computer. Who is told what follows from the roles of the key. `desktop` in `notify.yaml` chooses the
+kinds, and an empty list switches it off. No model is involved, here or below.
+
+A company that wants it in a chat adds `webhooks` to `notify.yaml`. The `alert` of `schedules.yaml` then
+sends each finding once and again after `remind_days`. It needs the address of an incoming webhook of Slack, Mattermost or Google Chat in `.env`, and `roles`:
 the message has only what somebody with those roles may see.
 
 ```bash
@@ -457,6 +461,9 @@ whether the app may read it, since an unsigned app is a new one each time.
   is in the app at the next build.
 - **`http://` works for this computer only.** Any other address needs `https://`, with a certificate
   that the computer trusts.
+- **In the background:** closing the window leaves the app in the tray, and it goes on checking. What it has
+  shown is in `settings.seen.json`, beside its settings, as ids. Notifications need the packaged app: with
+  `make desktop-dev`, macOS shows them as from the Terminal.
 - **The icons** come from `desktop/src-tauri/icons/icon.svg`.
 
 The Desktop workflow on GitHub packages the app for macOS, Windows and Linux when a change to it is

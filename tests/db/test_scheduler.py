@@ -144,7 +144,7 @@ def test_the_command(env, scheduler):
     out = env.run("schedule", "--list", "--dir", str(env.root)).out
     assert "erp: now, everything\nsdi: now\n" in out
     assert "not run by this version yet: briefing\n" in out
-    assert "\nalert: " in out and "alert: now" not in out  # it waits for its time
+    assert "alert" not in out  # no webhook: the app asks on its own
     env.sync("--all", "--full")
     out = env.run("schedule", "--list", "--dir", str(env.root)).out
     assert "now" not in out and out.startswith("sdi: ")

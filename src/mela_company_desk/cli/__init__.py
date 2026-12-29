@@ -511,8 +511,6 @@ def _schedule(args: argparse.Namespace) -> int:
     if config.schedules:
         if config.schedules.briefing:
             print("schedules.yaml: not run by this version yet: briefing")
-        if config.schedules.alert and not (config.notify and config.notify.webhooks):
-            print("schedules.yaml: the alert does not run: notify.yaml has no webhook")
     if not scheduler.connectors:
         print("no enabled connector has a `schedule`, so there is nothing to run")
     if args.list:
@@ -531,7 +529,8 @@ def _alert(args: argparse.Namespace) -> int:
     if config is None:
         return 1
     if not (config.notify and config.notify.webhooks):
-        _error("notify.yaml has no webhook to send to; `alert list` shows what the checks find")
+        _error("notify.yaml has no webhook to send to. The desktop app notifies people "
+               "on its own, and `alert list` shows what the checks find")
         return 1
     try:
         report = alerts.run(database(only=SCHEDULER_ROLES), config, send=not args.dry_run)

@@ -9,7 +9,7 @@ use url::{Host, Url};
 const SERVICE: &str = "Mela Company Desk";
 const ACCOUNT: &str = "api-key";
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Settings {
     pub server: String,
@@ -17,6 +17,17 @@ pub struct Settings {
     pub language: String,
     /// Names of buttons.
     pub favourites: Vec<String>,
+    /// Whether to notify of what is new to check.
+    pub notifications: bool,
+    /// Whether somebody was told that a closed window leaves the app in the tray.
+    pub told_of_tray: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { server: String::new(), language: String::new(), favourites: Vec::new(),
+               notifications: true, told_of_tray: false }
+    }
 }
 
 impl Settings {
@@ -156,7 +167,8 @@ mod tests {
         assert_eq!(Settings::load(&path), Settings::default());
         let given = Settings {
             server: "https://desk.example.com".into(), language: "it".into(),
-            favourites: vec!["all_customers".into()] };
+            favourites: vec!["all_customers".into()], notifications: false, told_of_tray: true };
+        assert!(Settings::default().notifications);
         given.save(&path).unwrap();
         given.save(&path).unwrap();
         assert_eq!(Settings::load(&path), given);

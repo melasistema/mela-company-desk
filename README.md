@@ -73,11 +73,11 @@ themselves and never written to.
 allowed to read it. For everybody else its documents are not there: not in a search,
 not in a count, not in an answer of the AI.
 
-**Work on its own.** A Monday briefing for management, a nightly alert for
-duplicate invoices and bank accounts shared by two companies, and reminders
-when curated documents are due for review. The alert says a thing once and not every
-night, a monthly fee is no duplicate to it, and a chat channel is told only what its
-people may see.
+**Work on its own.** A Monday briefing for management, and a notification on the
+computer for duplicate invoices, bank accounts shared by two companies and curated
+documents due for review. Each person is told only what they may see, and only once. The
+notification has no names and no amounts, and a monthly fee is no duplicate to it. The same
+can go to a chat channel every night.
 
 **In your language.** English and Italian from the start, with numbers
 written the way each language writes them. Another language is one more file to

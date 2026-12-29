@@ -21,7 +21,7 @@ from mela_company_desk.identity.load import Loaded
 from mela_company_desk.metrics.views import definitions
 from mela_company_desk.scheduler import Scheduler
 from mela_company_desk.tools import documents
-from mela_company_desk.tools.registry import Registry
+from mela_company_desk.tools.registry import Caller, Registry
 
 EXAMPLE = Path(__file__).parents[2] / "config.example"
 MONEY = {"roles": ["finance"], "languages": ["en"], "events": ["duplicate_invoice", "shared_iban"]}
@@ -384,3 +384,57 @@ def test_every_check_is_a_tool(config, db):
     assert set(CHECKS.values()) <= names and documents.TOOLS
     assert len(name(type("Hook", (), {"url": type("S", (), {
         "get_secret_value": lambda self: "https://x.test"})()})())) == 12
+
+
+# -- the desktop app ----------------------------------------------------------
+
+
+def to_check(desk, *roles, language="en"):
+    config = desk.config
+    found = alerts.to_check(config, Registry(config, desk.db),
+                            Caller("key:test", frozenset(roles), language))
+    return {check["event"]: check for check in found["checks"]}
+
+
+def test_what_the_app_is_told(desk):
+    a, b = twice(desk, "Test <Supply> S.r.l.", net=1234)
+    found = to_check(desk, "management", language="it")
+    assert set(found) == {"duplicate_invoice", "shared_iban", "knowledge_overdue"}
+    check = found["duplicate_invoice"]
+    assert (check["ok"], check["complete"]) == (True, True)
+    (one,) = check["findings"]
+    assert one["finding"] == f"invoices:{a}-{b}" and "1.234,00 EUR" in one["text"]
+    # The app shows it as text, so a name is as it is.
+    assert one["text"].startswith("Test <Supply> S.r.l.: ") and one["to_do"]
+    assert desk.rows(f"SELECT company_id FROM core.invoices WHERE id = {a}") == [
+        (one["company_id"],)]
+    assert found["shared_iban"]["findings"] == []
+    assert desk.rows("SELECT DISTINCT caller FROM audit.tool_calls") == [("key:test",)]
+    desk.bills.says(f"invoices:{a}-{b}")
+    assert to_check(desk, "management")["duplicate_invoice"]["findings"] == []
+
+
+def test_the_app_is_told_what_the_roles_may_see(desk):
+    twice(desk)
+    document(desk, "hr", "Warning letters", 3)
+    policy = document(desk, "knowledge", "Travel policy", 3)
+    assert set(to_check(desk, "staff")) <= {"knowledge_overdue"}
+    (one,) = to_check(desk, "finance")["knowledge_overdue"]["findings"]
+    assert one["document_id"] == policy and "Travel policy" in one["text"]
+    assert to_check(desk) == {}
+
+
+def test_the_company_chooses_what_the_app_tells(desk):
+    (desk.root / "notify.yaml").write_text("desktop: { events: [shared_iban] }")
+    assert set(to_check(desk, "management")) == {"shared_iban"}
+    (desk.root / "notify.yaml").write_text("desktop: { events: [] }")
+    assert to_check(desk, "management") == {}
+
+
+def test_a_check_that_fails_is_named_to_the_app(desk):
+    with desk.db.connect() as conn:
+        conn.execute("ALTER TABLE core.payments RENAME TO away")
+    found = to_check(desk, "management")
+    assert (found["duplicate_invoice"]["ok"], found["duplicate_invoice"]["complete"]) == (
+        False, False)
+    assert found["shared_iban"]["ok"]

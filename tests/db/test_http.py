@@ -76,7 +76,9 @@ def test_a_tool_is_the_one_of_the_command_line(client, command, demo):
 
 
 def test_the_buttons_are_those_of_the_command_line(client, command):
-    assert client().get("/desk?lang=it").json() == command("desk", "--json", "--lang", "it")
+    found = client().get("/desk?lang=it").json()
+    assert found.pop("alerts") is True  # for the app only
+    assert found == command("desk", "--json", "--lang", "it")
     found = client().post("/desk/all_customers", json={
         "sort": {"column": "city", "descending": True}})
     assert found.json() == command("desk", "all_customers", "--json", "--sort", "city", "--desc")
@@ -107,6 +109,16 @@ def test_an_export_that_is_too_long_is_refused_in_the_callers_language(client, m
     monkeypatch.setattr(desk_module, "MOST", 3)
     found = error(client().post("/desk/all_customers/export?lang=it"), 422, "too_long")
     assert "al massimo 3" in found["message"]
+
+
+def test_what_there_is_to_check(client, demo):
+    found = client().get("/alerts?lang=it")
+    checks = {check["event"]: check for check in found.json()["checks"]}
+    assert checks["duplicate_invoice"]["findings"] and checks["shared_iban"]["findings"]
+    assert client().get("/desk").json()["alerts"] is True
+    # Whoever may not use a check does not hear that there is one.
+    clerk = client(CLERK)
+    assert "duplicate_invoice" not in clerk.get("/alerts").text
 
 
 def test_a_page_that_is_not_there(client):

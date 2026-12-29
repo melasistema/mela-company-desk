@@ -144,6 +144,7 @@ tbody tr:hover td { background: var(--tint); }
 /* What a search in the documents found, and the text of one. */
 .hit { padding: .85rem 1rem; margin-bottom: .7rem; background: var(--card);
        border: 1px solid var(--line); border-radius: 10px; }
+.findings { list-style: none; }
 .hit h2 { margin: 0; }
 .hit .soft { margin: .15rem 0 .4rem; font-size: .87rem; }
 .hit p { user-select: text; overflow-wrap: anywhere; }

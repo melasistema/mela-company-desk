@@ -107,7 +107,7 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
                 {"name": "query", "type": "string", "title": "Cosa", "required": true, "max_length": 500},
                 {"name": "type", "type": "string", "title": "Tipo", "required": false,
                  "choices": ["policy"], "choice_titles": {"policy": "Regolamento"}}]}]}],
-            "documents": true, "assistant": true,
+            "documents": true, "assistant": true, "alerts": true,
             "company_page": [{"name": "about", "title": "About", "params": [company_param(true)]}]})),
         ("/desk/search_documents", 200, json!({"columns": [
             {"name": "document_id", "type": "document", "title": "Id"},
@@ -134,6 +134,12 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
         ("/companies/7", 200, json!({"company_id": 7, "company": "Test S.r.l.", "vat_id": "IT1",
             "tax_id": "IT1", "city": null, "is_supplier": true, "is_customer": true,
             "systems": [{"name": "erp", "ids": ["V001", "V009"]}, {"name": "crm", "ids": ["A1"]}]})),
+        ("/alerts", 200, json!({"checks": [
+            {"event": "duplicate_invoice", "title": "Possible duplicate invoices", "ok": true,
+             "complete": true, "findings": [{"finding": "invoices:1-2", "text": "Test S.r.l.: 9 EUR",
+                "to_do": "Call them", "company_id": 7, "document_id": null}]},
+            {"event": "shared_iban", "title": "Shared", "ok": false, "complete": false,
+             "findings": []}]})),
         ("/sources", 200, json!({"load": {"status": "ok", "loaded_at": "2026-12-29T09:15:00+01:00"},
             "sources": [
                 {"name": "erp", "status": "ok", "synced_at": "2026-12-29T09:12:33+01:00", "stale": false},
@@ -152,6 +158,7 @@ struct Try {
 impl Drop for Try {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_file(seen_file(&self.file));
     }
 }
 
@@ -494,4 +501,69 @@ fn a_file_name_is_one_on_every_system() {
 fn the_app_has_the_version_of_the_server() {
     let project = include_str!("../../../pyproject.toml");
     assert!(project.contains(&format!("\nversion = \"{}\"\n", env!("CARGO_PKG_VERSION"))));
+}
+
+#[tokio::test]
+async fn what_is_new_is_told_once_on_this_computer() {
+    let (it, fake) = connected().await;
+    assert_eq!(it.desk.open_findings(), None);
+    let notices = it.desk.check().await.unwrap();
+    assert_eq!(notices.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["Possible duplicate invoices"]);
+    assert_eq!(it.desk.open_findings(), Some(1));
+    assert!(it.desk.check().await.unwrap().is_empty());
+    // Neither after the next start.
+    let again = Desk::new(it.file.clone(), Box::new(it.vault.clone()));
+    assert!(again.check().await.unwrap().is_empty());
+    // The same key again changes nothing, and after another one all is new.
+    again.call("connect", json!({"server": fake.address, "key": KEY})).await.unwrap();
+    assert!(again.check().await.unwrap().is_empty());
+    again.call("connect", json!({"server": fake.address, "key": format!("{KEY}x")})).await.unwrap();
+    assert_eq!(again.check().await.unwrap().len(), 1);
+    again.call("disconnect", json!({})).await.unwrap();
+    assert!(!seen_file(&it.file).exists() && again.open_findings().is_none());
+    let asked = fake.count();
+    assert!(again.check().await.unwrap().is_empty());
+    assert_eq!(fake.count(), asked);
+}
+
+#[tokio::test]
+async fn what_the_page_showed_is_not_new() {
+    let (it, _fake) = connected().await;
+    let page = it.desk.call("alerts", json!({})).await.unwrap();
+    assert_eq!((&page["count"], &page["checks"][0]["findings"][0]["company"]), (&json!(1), &json!(7)));
+    assert_eq!(page["checks"][1]["failed"], true);
+    assert!(it.desk.check().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn notifications_can_be_switched_off() {
+    let (it, _fake) = connected().await;
+    assert_eq!(it.desk.notifications(Some(false)), Ok(false));
+    assert!(it.desk.check().await.unwrap().is_empty());
+    assert_eq!(it.desk.open_findings(), Some(1));
+    // What was open meanwhile is no news.
+    it.desk.notifications(Some(true)).unwrap();
+    assert!(it.desk.check().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_server_without_alerts_is_not_asked_for_them() {
+    let old: Vec<_> = answers().into_iter().map(|(path, status, mut body)| {
+        if path == "/desk" {
+            body.as_object_mut().unwrap().remove("alerts");
+        }
+        (path, status, body)
+    }).collect();
+    let (it, fake) = (app(), Fake::new(&old).await);
+    let home = it.desk.call("connect", json!({"server": fake.address, "key": KEY})).await.unwrap();
+    assert_eq!(home["alerts"], false);
+    assert!(it.desk.check().await.unwrap().is_empty());
+    assert!(!fake.last().starts_with("GET /alerts"));
+}
+
+#[tokio::test]
+async fn where_the_app_goes_is_told_once() {
+    let (it, _fake) = connected().await;
+    assert!(it.desk.first_time_closed().is_some());
+    assert!(it.desk.first_time_closed().is_none());
 }

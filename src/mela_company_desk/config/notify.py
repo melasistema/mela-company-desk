@@ -1,9 +1,9 @@
-"""``notify.yaml``: where alerts go."""
+"""``notify.yaml``: what people are told about, on their computer and in a chat."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import Field
 
@@ -28,5 +28,13 @@ class Webhook(Model):
     events: Annotated[UniqueList[Event], Field(min_length=1)]
 
 
+class Desktop(Model):
+    """The desktop app: a notification of the computer, for what the roles of the key may see."""
+
+    #: Empty switches it off.
+    events: UniqueList[Event] = list(get_args(Event))
+
+
 class Notify(Model):
+    desktop: Desktop = Desktop()
     webhooks: list[Webhook] = []

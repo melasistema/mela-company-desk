@@ -320,11 +320,6 @@ def _webhooks(config: Config) -> Iterator[Problem]:
     from ..tools.documents import TOOLS
 
     hooks = config.notify.webhooks if config.notify else []
-    if config.schedules and config.schedules.alert and not hooks and not (
-            config.dir / "notify.yaml").is_file():
-        yield Problem("schedules.yaml", "alert",
-                      "there is no notify.yaml with a webhook, so it has nowhere to send to",
-                      "warning")
     disabled = config.instructions.tools.disabled if config.instructions else []
     documents = {tool.name for tool in TOOLS}
     for i, hook in enumerate(hooks):

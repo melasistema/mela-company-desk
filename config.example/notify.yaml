@@ -1,8 +1,13 @@
 # yaml-language-server: $schema=.schema/notify.schema.json
-# Where alerts go. A message has only what somebody with these roles may see: a channel gets no
-# title of a document that its people may not read.
-webhooks:
-  - url: ${ALERT_WEBHOOK_URL}   # Slack, Mattermost or Google Chat incoming webhook
-    roles: [management]
-    languages: [en]
-    events: [duplicate_invoice, shared_iban, knowledge_overdue]
+# What people are told about. The desktop app shows a notification of the computer for what is
+# new, to whoever may see it by the roles of their key. Without this file it is all three.
+desktop:
+  events: [duplicate_invoice, shared_iban, knowledge_overdue]
+
+# The same can go to a chat, at the time of `alert` in schedules.yaml. A message has only what
+# somebody with these roles may see.
+# webhooks:
+#   - url: ${ALERT_WEBHOOK_URL}   # Slack, Mattermost or Google Chat incoming webhook
+#     roles: [management]
+#     languages: [en]
+#     events: [duplicate_invoice, shared_iban, knowledge_overdue]

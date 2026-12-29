@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from .. import __version__
+from .. import __version__, alerts
 from ..agent.loop import Answer, Progress, ask
 from ..config.llm import Llm
 from ..config.loader import Config
@@ -132,8 +132,8 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
     @router.get("/desk")
     def layout(who: Who) -> Response:
         """The buttons this caller may use, by department. `companies`: whether it may look up a
-        company."""
-        return _json(desk.layout(who))
+        company. `alerts`: whether there is something for it in /alerts."""
+        return _json({**desk.layout(who), "alerts": bool(alerts.events(config, registry, who))})
 
     @router.post("/desk/{button}")
     def push(button: str, who: Who, body: Push | None = None) -> Response:
@@ -163,6 +163,12 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
         page `with_page` is in. For whoever may use `get_document` and
         read its folder; for anybody else it is not there."""
         return _content(desk.document(who, document_id, part, with_page))
+
+    @router.get("/alerts")
+    def to_check(who: Who) -> Response:
+        """What somebody should look at now. The app asks every hour, and notifies its person of
+        what is new."""
+        return _json(alerts.to_check(config, registry, who))
 
     @router.get("/sources")
     def sources() -> Response:

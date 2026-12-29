@@ -1,9 +1,36 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "Desktop": {
+      "additionalProperties": false,
+      "description": "The desktop app: a notification of the computer, for what the roles of the key may see.",
+      "properties": {
+        "events": {
+          "$ref": "#/$defs/UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue___",
+          "default": [
+            "duplicate_invoice",
+            "shared_iban",
+            "knowledge_overdue"
+          ]
+        }
+      },
+      "title": "Desktop",
+      "type": "object"
+    },
     "RoleList": {
       "$ref": "#/$defs/mela_company_desk__config__base__UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1___1",
       "minItems": 1
+    },
+    "UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue___": {
+      "items": {
+        "enum": [
+          "duplicate_invoice",
+          "shared_iban",
+          "knowledge_overdue"
+        ],
+        "type": "string"
+      },
+      "type": "array"
     },
     "UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____MinLen_min_length_1_": {
       "items": {
@@ -72,6 +99,16 @@
   },
   "additionalProperties": false,
   "properties": {
+    "desktop": {
+      "$ref": "#/$defs/Desktop",
+      "default": {
+        "events": [
+          "duplicate_invoice",
+          "shared_iban",
+          "knowledge_overdue"
+        ]
+      }
+    },
     "webhooks": {
       "default": [],
       "items": {

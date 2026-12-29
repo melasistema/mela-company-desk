@@ -183,7 +183,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   They are lists behind buttons, and the assistant can use them. An amount that comes regularly,
   such as a monthly fee, is not taken for a duplicate, and neither is an invoice that a credit
   note has cancelled.
-- A nightly alert sends possible duplicates, shared bank accounts and documents due for review to a chat
+- The desktop app notifies through the notification center of macOS, Windows or Linux when there is
+  something new to check: possible duplicates, shared bank accounts, documents due for review.
+  The notification has no names and no amounts; the page "To check" has them. The app stays in
+  the tray when its window is closed, and can start with the computer. `GET /alerts` is behind
+  it, and `desktop` in `notify.yaml` chooses what people are told about.
+- For companies that want it in a chat, a nightly alert sends possible duplicates, shared bank accounts and documents due for review to a chat
   (Slack, Mattermost, Google Chat). Each is sent once, again after `remind_days`, and once more
   when it is no longer found. It uses no AI model. `mela-company-desk alert --dry-run` shows what
   it would send, and `alert checked` records that somebody looked at a finding and it is fine.

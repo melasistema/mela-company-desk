@@ -1,6 +1,6 @@
 //! Everything the page can ask for. It gets texts and names, and never the key.
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Mutex};
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Notify;
 
 use crate::{
+    alerts::{self, Notice, Seen},
     chat::{self, May},
     client::{Client, Failure, Server, worded},
     i18n::{self, LANGUAGES, Language},
@@ -27,6 +28,9 @@ struct Layout {
     /// Whether there is a model, and this caller may use it.
     #[serde(default)]
     assistant: bool,
+    /// Whether there is something for this caller in /alerts. Not there on an older server.
+    #[serde(default)]
+    alerts: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -140,6 +144,9 @@ struct State {
     /// None: the keychain has not been read yet.
     key: Option<Option<String>>,
     layout: Layout,
+    seen: Seen,
+    /// None: not asked yet.
+    open: Option<usize>,
 }
 
 pub struct Desk {
@@ -155,7 +162,9 @@ type Answer = Result<Value, Failure>;
 
 impl Desk {
     pub fn new(file: PathBuf, vault: Box<dyn Vault>) -> Self {
-        let state = State { settings: Settings::load(&file), key: None, layout: Layout::default() };
+        let state = State {
+            settings: Settings::load(&file), key: None, layout: Layout::default(),
+            seen: Seen::load(&seen_file(&file)), open: None };
         Self { file, vault, client: Client::new(), state: Mutex::new(state), stop: Notify::new() }
     }
 
@@ -170,6 +179,8 @@ impl Desk {
             "home" => self.home().await,
             "pin" => self.pin(&word("name"), given["on"] == true),
             "sources" => self.sources().await,
+            "alerts" => self.alerts().await,
+            "open_findings" => Ok(json!(self.open_findings())),
             "actions" => Ok(self.actions(&word("text"))),
             "companies" => self.companies(&word("text")).await,
             "company" => self.company(given["id"].as_i64().unwrap_or_default()).await,
@@ -191,7 +202,7 @@ impl Desk {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn language(&self) -> &'static Language {
+    pub fn language(&self) -> &'static Language {
         let chosen = self.state().settings.language.clone();
         if chosen.is_empty() { i18n::of_the_system() } else { i18n::language(&chosen) }
     }
@@ -210,13 +221,16 @@ impl Desk {
     }
 
     fn key(&self) -> Result<Option<String>, Failure> {
-        if let Some(known) = self.state().key.clone() {
-            return Ok(known);
-        }
-        let found = self.vault.read()
-            .map_err(|e| self.failure("app.error.keychain", &[("reason", &e)]))?;
-        self.state().key = Some(found.clone());
-        Ok(found)
+        // Locked while it reads: the window and the check in the background both start with this,
+        // and the system should ask for its password once.
+        let found = {
+            let mut state = self.state();
+            match state.key.clone() {
+                Some(known) => return Ok(known),
+                None => self.vault.read().inspect(|found| state.key = Some(found.clone())),
+            }
+        };
+        found.map_err(|e| self.failure("app.error.keychain", &[("reason", &e)]))
     }
 
     fn server(&self) -> Result<Server, Failure> {
@@ -283,6 +297,10 @@ impl Desk {
         };
         let server = Server { address: address.clone(), key: key.clone(), language: self.language() };
         let (layout, home) = self.look(&server).await?;
+        let before = self.state().settings.server.clone();
+        if before != address || self.key().ok().flatten().as_ref() != Some(&key) {
+            self.forget();
+        }
         if !given.is_empty() {
             self.vault.write(&key)
                 .map_err(|e| self.failure("app.error.keychain", &[("reason", &e)]))?;
@@ -294,12 +312,21 @@ impl Desk {
         Ok(home)
     }
 
+    /// What another key was shown says nothing about this one.
+    fn forget(&self) {
+        let mut state = self.state();
+        state.seen = Seen::default();
+        state.open = None;
+        let _ = std::fs::remove_file(seen_file(&self.file));
+    }
+
     fn disconnect(&self) -> Answer {
         self.vault.erase().map_err(|e| self.failure("app.error.keychain", &[("reason", &e)]))?;
         let mut state = self.state();
         state.key = Some(None);
         state.layout = Layout::default();
         drop(state);
+        self.forget();
         self.start()
     }
 
@@ -330,6 +357,7 @@ impl Desk {
             "company": info.company,
             "roles": server.language.with("app.roles", &[("roles", &me.roles.join(", "))]),
             "sections": sections, "companies": layout.companies, "assistant": layout.assistant,
+            "alerts": layout.alerts,
             "search": layout.search().map(|button| &button.name),
             "favourites": self.state().settings.favourites});
         Ok((layout, home))
@@ -350,6 +378,66 @@ impl Desk {
         let server = self.server()?;
         let found: Sources = self.read(self.client.get(&server, "/sources").await?)?;
         Ok(freshness(&found, server.language))
+    }
+
+    // -- what there is to check -----------------------------------------------
+
+    /// Asks the server, and gives what to notify of. Nothing if there is no key yet, or if the
+    /// server has no such thing for it.
+    pub async fn check(&self) -> Result<Vec<Notice>, Failure> {
+        let Ok(server) = self.server() else { return Ok(Vec::new()) };
+        // The window may never have been open since the start.
+        let layout: Layout = self.read(self.client.get(&server, "/desk").await?)?;
+        if !layout.alerts {
+            self.state().open = None;
+            return Ok(Vec::new());
+        }
+        let (_, notices) = self.found(&server).await?;
+        Ok(if self.state().settings.notifications { notices } else { Vec::new() })
+    }
+
+    /// The page. What it shows is not new any more.
+    async fn alerts(&self) -> Answer {
+        let (found, _) = self.found(&self.server()?).await?;
+        let language = self.language();
+        let layout = &self.state().layout;
+        Ok(found.page(language, layout.companies, layout.documents))
+    }
+
+    async fn found(&self, server: &Server) -> Result<(alerts::Found, Vec<Notice>), Failure> {
+        let found: alerts::Found = self.read(self.client.get(server, "/alerts").await?)?;
+        let mut state = self.state();
+        // Somebody connected with another key while the server was working.
+        if state.settings.server != server.address || state.key != Some(Some(server.key.clone())) {
+            return Ok((found, Vec::new()));
+        }
+        let notices = state.seen.news(&found, server.language);
+        state.open = Some(found.count());
+        // If it cannot be kept, the worst is a notification that comes twice.
+        let _ = state.seen.save(&seen_file(&self.file));
+        Ok((found, notices))
+    }
+
+    /// Without asking the server.
+    pub fn open_findings(&self) -> Option<usize> {
+        self.state().open
+    }
+
+    pub fn notifications(&self, on: Option<bool>) -> Result<bool, Failure> {
+        if let Some(on) = on {
+            self.change(|settings| settings.notifications = on)?;
+        }
+        Ok(self.state().settings.notifications)
+    }
+
+    /// The first time somebody closes the window: where the app is now.
+    pub fn first_time_closed(&self) -> Option<Notice> {
+        if self.state().settings.told_of_tray {
+            return None;
+        }
+        self.change(|settings| settings.told_of_tray = true).ok()?;
+        let language = self.language();
+        Some(Notice { title: language.t("app.tray_title").into(), body: language.t("app.tray_told").into() })
     }
 
     // -- the search -----------------------------------------------------------
@@ -504,6 +592,11 @@ impl Desk {
             Err(e) => Err(self.failure("app.error.save", &[("reason", &e.to_string())])),
         }
     }
+}
+
+/// Beside the settings.
+fn seen_file(settings: &Path) -> PathBuf {
+    settings.with_extension("seen.json")
 }
 
 fn shown(button: &Button) -> Value {

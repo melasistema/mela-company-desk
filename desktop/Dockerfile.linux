@@ -3,7 +3,7 @@
 # Debian 12 on purpose: a package runs on the system it was built on and on newer ones.
 FROM rust:1.100-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      file libdbus-1-dev librsvg2-dev libwebkit2gtk-4.1-dev pkg-config \
+      file libayatana-appindicator3-dev libdbus-1-dev librsvg2-dev libwebkit2gtk-4.1-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
 RUN rustup component add clippy \
     && cargo install tauri-cli --version 2.13.1 --locked \
