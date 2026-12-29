@@ -678,7 +678,8 @@ def _ask(args: argparse.Namespace) -> int:
             return 2
         db = database()
         answer = ask(args.question, config=config, db=db, registry=Registry(config, db),
-                     provider=model, caller=caller)
+                     provider=model, caller=caller,
+                     progress=lambda event: _show_progress(caller.language, event))
     except (DatabaseError, ProviderError) as e:
         _error(str(e))
         return 1
@@ -689,6 +690,11 @@ def _ask(args: argparse.Namespace) -> int:
     else:
         _error(answer.text)
     return 0 if answer.ok else 1
+
+
+def _show_progress(language: str, event: dict[str, str]) -> None:
+    said = ": ".join(filter(None, [event.get("title"), event.get("company")]))
+    print(said or t(language, f"progress.{event['event']}"), file=sys.stderr, flush=True)
 
 
 def _show_answer(answer: Answer) -> None:
@@ -734,7 +740,7 @@ def _eval(args: argparse.Namespace) -> int:
             asker = Caller(caller.name, frozenset(case.roles) if case.roles else caller.roles,
                            caller.language)
             return ask(case.question, config=config, db=db, registry=registry, provider=model,
-                       caller=asker)
+                       caller=asker, previous=[one.exchange for one in case.previous])
 
         runs = []
         for case in cases * args.repeat:

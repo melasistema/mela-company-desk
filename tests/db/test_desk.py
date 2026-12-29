@@ -315,7 +315,8 @@ def test_buttons_per_role(demo, config):
     assert push("spend_by_suppliers", ok=False) == withheld.replace("by_supplier", "by_suppliers")
     nobody = Caller("k", frozenset())
     assert pusher(demo, config, nobody).desk.layout(nobody) == {
-        "sections": [], "company_page": [], "companies": False, "documents": False}
+        "sections": [], "company_page": [], "companies": False, "documents": False,
+        "assistant": False}
     changed = dataclasses.replace(config, roles=Roles(tools={"staff": ["open_orders"]}))
     assert "there is no button" in pusher(demo, changed, staff)("all_suppliers", ok=False)
 

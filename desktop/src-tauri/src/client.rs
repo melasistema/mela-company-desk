@@ -10,7 +10,10 @@ use url::Url;
 
 use crate::{i18n::Language, settings::is_this_computer};
 
+/// Of a whole request, and of the silence between two parts of an answer.
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Of an answer that comes line by line. The server says every 10 seconds that it is still there.
+const LONGEST: Duration = Duration::from_secs(3600);
 
 /// What the page shows instead of a result.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -54,6 +57,7 @@ impl Client {
                 .redirect(Policy::none())
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(TIMEOUT)
+                .read_timeout(TIMEOUT)
         };
         Self {
             outside: make().build().expect("a client with TLS"),
@@ -80,42 +84,75 @@ impl Client {
     pub async fn send(
         &self, server: &Server, method: Method, path: &str, body: Option<&Value>,
     ) -> Result<(StatusCode, Vec<u8>), Failure> {
+        let answer = self.request(server, method, path, body).send().await
+            .map_err(|e| failed(server, &e))?;
+        let status = answer.status();
+        let found = answer.bytes().await.map_err(|e| failed(server, &e))?.to_vec();
+        if status.is_success() { Ok((status, found)) } else { Err(refused(server, status, &found)) }
+    }
+
+    /// Reads an answer line by line, until `each` has what it wants.
+    pub async fn lines<T>(
+        &self, server: &Server, path: &str, body: &Value,
+        mut each: impl FnMut(Value) -> Option<Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        let mut answer = self.request(server, Method::POST, path, Some(body))
+            .header("Accept", "application/x-ndjson").timeout(LONGEST).send().await
+            .map_err(|e| failed(server, &e))?;
+        let status = answer.status();
+        if !status.is_success() {
+            let found = answer.bytes().await.map_err(|e| failed(server, &e))?;
+            return Err(refused(server, status, &found));
+        }
+        let mut held: Vec<u8> = Vec::new();
+        while let Some(part) = answer.chunk().await.map_err(|e| failed(server, &e))? {
+            held.extend_from_slice(&part);
+            while let Some(end) = held.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = held.drain(..=end).collect();
+                let line = serde_json::from_slice(&line).map_err(|_| something_else(server, status))?;
+                if let Some(found) = each(line) {
+                    return found;
+                }
+            }
+        }
+        // It ended in the middle: the server was stopped.
+        Err(Failure::new(server.language, "app.error.unreachable", &[("address", &server.address)]))
+    }
+
+    fn request(&self, server: &Server, method: Method, path: &str, body: Option<&Value>)
+               -> reqwest::RequestBuilder {
         let local = Url::parse(&server.address).is_ok_and(|url| is_this_computer(&url));
         let http = if local { &self.inside } else { &self.outside };
-        let mut request = http
+        let request = http
             .request(method, format!("{}{path}", server.address))
             .header("X-API-Key", &server.key)
             .header("Accept-Language", &server.language.code);
-        if let Some(body) = body {
-            request = request.json(body);
-        }
-        let failed = |e: reqwest::Error| {
-            let key = if e.is_timeout() {
-                "app.error.timeout"
-            } else if about_a_certificate(&e) {
-                "app.error.certificate"
-            } else {
-                "app.error.unreachable"
-            };
-            Failure::new(server.language, key, &[("address", &server.address)])
-        };
-        let answer = request.send().await.map_err(failed)?;
-        let status = answer.status();
-        let found = answer.bytes().await.map_err(failed)?.to_vec();
-        if status.is_success() { Ok((status, found)) } else { Err(refused(server, status, &found)) }
+        if let Some(body) = body { request.json(body) } else { request }
     }
+}
+
+fn failed(server: &Server, e: &reqwest::Error) -> Failure {
+    let key = if e.is_timeout() {
+        "app.error.timeout"
+    } else if about_a_certificate(e) {
+        "app.error.certificate"
+    } else {
+        "app.error.unreachable"
+    };
+    Failure::new(server.language, key, &[("address", &server.address)])
 }
 
 /// The server says it itself, in the right language. Whatever else answers is not our server.
 fn refused(server: &Server, status: StatusCode, body: &[u8]) -> Failure {
-    let found: Value = serde_json::from_slice(body).unwrap_or_default();
+    worded(&serde_json::from_slice(body).unwrap_or_default())
+        .unwrap_or_else(|| something_else(server, status))
+}
+
+/// The error in an answer, if that is what it is.
+pub fn worded(found: &Value) -> Option<Failure> {
     let text = |name: &str| found["error"][name].as_str().map(String::from);
-    match (text("code"), text("message")) {
-        (Some(code), Some(message)) => {
-            Failure { code, message, detail: text("detail"), request_id: text("request_id") }
-        }
-        _ => something_else(server, status),
-    }
+    Some(Failure { code: text("code")?, message: text("message")?, detail: text("detail"),
+                   request_id: text("request_id") })
 }
 
 fn something_else(server: &Server, status: StatusCode) -> Failure {

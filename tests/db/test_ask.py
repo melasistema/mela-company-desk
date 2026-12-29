@@ -22,7 +22,7 @@ class Model:
     def __init__(self, turns):
         self.turns, self.tools, self.got = list(turns), None, []
 
-    def start(self, system, question, tools):
+    def start(self, system, question, tools, previous=()):
         self.system, self.tools = system, [tool.name for tool in tools]
         return self
 

@@ -36,6 +36,14 @@ knows. They cross the data of every system, need no AI and open in a moment, who
 with their totals, and go to a spreadsheet when needed. Which buttons there are, and
 for whom, is set in config files.
 
+**An assistant for the rest.** For a question that no list answers, people ask in their own
+words. One answer can join what was spent with a supplier, from the invoices, and what the
+contract with them says. It shows what it is looking up, then the text, the result of the check,
+the lists the figures come from and the pages of the documents. If a list already has the
+answer, it is offered first. A company can leave the assistant out.
+
+![The assistant: what was spent with a supplier, next to the price in the contract, with the document and the list behind it](docs/assistant.png)
+
 **One window instead of three logins.** A desktop app for macOS, Windows and Linux
 shows those buttons, and a page for each company with all that your systems know about
 it. One search field finds a company or a list. It always says how old the data is.

@@ -3,15 +3,19 @@
 import hashlib
 import json
 import logging
+import socket
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
+import uvicorn
 from conftest import DELETE
 from starlette.testclient import TestClient
 
 from mela_company_desk import __version__, api
-from mela_company_desk.agent.loop import Answer
-from mela_company_desk.api import routes
+from mela_company_desk.agent.loop import Answer, Cancelled
+from mela_company_desk.api import chat, routes
 from mela_company_desk.api.auth import KeyProblem, read_keys
 from mela_company_desk.api.errors import STATUS
 from mela_company_desk.cli import main
@@ -135,6 +139,10 @@ def test_every_error_has_its_text():
     ("/chat", {"question": "   "}, "question: String should have at least 1 character"),
     ("/chat", {"question": "x" * 4001}, "question: String should have at most 4000 characters"),
     ("/chat", {"question": "q", "modle": "secret-value"}, "modle: Extra inputs"),
+    ("/chat", {"question": "q", "previous": [{"question": "q", "answer": "a"}] * 4},
+     "previous: List should have at most 3 items"),
+    ("/chat", {"question": "q", "previous": [{"question": "q", "answer": "x" * 4001}]},
+     "previous[0].answer: String should have at most 4000 characters"),
     ("/desk/by_month", {"page": 0}, "page: Input should be greater than or equal to 1"),
     ("/desk/by_month", {"sort": {}}, "sort.column: Field required"),
     ("/tools/x/invoke", [1], "body: Input should be a valid dictionary"),
@@ -218,6 +226,108 @@ def test_one_question_too_many(folder, client, monkeypatch):
     assert app.post("/chat", json={"question": "third"}).status_code == 200
 
 
+LINES = {"accept": "application/x-ndjson"}
+
+
+def lines(response):
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_the_steps_come_as_lines_and_the_answer_last(client, monkeypatch):
+    asked = []
+
+    def ask(question, *, previous, progress, **_):
+        asked.append([(one.question, one.answer) for one in previous])
+        progress({"event": "thinking"})
+        progress({"event": "tool", "name": "x", "title": "Ricerca"})
+        return Answer("r", "p", "m", "it", text="ok")
+    monkeypatch.setattr(routes, "ask", ask)
+    body = {"question": "q", "previous": [{"question": "a", "answer": "b"}]}
+    found = client().post("/chat", json=body, headers=LINES)
+    assert found.headers["content-type"].startswith("application/x-ndjson")
+    assert [line["event"] for line in lines(found)] == ["thinking", "tool", "answer"]
+    assert lines(found)[-1]["answer"] == client().post("/chat", json=body).json()
+    assert asked == [[("a", "b")]] * 2
+
+
+def test_a_slow_step_is_not_silent(client, monkeypatch):
+    monkeypatch.setattr(chat, "ALIVE", 0.05)
+
+    def ask(*_, **__):
+        threading.Event().wait(0.3)
+        return Answer("r", "p", "m", "it", text="ok")
+    monkeypatch.setattr(routes, "ask", ask)
+    events = [line["event"] for line in lines(
+        client().post("/chat", json={"question": "q"}, headers=LINES))]
+    assert set(events[:-1]) == {"alive"} and events[-1] == "answer"
+
+
+@pytest.mark.parametrize(("problem", "code"), [
+    (ProviderError("slow", "at http://llm.internal"), "model_slow"),
+    (DatabaseError("hunter2"), "database"), (RuntimeError("hunter2"), "failed")])
+def test_an_error_after_the_first_line_is_the_last_one(client, monkeypatch, caplog, problem, code):
+    def ask(*_, progress, **__):
+        progress({"event": "thinking"})
+        raise problem
+    monkeypatch.setattr(routes, "ask", ask)
+    found = client().post("/chat", json={"question": "q"}, headers=LINES)
+    assert found.status_code == 200
+    first, last = lines(found)
+    assert first == {"event": "thinking"} and last["event"] == "error"
+    assert last["error"] == {"code": code, "message": LANGUAGES["it"].texts[f"error.{code}"],
+                             "request_id": found.headers["x-request-id"]}
+    assert last["error"]["request_id"] in caplog.text
+
+
+def test_an_error_before_the_first_line_has_its_status(folder, client):
+    (folder.root / "llm.yaml").unlink()
+    folder.set("schedules.yaml", "briefing", "provider", DELETE)
+    error(client().post("/chat", json={"question": "q"}, headers=LINES), 404, "no_model")
+
+
+@pytest.mark.parametrize("accept", ["application/x-ndjson", "application/json"])
+def test_whoever_hangs_up_stops_the_question(folder, client, monkeypatch, accept):
+    """Over a real connection, since a test client never hangs up."""
+    folder.set("llm.yaml", "limits", {"max_concurrent_chats": 1})
+    working, stopped = threading.Event(), threading.Event()
+
+    def ask(question, *, progress, **_):
+        if question == "next":
+            return Answer("r", "p", "m", "it", text="ok")
+        try:
+            for _ in range(400):
+                progress({"event": "thinking"})
+                working.set()
+                threading.Event().wait(0.02)
+        except Cancelled:
+            # The step at work ends, and only then is there a place for somebody else.
+            assert app.post("/chat", json={"question": "next"}).status_code == 429
+            stopped.set()
+            raise
+        raise AssertionError("it went on")
+    monkeypatch.setattr(routes, "ask", ask)
+    app = client()
+    server = uvicorn.Server(uvicorn.Config(app.app, port=0, log_level="error", lifespan="off"))
+    runner = threading.Thread(target=server.run, daemon=True)
+    runner.start()
+    while not server.started:
+        threading.Event().wait(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    body = b'{"question": "q"}'
+    with socket.create_connection(("127.0.0.1", port)) as line:
+        line.sendall(f"POST /chat HTTP/1.1\r\nhost: x\r\nx-api-key: {KEY}\r\naccept: {accept}\r\n"
+                     f"content-type: application/json\r\ncontent-length: {len(body)}\r\n\r\n"
+                     .encode() + body)
+        assert working.wait(5)
+        assert not stopped.is_set()
+    assert stopped.wait(5)
+    until = time.monotonic() + 5
+    while app.post("/chat", json={"question": "next"}).status_code == 429:
+        assert time.monotonic() < until
+    server.should_exit = True
+    runner.join(5)
+
+
 def test_without_a_model(folder, client):
     (folder.root / "llm.yaml").unlink()
     folder.set("schedules.yaml", "briefing", "provider", DELETE)
@@ -225,6 +335,7 @@ def test_without_a_model(folder, client):
     assert client().get("/info").json()["assistant"] is False
     error(client().post("/chat", json={"question": "q"}), 404, "no_model")
     assert client().get("/desk").json()["sections"]
+    assert client().get("/desk").json()["assistant"] is False
 
 
 # -- the command --------------------------------------------------------------

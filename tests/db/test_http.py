@@ -14,11 +14,13 @@ from starlette.testclient import TestClient
 from test_ask import Model, use
 
 from mela_company_desk import api, cli
+from mela_company_desk.agent.loop import Cancelled, ask
 from mela_company_desk.api.auth import read_keys
 from mela_company_desk.config.roles import Roles
 from mela_company_desk.i18n import money
 from mela_company_desk.providers.base import Turn
 from mela_company_desk.tools import desk as desk_module
+from mela_company_desk.tools.registry import Caller, Registry
 
 MANAGER, CLERK = "m" * 32, "c" * 32
 MANAGER_ID = hashlib.sha256(MANAGER.encode()).hexdigest()[:12]
@@ -248,3 +250,73 @@ def test_a_figure_that_does_not_match_is_flagged(client):
     answer = client(MANAGER, use("top_suppliers", months_back=3), wrong, wrong).post(
         "/chat", json={"question": "How much did we spend with the supplier?"}).json()
     assert "12,345.67" in answer["check"]["figures"][0]
+
+
+# -- a question, step by step -------------------------------------------------
+
+LINES = {"accept": "application/x-ndjson"}
+
+
+def test_the_steps_the_company_and_the_table_behind_an_answer(client, demo):
+    acciai = ids(demo)["V001"]
+    found = client(
+        MANAGER, use("find_company", query="Acciai Demo"),
+        use("latest_invoices", company_id=acciai, limit=2),
+        use("spend_by_month", months_back=2), Turn("Here are the invoices from the supplier."),
+    ).post("/chat", headers=LINES, json={
+        "question": "What are the latest invoices from the supplier?"})
+    *steps, last = [json.loads(line) for line in found.text.splitlines()]
+    tools = [(step["title"], step.get("company")) for step in steps if step["event"] == "tool"]
+    assert tools == [("Search in the documents", None), ("Find a company", None),
+                     ("Latest invoices", "Acciai Demo S.r.l."), ("Spend by month", None)]
+    assert "Here are" not in json.dumps(steps)
+    calls = {call["tool"]: call for call in last["answer"]["calls"]}
+    assert calls["find_company"]["table"] is None
+    table, result = calls["latest_invoices"]["table"], calls["latest_invoices"]["result"]
+    assert len(result[table["rows"]]) == 2
+    kinds = {column["name"]: column["type"] for column in table["columns"]}
+    # A number of digits only would look like an amount in the JSON.
+    assert (kinds["number"], kinds["gross"], kinds["invoice_date"]) == ("text", "number", "date")
+    assert calls["spend_by_month"]["table"]["rows"] == "rows"
+
+
+def test_the_table_behind_a_comparison(client, demo):
+    said = Turn("The spend is shown here for all of them.")
+    answer = client(MANAGER, use("spend_trend"), said).post(
+        "/chat", json={"question": "How did the spend change over the months?"}).json()
+    [call] = answer["calls"]
+    result, rows = call["result"], call["table"]["rows"]
+    # The same figures, each with the days of its period.
+    assert [row["net"] for row in rows] == [
+        period["net"] for of in [*result["suppliers"], *result["all_suppliers"]]
+        for period in of["periods"]]
+    assert rows[0]["start_date"] == result["periods"][0]["start_date"]
+    assert rows[-1]["company"] == "All suppliers" and rows[-1]["company_id"] is None
+
+
+def test_a_follow_up_is_answered_from_the_data(client, demo):
+    before = [{"question": "How much with Meccanica Demo, more than 7,000 EUR?",
+               "answer": "Which one do you mean? One has 12,345.67 EUR."}]
+    said = Turn("They have 12,345.67 EUR, which is more than 7,000 EUR.")
+    answer = client(MANAGER, use("top_suppliers", months_back=3), said, said).post(
+        "/chat", json={"question": "The first one", "previous": before}).json()
+    assert answer["check"]["figures"] == ["12,345.67"] and answer["language"] == "en"
+
+
+def test_a_question_that_was_stopped_is_on_record(demo, config):
+    def gone(event):
+        raise Cancelled
+    with pytest.raises(Cancelled):
+        ask("How much did we spend?", config=config, db=demo, registry=Registry(config, demo),
+            provider=Model([]), caller=Caller("gone", None), progress=gone)
+    assert sql(demo, "SELECT stop, steps FROM audit.questions WHERE caller = 'gone'") == [
+        ("cancelled", 0)]
+
+
+def test_the_assistant_is_only_offered_to_whoever_can_use_it(demo, config, client):
+    assert client().get("/desk").json()["assistant"] is True
+    for changed in (
+            dataclasses.replace(config, llm=None),
+            dataclasses.replace(config, roles=config.roles.model_copy(update={
+                "tools": {"management": []}}))):
+        assert client_of(demo, changed).get("/desk").json()["assistant"] is False

@@ -9,7 +9,7 @@ import anthropic
 
 from ..config.llm import AnthropicProvider
 from ..tools.registry import Tool
-from .base import Conversation, ProviderError, ToolCall, ToolResult, Turn, shown
+from .base import Conversation, Exchange, ProviderError, ToolCall, ToolResult, Turn, shown
 
 #: If Claude declines a request for safety, another Claude model answers it in the same call.
 _FALLBACK = "server-side-fallback-2026-07-01"
@@ -21,8 +21,9 @@ class Claude:
         self._key = settings.api_key.get_secret_value()
         self._client = anthropic.Anthropic(api_key=self._key, timeout=settings.timeout)
 
-    def start(self, system: str, question: str, tools: Sequence[Tool[Any]]) -> Conversation:
-        return _Conversation(self, system, question, tools)
+    def start(self, system: str, question: str, tools: Sequence[Tool[Any]],
+              previous: Sequence[Exchange] = ()) -> Conversation:
+        return _Conversation(self, system, question, tools, previous)
 
     def missing(self) -> str | None:
         try:
@@ -61,9 +62,13 @@ class _Conversation:
     never changed, and what Claude sent goes back exactly as it was."""
 
     def __init__(self, claude: Claude, system: str, question: str,
-                 tools: Sequence[Tool[Any]]) -> None:
+                 tools: Sequence[Tool[Any]], previous: Sequence[Exchange]) -> None:
         self._claude = claude
-        self._messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
+        self._messages: list[dict[str, Any]] = [
+            *(message for one in previous for message in (
+                {"role": "user", "content": one.question},
+                {"role": "assistant", "content": one.answer})),
+            {"role": "user", "content": question}]
         self._request: dict[str, Any] = {
             "model": claude.model, "max_tokens": claude.settings.max_tokens, "system": system,
             "cache_control": {"type": "ephemeral"},

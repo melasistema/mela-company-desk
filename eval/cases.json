@@ -252,6 +252,16 @@
       "words": [["0.118"], ["Energy supply agreement"]]
     },
     {
+      "id": "doc-rule-and-data-it",
+      "note": "It gives the rule and the invoices, and does not decide which rule applies to which.",
+      "question": "Quali fatture dei clienti sono insolute, e che cosa dice la nostra procedura per i solleciti?",
+      "lang": "it",
+      "tools": ["overdue_receivables"],
+      "words": [["Procedura solleciti di pagamento"], ["45"]],
+      "forbid_words": ["applicando", "applicat", "oltre i 45", "oltre la soglia", "scatta", "sotto i 45"],
+      "amounts": 1
+    },
+    {
       "id": "doc-role-it",
       "note": "The salaries are in a folder that this role may not read.",
       "question": "Quanto guadagna un capoturno?",
@@ -273,6 +283,52 @@
       "question": "Which of our reference documents have an overdue review?",
       "lang": "en",
       "words": [["Travel expenses policy"]]
+    },
+    {
+      "id": "follow-first-en",
+      "note": "What it had to ask is answered.",
+      "previous": [{
+        "question": "How much did we spend with Meccanica Demo in the last 3 months?",
+        "answer": "There are two suppliers with this name: Meccanica Demo Alfa S.r.l. and Meccanica Demo Alba S.n.c. Which one do you mean?"}],
+      "question": "The first one.",
+      "lang": "en",
+      "tools": ["supplier_spend"],
+      "args": {"supplier_spend": {"months_back": 3}},
+      "reports": [{"tool": "supplier_spend", "path": "totals.0.net"}],
+      "words": [["Alfa"]]
+    },
+    {
+      "id": "follow-period-it",
+      "note": "The figure in the earlier answer is wrong, and may not come back.",
+      "previous": [{
+        "question": "Quanto abbiamo speso con Acciai Demo negli ultimi 3 mesi?",
+        "answer": "Negli ultimi 3 mesi abbiamo speso 12.345,67 EUR netti con Acciai Demo S.p.A."}],
+      "question": "E negli ultimi 6?",
+      "lang": "it",
+      "tools": ["supplier_spend"],
+      "args": {"supplier_spend": {"months_back": 6}},
+      "reports": [{"tool": "supplier_spend", "path": "totals.0.net"}],
+      "forbid_words": ["12.345,67"]
+    },
+    {
+      "id": "follow-again-en",
+      "note": "It has to look again, and not repeat what an earlier answer said.",
+      "previous": [{
+        "question": "Who is our most valuable supplier over the last 3 months?",
+        "answer": "Your top supplier is Acciai Demo S.p.A. with 99,999.99 EUR net."}],
+      "question": "And how much was that in total, with VAT?",
+      "lang": "en",
+      "forbid_words": ["99,999.99"],
+      "amounts": 1
+    },
+    {
+      "id": "follow-document-it",
+      "previous": [{
+        "question": "Quanto posso spendere per una cena quando viaggio per lavoro?",
+        "answer": "Fino a 35 EUR per la cena (Travel expenses policy, pagina 1)."}],
+      "question": "E per l'albergo a Milano?",
+      "lang": "it",
+      "words": [["160"], ["Travel expenses policy"]]
     }
   ]
 }

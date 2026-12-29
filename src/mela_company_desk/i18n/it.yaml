@@ -94,6 +94,10 @@ columns:                    # le intestazioni degli elenchi
   state: Stato
   excerpt: Trovato
   page: Pagina
+  start_date: Dal
+  end_date: Al
+  change: Variazione
+  change_pct: Variazione %
   to_do: Da fare
 texts:
   app.connect: "Connetti"
@@ -151,6 +155,22 @@ texts:
   app.document_companies: "Aziende citate"
   app.document_part: "Parte {part} di {parts}"
   app.document_page: "Pagina {page}"
+  app.assistant: "Chiedi all'assistente"
+  app.assistant_hint: >-
+    Per ciò a cui nessun elenco risponde. Cerca nei tuoi dati e nei tuoi documenti, e ogni cifra viene
+    controllata prima che tu la veda. Può volerci un minuto.
+  app.assistant_example: "Per esempio: “Quanto abbiamo speso con … negli ultimi 3 mesi, e che cosa dice il contratto sugli sconti?”"
+  app.ask_for: "Chiedi all'assistente: “{text}”"
+  app.question: "La tua domanda"
+  app.follow_up: "Fai un'altra domanda su questo"
+  app.ask: "Chiedi"
+  app.stop: "Interrompi"
+  app.stopped: "Interrotta."
+  app.new_talk: "Nuova conversazione"
+  app.fitting: "Questo elenco può rispondere subito:"
+  app.behind: "Da dove viene la risposta"
+  app.answered_by: "{model}, {seconds} s"
+  app.waited: "{seconds} s"
   app.error.address: "Questo non è un indirizzo. Dovrebbe essere simile a desk.example.com."
   app.error.insecure: >-
     Questo indirizzo inizia con http://, quindi la chiave e i tuoi dati potrebbero essere letti
@@ -183,6 +203,23 @@ texts:
   ask.sources: "Da:"
   ask.checked: "Cifre e date trovate nei dati: {count}"
   ask.flagged: "NON trovate nei dati, da verificare: {figures}"
+  progress.thinking: "Sto pensando…"
+  progress.checking: "Controllo le cifre…"
+  progress.correcting: "Correggo la risposta…"
+  tool.find_company: "Ricerca di un'azienda"
+  tool.list_companies: "Elenco delle aziende"
+  tool.latest_invoices: "Ultime fatture"
+  tool.overdue_receivables: "Fatture clienti scadute"
+  tool.supplier_spend: "Spesa con un fornitore"
+  tool.top_suppliers: "Fornitori principali"
+  tool.customer_revenue: "Fatturato di un cliente"
+  tool.top_customers: "Clienti principali"
+  tool.spend_trend: "Andamento della spesa"
+  tool.search_documents: "Ricerca nei documenti"
+  tool.get_document: "Lettura di un documento"
+  tool.list_documents: "Elenco dei documenti"
+  tool.knowledge_review: "Documenti da rivedere"
+  common.all_suppliers: "Tutti i fornitori"
   common.and: " e "
   common.yes: "sì"
   common.no: "no"
@@ -205,6 +242,7 @@ texts:
   error.too_long: >-
     Questo elenco ha {count} righe e se ne possono esportare al massimo {limit}. Restringilo prima.
   error.busy: "In questo momento si sta rispondendo ad altre domande. Riprova tra poco."
+  error.cancelled: "Questa domanda è stata interrotta."
   error.failed: "Qualcosa è andato storto sul server. I dettagli sono nel log."
   error.model: "Il modello di IA al momento non è utilizzabile. Gli elenchi funzionano comunque."
   error.database: "Il database al momento non è utilizzabile. Riprova più tardi."

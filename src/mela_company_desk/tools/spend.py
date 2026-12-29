@@ -12,6 +12,7 @@ from typing import Any, Literal
 from psycopg import sql
 from pydantic import Field
 
+from .. import i18n
 from ..metrics.views import view
 from .common import Period, company, period, with_notes
 from .registry import Args, Params, Result, Run, Tool
@@ -202,6 +203,19 @@ def _trend(run: Run, args: Trend) -> Result:
                       None if rows else run.text("note.no_invoices"))
 
 
+def _side_by_side(result: Result, language: str) -> list[Result]:
+    """One row for each supplier and period, the periods with their days."""
+    days = {w["label"]: {"start_date": w["start_date"], "end_date": w["end_date"]}
+            for w in result["periods"]}
+    everyone = {"company": i18n.t(language, "common.all_suppliers")}
+    return [{"company_id": of.get("company_id"), "company": of.get("company"),
+             **({} if "company" in of else everyone), **days[period["period"]],
+             "currency": of["currency"],
+             **{name: period.get(name) for name in ("net", "change", "change_pct")}}
+            for of in [*result["suppliers"], *result.get("all_suppliers", [])]
+            for period in of["periods"]]
+
+
 def _direction(net: Decimal, change: Decimal) -> str:
     """In a word, so that no model has to read it from a sign."""
     if net == change and net > 0:  # there was nothing before
@@ -233,5 +247,6 @@ TOOLS: tuple[Tool[Any], ...] = (
         Compares spend across periods of equal length that end today, for each supplier and for all
         together, with the change from one period to the one before and its direction. Use it for
         every question about growth, decline or 'compared with before', instead of working out
-        dates or differences. {_DOUBT}""", Trend, _trend, (SPEND,)),
+        dates or differences. {_DOUBT}""", Trend, _trend, (SPEND,),
+         flat=_side_by_side, company="company_id"),
 )

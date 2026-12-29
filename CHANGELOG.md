@@ -151,6 +151,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that name a company, and the text of each by page.
 - `ask` and `/chat` answer from documents too, with title and page. Passages of reference documents that
   fit a question go to the model with it. A figure that is only in a document has to be given with its title.
+- The app has an assistant, if the server has a model. It answers from the data and the documents
+  together, says what it is looking up, and can be stopped. Under an answer are its check, the documents it
+  names, with a link to the page, and the lists behind it. It takes follow-up questions, and offers a
+  list that already has the answer before it is asked. A conversation is kept nowhere.
+- An answer about figures and a document gives both and does not say which rule of the document applies to
+  which invoice. The local model got that wrong, with every figure right.
+- `/chat` can send its steps as lines while it works, and takes the exchanges that a question follows on. A
+  figure of an earlier answer has to be looked up again, or it is flagged. Whoever hangs up stops the
+  question. `ask` shows the steps on stderr.
 - `mela-company-desk docs scan` reads the folders now, `docs watch` at the times of
   `documents_scan`, and `docs register` writes a first register to complete. In Docker the reading is done by a
   container of its own, `indexer`, which needs `DOC_WRITER_PASSWORD`. `db migrate` has to run again.

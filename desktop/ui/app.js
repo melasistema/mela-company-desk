@@ -2,12 +2,18 @@
 // put in as text: nothing that comes from data is ever read as HTML.
 "use strict";
 
-const core = (command, given = {}) => window.__TAURI__.core.invoke("call", { command, given });
+/** `told` gets the news of a command that takes long. */
+function core(command, given = {}, told = () => {}) {
+  const news = new window.__TAURI__.core.Channel();
+  news.onmessage = told;
+  return window.__TAURI__.core.invoke("call", { command, given, news });
+}
 const $ = (id) => document.getElementById(id);
 
 let app = {};        // what "start" said: texts, languages, the address
 let home = null;     // the company, its buttons and the favourites
 let trail = [];      // the screens on the way here; the last one is shown
+let talk = fresh();  // the conversation with the assistant; it is kept nowhere else
 let turn = 0;        // counts up with each screen, so that an answer that comes too late is dropped
 
 const t = (key, values = {}) =>
@@ -28,7 +34,7 @@ function el(tag, given = {}, ...children) {
 // -- from one screen to another -------------------------------------------------
 
 const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, list: drawList,
-                  company: drawCompany, document: drawDocument };
+                  company: drawCompany, document: drawDocument, assistant: drawAssistant };
 
 function show() {
   turn += 1;
@@ -105,9 +111,19 @@ function drawBar(screen) {
       el("b", {}, home.company), el("span", {}, home.roles)),
     searchField({
       id: "search", label: t(home.companies ? "app.search" : "app.search_actions"),
-      actions: true, companies: home.companies, documents: home.search,
-      pick: (kind, one) => kind === "companies" ? open("company", { id: one.id })
-        : open("list", { name: one.name, arguments: one.arguments }) }),
+      actions: true, companies: home.companies, documents: home.search, assistant: home.assistant,
+      pick: (kind, one) => {
+        if (kind === "companies") open("company", { id: one.id });
+        else if (kind !== "assistant") open("list", { name: one.name, arguments: one.arguments });
+        else {
+          talk.draft = one.text;
+          if (screen === "assistant") show(); else open("assistant");
+          if (!talk.working) question();
+        }
+      } }),
+    home.assistant ? el("button", { class: "icon", onclick: () => {
+      if (screen !== "assistant") open("assistant");
+    } }, t("app.assistant")) : "",
     el("button", { class: "icon", onclick: () => { if (screen !== "settings") open("settings"); } },
       t("app.settings")));
 }
@@ -134,7 +150,7 @@ async function refreshSources() {
 // -- the search -----------------------------------------------------------------
 
 /** A field with what it finds under it: arrows and Enter choose, Esc closes. */
-function searchField({ id, label, actions, companies, documents, value = "", pick, cleared }) {
+function searchField({ id, label, actions, companies, documents, assistant, value = "", pick, cleared }) {
   const list = el("div", { class: "found", role: "listbox", id: `${id}-found` });
   let options = [], at = -1, round = 0, timer;
   const input = el("input", { type: "search", id, placeholder: label, "aria-label": label, value,
@@ -195,8 +211,11 @@ function searchField({ id, label, actions, companies, documents, value = "", pic
     // Last, and only once the companies are there: Enter should not search for the name of one.
     const inside = documents && text.length > 1
       ? [{ name: documents, title: t("app.search_documents", { text }), arguments: { query: text } }] : [];
+    // One or two words are a name, and not a question.
+    const asked = assistant && text.split(/\s+/).length > 2
+      ? [{ name: "assistant", title: t("app.ask_for", { text }), text }] : [];
     if (!companies || text.length < 2) {
-      draw([["actions", buttons], ["documents", inside]]);
+      draw([["actions", buttons], ["documents", inside], ["assistant", asked]]);
       if (!options.length && !companies) nothing();
       return;
     }
@@ -205,11 +224,11 @@ function searchField({ id, label, actions, companies, documents, value = "", pic
       try {
         const found = await core("companies", { text });
         if (mine !== round) return;
-        draw([["actions", buttons], ["companies", found], ["documents", inside]]);
+        draw([["actions", buttons], ["companies", found], ["documents", inside], ["assistant", asked]]);
         if (!options.length) nothing();
       } catch (failure) {
         if (mine !== round) return;
-        draw([["actions", buttons], ["documents", inside]]);
+        draw([["actions", buttons], ["documents", inside], ["assistant", asked]]);
         list.append(el("div", { class: "group" }, failure.message ?? String(failure)));
       }
     }, 180);
@@ -531,6 +550,162 @@ async function fill(list, company, about) {
     ...drawTable(table, { most: FEW }));
 }
 
+// -- the assistant --------------------------------------------------------------
+
+/** `items`: each question with its steps, and then its `answer`, `failure` or `stopped`. */
+function fresh() {
+  return { items: [], working: null, draft: "" };
+}
+
+function forget() {
+  if (talk.working) core("stop").catch(() => {});
+  talk = fresh();
+}
+
+/** Puts what is in the field to the assistant. It goes on while somebody looks at a list. */
+async function question() {
+  const mine = talk;
+  const text = mine.draft.trim();
+  if (!text || mine.working) return;
+  const item = { text, steps: [], now: "thinking", since: Date.now() };
+  const previous = mine.items.filter((one) => one.answer?.ok).slice(-3)
+    .map((one) => ({ question: one.text, answer: one.answer.kept }));
+  mine.items.push(item);
+  mine.working = item;
+  mine.draft = "";
+  redraw(item, true);
+  const clock = setInterval(() => tick(item), 1000);
+  try {
+    item.answer = await core("chat", { question: text, previous }, (event) => {
+      if (event.event === "tool") item.steps.push([event.title, event.company].filter(Boolean).join(": "));
+      item.now = event.event;
+      if (!item.answer) redraw(item);
+    });
+  } catch (failure) {
+    if (failure.code === "app.stopped") item.stopped = true;
+    else item.failure = failure;
+  }
+  clearInterval(clock);
+  mine.working = null;
+  if (mine === talk) redraw(item, true);
+}
+
+const here = () => trail.at(-1)?.screen === "assistant";
+
+/** Draws one question again, if it is on the screen. `all`: also the field under it. */
+function redraw(item, all = false) {
+  if (!here()) return;
+  if (all) {
+    drawTalk();
+    // The question at the top, so that a long answer is read from its start.
+    const last = $("talk")?.lastElementChild;
+    if (talk.items.at(-1) === item) last?.scrollIntoView({ block: "start" });
+  } else item.node?.querySelector(".steps")?.replaceWith(drawSteps(item));
+}
+
+function tick(item) {
+  const shown = item.node?.querySelector(".waited");
+  if (shown) shown.textContent = waited(item);
+}
+
+const waited = (item) => t("app.waited", { seconds: Math.round((Date.now() - item.since) / 1000) });
+
+function drawAssistant(now) {
+  const heading = title(t("app.assistant"));
+  const again = el("button", { class: "plain", id: "again", onclick: () => { forget(); show(); } },
+    t("app.new_talk"));
+  const fitting = el("p", { class: "fitting" });
+  let round = 0;
+  const field = el("textarea", { id: "question", rows: 2, maxlength: 4000, "aria-label": t("app.question"),
+    oninput: async () => {
+      talk.draft = field.value;
+      const mine = ++round;
+      const found = await core("fitting", { text: field.value }).catch(() => []);
+      if (mine === round) offer(field.value.trim() ? found : []);
+    },
+    onkeydown: (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      if (!talk.working) send();
+    } });
+  // A list is there at once and costs nothing, so it is offered before the question is asked.
+  const offer = (found) => fitting.replaceChildren(...(found.length ? [`${t("app.fitting")} `,
+    ...found.flatMap((one, i) => [i ? ", " : "", el("button", { type: "button", class: "link",
+      onclick: () => open("list", { name: one.name }) }, one.title)])] : []));
+  const send = () => { round += 1; offer([]); question(); };
+  $("main").replaceChildren(
+    el("div", { class: "head" }, el("div", { class: "grow" }, heading), again),
+    el("div", { id: "talk" }),
+    el("form", { class: "ask", onsubmit: (event) => { event.preventDefault(); send(); } }, fitting,
+      el("div", {}, field, el("button", { class: "plain main", id: "send" }, t("app.ask")),
+        el("button", { type: "button", class: "plain", id: "stop",
+          onclick: () => core("stop").catch(() => {}) }, t("app.stop")))));
+  drawTalk();
+  settle(now);
+}
+
+function drawTalk() {
+  const field = $("question");
+  if (!field) return;
+  $("talk").replaceChildren(...(talk.items.length ? talk.items.map(drawItem)
+    : [el("p", { class: "soft" }, t("app.assistant_hint")),
+       el("p", { class: "soft" }, t("app.assistant_example"))]));
+  $("again").hidden = !talk.items.length;
+  $("send").hidden = Boolean(talk.working);
+  $("stop").hidden = !talk.working;
+  field.placeholder = t(talk.items.length ? "app.follow_up" : "app.question");
+  field.value = talk.draft;
+  field.focus({ preventScroll: true });
+}
+
+function drawItem(item) {
+  item.node = el("article", { class: "item" }, el("h2", {}, item.text));
+  if (item.failure) {
+    // The same words again, unless another question is at work.
+    item.node.append(failed(item.failure, talk.working ? null : () => {
+      talk.draft = item.text;
+      talk.items = talk.items.filter((one) => one !== item);
+      question();
+    }));
+  } else if (item.stopped) item.node.append(el("p", { class: "soft" }, t("app.stopped")));
+  else if (item.answer) item.node.append(...drawAnswer(item.answer));
+  else item.node.append(drawSteps(item));
+  return item.node;
+}
+
+const drawSteps = (item) => el("div", { class: "steps", role: "status" },
+  item.steps.map((step, i) => el("p", { class: "soft" },
+    `${i === item.steps.length - 1 && item.now === "tool" ? "…" : "✓"} ${step}`)),
+  el("p", {}, item.now === "tool" ? null : `${t(`progress.${item.now}`)} `,
+    // Not read aloud each second.
+    el("span", { class: "soft waited", "aria-hidden": "true" }, waited(item))));
+
+function drawAnswer(answer) {
+  return [
+    el("div", { class: answer.ok ? "answer" : "note" }, answer.nodes.map(drawNode)),
+    answer.check ? el("p", { class: answer.check.warn ? "note" : "fine" },
+      `${answer.check.warn ? "" : "✓ "}${answer.check.text}`) : null,
+    answer.sources.length ? el("p", {}, `${t("ask.documents")} `, answer.sources.flatMap((one, i) => [
+      i ? "; " : "", named(one), one.place ? `, ${one.place}` : ""])) : null,
+    answer.used.length ? el("section", { class: "behind" }, el("h3", {}, t("app.behind")),
+      answer.used.map((one) => el("details", { open: one.table?.rows.length <= FEW },
+        el("summary", {}, one.title, one.about ? el("span", { class: "soft" }, ` ${one.about}`) : null),
+        one.table ? drawTable(one.table, {}) : one.passages.map(drawPassage)))) : null,
+    el("p", { class: "soft by" }, answer.by)].filter(Boolean);
+}
+
+const named = (one) => one.id ? documentLink(one.title, one.id, one.page ?? undefined) : one.title;
+
+const drawPassage = (one) => el("div", { class: "hit" }, el("p", {}, named(one),
+  one.place ? el("span", { class: "soft" }, ` ${one.place}`) : null), el("p", { class: "text" }, one.text));
+
+/** What the assistant wrote. The app's core has made elements of a few kinds of it, or text. */
+function drawNode(node) {
+  if (typeof node === "string") return node;
+  const made = el(node.tag, { start: node.start }, node.children.map(drawNode));
+  return node.tag === "table" ? el("div", { class: "scroll" }, made) : made;
+}
+
 // -- the first start, and the settings ------------------------------------------
 
 function drawConnect(now) {
@@ -569,6 +744,7 @@ function drawConnect(now) {
         return;
       }
       home = answer.found;
+      forget();
       started(await core("start"));
       open("home");
     } },
@@ -587,6 +763,7 @@ function drawConnect(now) {
         if (answer?.failure) problem.replaceChildren(failed(answer.failure));
         if (!answer?.found) return;
         home = null;
+        forget();
         started(answer.found);
         $("foot").replaceChildren();
         open("connect");

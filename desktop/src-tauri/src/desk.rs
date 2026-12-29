@@ -5,9 +5,11 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
+use tokio::sync::Notify;
 
 use crate::{
-    client::{Client, Failure, Server},
+    chat::{self, May},
+    client::{Client, Failure, Server, worded},
     i18n::{self, LANGUAGES, Language},
     settings::{self, Settings, Unusable, Vault},
     table::{self, text, time},
@@ -22,6 +24,9 @@ struct Layout {
     /// Whether the text of a document can be opened. Not there on a server without documents.
     #[serde(default)]
     documents: bool,
+    /// Whether there is a model, and this caller may use it.
+    #[serde(default)]
+    assistant: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -142,6 +147,8 @@ pub struct Desk {
     vault: Box<dyn Vault>,
     client: Client,
     state: Mutex<State>,
+    /// Ends the question at work.
+    stop: Notify,
 }
 
 type Answer = Result<Value, Failure>;
@@ -149,7 +156,7 @@ type Answer = Result<Value, Failure>;
 impl Desk {
     pub fn new(file: PathBuf, vault: Box<dyn Vault>) -> Self {
         let state = State { settings: Settings::load(&file), key: None, layout: Layout::default() };
-        Self { file, vault, client: Client::new(), state: Mutex::new(state) }
+        Self { file, vault, client: Client::new(), state: Mutex::new(state), stop: Notify::new() }
     }
 
     /// The one entrance for the page.
@@ -168,6 +175,11 @@ impl Desk {
             "company" => self.company(given["id"].as_i64().unwrap_or_default()).await,
             "document" => self.document(given).await,
             "list" => self.list(given).await,
+            "fitting" => Ok(self.fitting(&word("text"))),
+            "stop" => {
+                self.stop.notify_waiters();
+                Ok(Value::Null)
+            }
             _ => Err(self.failure("error.path", &[])),
         }
     }
@@ -317,7 +329,7 @@ impl Desk {
         let home = json!({
             "company": info.company,
             "roles": server.language.with("app.roles", &[("roles", &me.roles.join(", "))]),
-            "sections": sections, "companies": layout.companies,
+            "sections": sections, "companies": layout.companies, "assistant": layout.assistant,
             "search": layout.search().map(|button| &button.name),
             "favourites": self.state().settings.favourites});
         Ok((layout, home))
@@ -370,6 +382,42 @@ impl Desk {
         Ok(found.companies.iter().map(|hit| json!({
             "id": hit.company_id, "title": hit.company,
             "detail": joined([&hit.vat_id, &hit.city].into_iter().flatten().cloned())})).collect())
+    }
+
+    // -- the assistant --------------------------------------------------------
+
+    /// The buttons whose title a question has in it: they answer at once, and without a model.
+    fn fitting(&self, typed: &str) -> Value {
+        let asked = simple(typed.to_lowercase());
+        let layout = self.state().layout.clone();
+        layout.sections.iter().flat_map(|section| &section.buttons)
+            .filter(|button| chat::fits(&asked, &simple(button.title.to_lowercase())))
+            .take(3).map(shown).collect()
+    }
+
+    /// Asks the model. `tell` gets each step as it happens. It ends at once on "stop", and the
+    /// server then stops too, because nobody is on the line any more.
+    pub async fn chat(&self, given: Value, tell: impl Fn(Value) + Send + Sync) -> Answer {
+        let server = self.server()?;
+        let may = {
+            let layout = &self.state().layout;
+            May { companies: layout.companies, documents: layout.documents }
+        };
+        let body = json!({"question": given["question"], "previous": given["previous"]});
+        let work = self.client.lines(&server, "/chat", &body, |line| match line["event"].as_str() {
+            Some("answer") => Some(chat::answer(&line["answer"], server.language, may)
+                .ok_or_else(|| self.too_different())),
+            Some("error") => Some(Err(worded(&line).unwrap_or_else(|| self.too_different()))),
+            Some("alive") => None,
+            _ => {
+                tell(line);
+                None
+            }
+        });
+        tokio::select! {
+            found = work => found,
+            () = self.stop.notified() => Err(self.failure("app.stopped", &[])),
+        }
     }
 
     // -- one company ----------------------------------------------------------

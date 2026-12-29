@@ -251,6 +251,8 @@ docker compose exec app mela-company-desk eval --model another-model --repeat 3
 docker compose exec app mela-company-desk eval --only calc-average-it --only overdue-en
 ```
 
+A case with `previous` follows on an earlier exchange.
+
 The same question can pass once and fail the next time, so compare models with
 `--repeat`. No model grades another: every check is code. The report is a JSON file
 in `eval/reports/`, inside the container unless you run it from the virtualenv. A
@@ -346,7 +348,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8080/desk/supplier_invoices_to_pay \
 | `GET /documents/{document_id}` | the text of one document, by page; a long one in parts, with `part` or `with_page` |
 | `GET /sources` | when each source was last read, and whether that failed |
 | `GET /tools`, `POST /tools/{name}/invoke` | the tools; one tool, with its arguments as the body |
-| `POST /chat` | the answer to `{"question": "..."}`, if there is a model |
+| `POST /chat` | the answer to `{"question": "..."}`, if there is a model; `previous` is what it follows on |
 | `GET /openapi.json` | all this, for programs |
 
 - Amounts are text, such as `"7938.54"`, so that no program rounds them.
@@ -359,6 +361,19 @@ curl -H "X-API-Key: $KEY" http://localhost:8080/desk/supplier_invoices_to_pay \
   the data are under `check`, and whoever shows the answer has to show them too.
 - `max_concurrent_chats` in `llm.yaml` says how many questions a model works on at once. The next
   one gets a 429.
+- **A follow-up question** sends up to three earlier ones in `previous`, as `{"question", "answer"}`. The
+  server keeps no conversation. They help to understand the question, and an earlier answer
+  vouches for no figure.
+- **To see the steps,** send `Accept: application/x-ndjson`. Each line is a JSON object: `{"event":
+  "thinking"}`, `tool` with its `title` and `company`, `checking`, `correcting`, `alive` every 10
+  seconds without news, and last `answer` or `error`. No text comes before its check. An error
+  after the first line has the status 200, since that was already sent.
+- Whoever hangs up stops the question before its next step.
+
+```bash
+curl -N -H "X-API-Key: $KEY" -H "Accept: application/x-ndjson" -H "Content-Type: application/json" \
+     -d '{"question": "Who are our top suppliers this year?"}' http://localhost:8080/chat
+```
 
 Whoever may use the tool `find_company` may see the page of any company. The lists on it follow the
 roles as everywhere.
@@ -396,7 +411,10 @@ whether the app may read it, since an unsigned app is a new one each time.
 - **Rust does the work, and the page draws it.** Requests, texts and the format of figures are in
   `src-tauri/src/`, with their tests. The page never gets the key.
 - **Figures stay text.** Only their marks change, and they never become floating-point numbers.
-- **The page uses `textContent`, never `innerHTML`,** for all it shows.
+- **The page uses `textContent`, never `innerHTML`,** for all it shows. What the assistant writes is
+  Markdown, which Rust turns into a few known elements. HTML in it is dropped, and a link is only
+  its text.
+- **A conversation with the assistant is in the memory of the app only,** and gone when it closes.
 - **The texts are those of `src/mela_company_desk/i18n/`,** built into the app. A new language file
   is in the app at the next build.
 - **`http://` works for this computer only.** Any other address needs `https://`, with a certificate

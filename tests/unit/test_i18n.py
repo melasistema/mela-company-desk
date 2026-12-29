@@ -12,6 +12,7 @@ import yaml
 
 from mela_company_desk import i18n
 from mela_company_desk.config import yaml_source
+from mela_company_desk.tools import NAMES
 
 FOLDER = Path(i18n.__file__).parent
 
@@ -134,3 +135,9 @@ assert i18n.money(Decimal("7938.54"), "xx") == "7\\u00a0938,54"
         [sys.executable, "-c", script], capture_output=True, text=True,
         env={**os.environ, "PYTHONPATH": str(package.parent)}, check=False)
     assert result.returncode == 0, result.stderr
+
+
+def test_every_tool_that_comes_with_the_software_has_a_title():
+    texts = {key.removeprefix("tool.") for key in i18n.LANGUAGES["en"].texts
+             if key.startswith("tool.")}
+    assert texts == NAMES

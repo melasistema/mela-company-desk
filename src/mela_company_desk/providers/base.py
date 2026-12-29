@@ -50,6 +50,14 @@ class Turn:
     model: str | None = None
 
 
+@dataclass(frozen=True)
+class Exchange:
+    """An earlier question of the same person, and what it was answered."""
+
+    question: str
+    answer: str
+
+
 class Conversation(Protocol):
     """One question, kept in the provider's own format. It is only ever added to."""
 
@@ -62,7 +70,8 @@ class Provider(Protocol):
     name: str
     model: str
 
-    def start(self, system: str, question: str, tools: Sequence[Tool[Any]]) -> Conversation: ...
+    def start(self, system: str, question: str, tools: Sequence[Tool[Any]],
+              previous: Sequence[Exchange] = ()) -> Conversation: ...
 
     def missing(self) -> str | None:
         """Why the model cannot be used, or None. For `config check`."""

@@ -9,6 +9,7 @@ the program that calls. What failed inside goes to the log, under the request id
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +20,7 @@ from .. import i18n
 from ..config.errors import format_path
 from ..connectors.status import OutOfDate
 from ..db.settings import DatabaseError
+from ..providers import ProviderError
 from ..tools.registry import Caller
 
 log = logging.getLogger(__name__)
@@ -37,6 +39,8 @@ STATUS = {
     "page": 422,
     "too_long": 422,
     "busy": 429,
+    # Nobody reads it: the caller hung up. It is what the access log shows.
+    "cancelled": 499,
     "failed": 500,
     "model": 502,
     "database": 503,
@@ -57,11 +61,35 @@ class Refused(Exception):
 
 def response(caller: Caller, code: str, detail: str | None = None,
              **values: object) -> JSONResponse:
+    return JSONResponse(_body(caller, code, detail, **values), STATUS[code])
+
+
+def _body(caller: Caller, code: str, detail: str | None = None,
+          **values: object) -> dict[str, Any]:
     found = {"code": code, "message": i18n.t(caller.language, f"error.{code}", **values),
              "request_id": caller.request_id}
     if detail:
         found["detail"] = detail
-    return JSONResponse({"error": found}, STATUS[code])
+    return {"error": found}
+
+
+def said(caller: Caller, e: Exception) -> dict[str, Any]:
+    """The body for something that went wrong when the status was already sent."""
+    return _body(caller, _code(caller, e))
+
+
+def _code(caller: Caller, e: Exception) -> str:
+    """What to call it. The rest goes to the log."""
+    match e:
+        case ProviderError():
+            code = "model_slow" if e.kind == "slow" else "model"
+        case DatabaseError():
+            code = "outdated" if isinstance(e, OutOfDate) else "database"
+        case _:
+            log.error("%s failed: %s", caller.request_id, type(e).__name__, exc_info=e)
+            return "failed"
+    log.error("%s %s", caller.request_id, e)
+    return code
 
 
 def install(app: FastAPI) -> None:
@@ -86,9 +114,11 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(DatabaseError)
     def database(request: Request, e: DatabaseError) -> JSONResponse:
-        log.error("%s %s", request.state.caller.request_id, e)
-        return response(request.state.caller,
-                        "outdated" if isinstance(e, OutOfDate) else "database")
+        return response(request.state.caller, _code(request.state.caller, e))
+
+    @app.exception_handler(ProviderError)
+    def model(request: Request, e: ProviderError) -> JSONResponse:
+        return response(request.state.caller, _code(request.state.caller, e))
 
     @app.exception_handler(Exception)
     def failed(request: Request, e: Exception) -> JSONResponse:

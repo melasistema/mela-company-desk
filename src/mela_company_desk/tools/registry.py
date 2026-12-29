@@ -28,7 +28,7 @@ from ..config.loader import Config
 from ..config.tools import DeclaredTool
 from ..db.settings import Database, DatabaseError
 from ..metrics import views as metric_views
-from . import audit
+from . import audit, columns
 
 #: About 5,000 words. A local model has little room, and reads a long result badly.
 MAX_CHARS = 20_000
@@ -112,6 +112,8 @@ class Tool[A: Args]:
     origin: str = "built-in"
     #: The list in its result that a button shows. Without one it cannot be a button.
     table: str | None = None
+    #: Where the result has no list that could be shown as it is: the same figures as one.
+    flat: Callable[[Result, str], list[Result]] | None = None
     #: The argument that is the id of a company.
     company: str | None = None
     #: `docs`: the documents, as doc_reader. The rest of the data is then out of reach.
@@ -131,6 +133,14 @@ class Tool[A: Args]:
     def only_a_button(self) -> bool:
         return self.declared is not None and self.declared.for_ == "desk"
 
+    def title(self, language: str) -> str:
+        """For a person who waits for it, or sees what it returned."""
+        if self.declared is None:
+            return i18n.t(language, f"tool.{self.name}")
+        if titles := self.declared.title:
+            return columns.said(titles, language)
+        return self.name.replace("_", " ").capitalize()
+
     @property
     def schema(self) -> dict[str, Any]:
         found = self.args.model_json_schema()
@@ -139,6 +149,16 @@ class Tool[A: Args]:
         found["properties"] = {name: value for name, value in found.get("properties", {}).items()
                                if not value.get("internal")}
         return found
+
+
+@dataclass(frozen=True)
+class Table:
+    """The list in a result, for whoever shows it to a person."""
+
+    #: Its key in the result, or the rows themselves where the result has no such list.
+    rows: str | list[Result]
+    #: `name`, `type` and `title` of each, as the list of a button has them.
+    columns: list[Result]
 
 
 @dataclass(frozen=True)
@@ -154,6 +174,7 @@ class Outcome:
     #: those: missing, slow and failed.
     code: str | None = None
     values: Mapping[str, object] = field(default_factory=dict)
+    table: Table | None = None
 
 
 class Registry:
@@ -206,10 +227,18 @@ class Registry:
     def call(self, caller: Caller, name: str, arguments: object) -> Outcome:
         """Runs one tool. Raises :class:`DatabaseError` if the call cannot be recorded."""
         shown = self.for_audit(name, arguments)
-        return self.recorded(
-            caller, name, shown, lambda: self._run(caller, name, arguments, shown),
+        table: Table | None = None
+
+        def work() -> str:
+            nonlocal table
+            content, table = self._run(caller, name, arguments, shown)
+            return content
+
+        outcome = self.recorded(
+            caller, name, shown, work,
             lambda: f'there is no tool "{name[:80]}"'
                     + suggestion(name, [tool.name for tool in self.tools(caller.roles)]))
+        return replace(outcome, table=table)
 
     def recorded(self, caller: Caller, name: str, arguments: object, work: Callable[[], str],
                  not_there: Callable[[], str]) -> Outcome:
@@ -246,7 +275,8 @@ class Registry:
         return Outcome(
             reason is None, content, caller.request_id, duration, reason, code, values)
 
-    def _run(self, caller: Caller, name: str, arguments: object, shown: object) -> str:
+    def _run(self, caller: Caller, name: str, arguments: object,
+             shown: object) -> tuple[str, Table | None]:
         tool = self._tools.get(name)
         if tool is None:
             raise NotThere("no such tool")
@@ -258,7 +288,7 @@ class Registry:
         note_documents(tool, result, shown)
         if about := self.references(caller, name):
             result["reference_documents"] = about
-        return _fitted(result, caller.language)
+        return _fitted(result, caller.language), _table(tool, result, caller.language)
 
     def folders(self, caller: Caller) -> list[str]:
         return self._roles.may_read(caller.roles)
@@ -327,6 +357,19 @@ def note_documents(tool: Tool[Any], result: Result, shown: object) -> None:
         rows = [result.get("document"), *result.get("passages", []), *result.get("documents", [])]
         ids = [row["document_id"] for row in rows if row and row.get("document_id")]
         shown["$documents"] = list(dict.fromkeys(ids))[:200]
+
+
+def _table(tool: Tool[Any], result: Result, language: str) -> Table | None:
+    # Worked out from what the tool returned: as JSON, an amount and a tax code look the same.
+    key = "rows" if tool.declared else tool.table
+    rows = result.get(key) if key else tool.flat(result, language) if tool.flat else None
+    if not rows:
+        return None
+    kinds = columns.kinds_of(rows)
+    silent = columns.silent(kinds, rows)
+    return Table(key or json.loads(as_json(rows)), columns.headings(
+        {name: kind for name, kind in kinds.items() if name not in silent}, tool.declared,
+        language))
 
 
 _MIGRATE = "{}; somebody has to run: mela-company-desk db migrate"

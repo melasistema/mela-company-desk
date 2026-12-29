@@ -4,9 +4,11 @@
 //! gets the key. Nothing of the company is stored on this computer, but for the lists that
 //! somebody exports.
 
+mod chat;
 mod client;
 pub mod desk;
 mod i18n;
+mod markdown;
 pub mod settings;
 mod table;
 
@@ -15,13 +17,18 @@ use std::sync::mpsc;
 use client::Failure;
 use desk::Desk;
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
 
+/// `news`: what happens until the answer is there, for a command that takes long.
 #[tauri::command]
-async fn call(app: AppHandle, desk: State<'_, Desk>, command: String, given: Value)
+async fn call(app: AppHandle, desk: State<'_, Desk>, command: String, given: Value, news: Channel<Value>)
               -> Result<Value, Failure> {
-    if command == "export" { export(&app, &desk, given).await } else { desk.call(&command, given).await }
+    match command.as_str() {
+        "export" => export(&app, &desk, given).await,
+        "chat" => desk.chat(given, |event| drop(news.send(event))).await,
+        _ => desk.call(&command, given).await,
+    }
 }
 
 /// Null if somebody changes their mind.

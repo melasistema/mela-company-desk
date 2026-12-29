@@ -11,7 +11,7 @@ import openai
 
 from ..config.llm import OpenAICompatProvider
 from ..tools.registry import Tool
-from .base import Conversation, ProviderError, ToolCall, ToolResult, Turn, shown
+from .base import Conversation, Exchange, ProviderError, ToolCall, ToolResult, Turn, shown
 
 _THOUGHTS = re.compile(r"<think>.*?</think>", re.S)
 _SWITCHES = ("chat_template_kwargs", "enable_thinking", "reasoning_effort")
@@ -28,8 +28,9 @@ class OpenAICompat:
             base_url=settings.base_url, api_key=self._key or "none",
             timeout=settings.timeout, max_retries=0)
 
-    def start(self, system: str, question: str, tools: Sequence[Tool[Any]]) -> Conversation:
-        return _Conversation(self, system, question, tools)
+    def start(self, system: str, question: str, tools: Sequence[Tool[Any]],
+              previous: Sequence[Exchange] = ()) -> Conversation:
+        return _Conversation(self, system, question, tools, previous)
 
     def missing(self) -> str | None:
         try:
@@ -82,14 +83,18 @@ class OpenAICompat:
 
 class _Conversation:
     def __init__(self, server: OpenAICompat, system: str, question: str,
-                 tools: Sequence[Tool[Any]]) -> None:
+                 tools: Sequence[Tool[Any]], previous: Sequence[Exchange]) -> None:
         self._server = server
         self._thinking = server.settings.thinking
         self._has_passages = False
         self._tools = [{"type": "function", "function": {
             "name": t.name, "description": t.description, "parameters": t.schema}} for t in tools]
         self._messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system}, {"role": "user", "content": question}]
+            {"role": "system", "content": system},
+            *(message for one in previous for message in (
+                {"role": "user", "content": one.question},
+                {"role": "assistant", "content": one.answer})),
+            {"role": "user", "content": question}]
 
     def _switch(self) -> dict[str, Any]:
         if self._thinking == "default":

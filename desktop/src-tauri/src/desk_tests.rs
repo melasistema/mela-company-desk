@@ -107,7 +107,7 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
                 {"name": "query", "type": "string", "title": "Cosa", "required": true, "max_length": 500},
                 {"name": "type", "type": "string", "title": "Tipo", "required": false,
                  "choices": ["policy"], "choice_titles": {"policy": "Regolamento"}}]}]}],
-            "documents": true,
+            "documents": true, "assistant": true,
             "company_page": [{"name": "about", "title": "About", "params": [company_param(true)]}]})),
         ("/desk/search_documents", 200, json!({"columns": [
             {"name": "document_id", "type": "document", "title": "Id"},
@@ -361,6 +361,92 @@ async fn the_search() {
     assert_eq!(fake.count(), asked);
     assert_eq!(it.desk.call("companies", json!({"text": "test"})).await.unwrap(),
                json!([{"id": 7, "title": "Test S.r.l.", "detail": "Cremona"}]));
+}
+
+fn said(lines: &[Value]) -> Value {
+    json!(lines.iter().map(|line| format!("{line}\n")).collect::<String>())
+}
+
+/// A server that answers a question with these lines, and what the app makes of it.
+async fn asked(lines: Value) -> (Answer, Vec<Value>, Fake) {
+    let mut all = answers();
+    all.push(("/chat", 200, lines));
+    let (it, fake) = (app(), Fake::new(&all).await);
+    it.desk.call("connect", json!({"server": fake.address, "key": KEY})).await.unwrap();
+    let told = Mutex::new(Vec::new());
+    let found = it.desk.chat(json!({"question": "And 2025?", "previous": [{"question": "q", "answer": "a"}]}),
+                             |event| told.lock().unwrap().push(event)).await;
+    (found, told.into_inner().unwrap(), fake)
+}
+
+#[tokio::test]
+async fn a_question_and_its_steps() {
+    let tool = json!({"event": "tool", "name": "x", "title": "Spend", "company": "Società Test"});
+    let (found, told, fake) = asked(said(&[
+        json!({"event": "thinking"}), json!({"event": "alive"}), tool.clone(),
+        json!({"event": "answer", "answer": {"stop": "answered", "text": "Yes.", "model": "m",
+            "seconds": 3.2, "check": {"checked": 0, "figures": [], "dates": []}}})])).await;
+    assert_eq!(told, [json!({"event": "thinking"}), tool]);
+    let found = found.unwrap();
+    assert_eq!((&found["ok"], &found["kept"]), (&json!(true), &json!("Yes.")));
+    assert_eq!(fake.body(), json!({"question": "And 2025?", "previous": [{"question": "q", "answer": "a"}]}));
+    assert!(fake.last().to_lowercase().contains("accept: application/x-ndjson"));
+}
+
+#[tokio::test]
+async fn a_question_that_fails() {
+    let error = json!({"code": "model", "message": "No model.", "request_id": "f00"});
+    let (found, ..) = asked(said(&[json!({"event": "thinking"}), json!({"event": "error", "error": error})])).await;
+    let failure = found.unwrap_err();
+    assert_eq!((&*failure.code, &*failure.message, failure.request_id.as_deref()),
+               ("model", "No model.", Some("f00")));
+    for (lines, code) in [
+        (said(&[json!({"event": "thinking"})]), "app.error.unreachable"),
+        (said(&[json!({"event": "answer", "answer": {}})]), "app.error.version"),
+        (json!("<html>\n"), "app.error.answer"),
+    ] {
+        assert_eq!(asked(lines).await.0.unwrap_err().code, code);
+    }
+}
+
+#[tokio::test]
+async fn a_stopped_question_hangs_up() {
+    let (it, _) = connected().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    it.desk.state().settings.server = format!("http://{}", listener.local_addr().unwrap());
+    let hung_up = async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut part = [0; 4096];
+        assert!(socket.read(&mut part).await.unwrap() > 0);
+        let line = "{\"event\": \"thinking\"}\n";
+        socket.write_all(format!("HTTP/1.1 200 X\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n{line}\r\n",
+                                 line.len()).as_bytes()).await.unwrap();
+        // Until the other side closes.
+        while socket.read(&mut part).await.is_ok_and(|n| n > 0) {}
+    };
+    let (told, news) = tokio::sync::oneshot::channel();
+    let told = Mutex::new(Some(told));
+    let question = it.desk.chat(json!({"question": "q", "previous": []}),
+                                |_| { told.lock().unwrap().take().unwrap().send(()).unwrap(); });
+    let stop = async {
+        news.await.unwrap();
+        it.desk.call("stop", json!({})).await.unwrap();
+    };
+    let (found, (), ()) = tokio::join!(question, stop, hung_up);
+    assert_eq!(found.unwrap_err().code, "app.stopped");
+}
+
+#[tokio::test]
+async fn the_buttons_that_fit_a_question() {
+    let mut all = answers();
+    all.retain(|(path, ..)| *path != "/desk");
+    all.push(("/desk", 200, json!({"companies": true, "company_page": [], "sections": [
+        {"title": "X", "buttons": [{"name": "unpaid", "title": "Fatture clienti insolute", "params": []}]}]})));
+    let (it, fake) = (app(), Fake::new(&all).await);
+    let home = it.desk.call("connect", json!({"server": fake.address, "key": KEY})).await.unwrap();
+    assert_eq!(home["assistant"], false);  // the server says nothing about it
+    let found = it.desk.call("fitting", json!({"text": "Quali clienti hanno FATTURE insolute?"})).await.unwrap();
+    assert_eq!(found, json!([{"name": "unpaid", "title": "Fatture clienti insolute"}]));
 }
 
 #[tokio::test]

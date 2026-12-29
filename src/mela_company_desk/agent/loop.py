@@ -5,23 +5,40 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal
 
 from .. import i18n
 from ..config.loader import Config
 from ..db.settings import Database
-from ..providers.base import Conversation, Provider, ProviderError, ToolCall, ToolResult, Turn
+from ..providers.base import (
+    Conversation,
+    Exchange,
+    Provider,
+    ProviderError,
+    ToolCall,
+    ToolResult,
+    Turn,
+)
 from ..tools import audit, documents
-from ..tools.registry import Caller, Registry
+from ..tools.registry import Caller, Outcome, Registry, Table
 from . import calendar, figures, language, prompt
 
 #: More than this in one step is a model that has lost its way.
 MAX_CALLS = 10
 
 #: Why it ended. Only `answered` comes with an answer.
-Stop = Literal["answered", "no_tools", "max_steps", "no_answer", "cut", "refused"]
+Stop = Literal["answered", "no_tools", "max_steps", "no_answer", "cut", "refused", "cancelled"]
+
+#: What is happening now, for somebody who waits: `event` is thinking, tool (with its `name`, a
+#: `title` and the `company` it is about, if that is known), checking or correcting. Never a
+#: text of the model: that comes only once its figures are checked.
+type Progress = Callable[[dict[str, str]], None]
+
+
+class Cancelled(Exception):
+    """Raised by a :data:`Progress` if nobody waits for the answer any more."""
 
 
 @dataclass(frozen=True)
@@ -32,6 +49,9 @@ class Call:
     duration_ms: int
     #: JSON, as the model got it.
     result: str
+    #: For people: what the tool is called, and the list in its result.
+    title: str = ""
+    table: Table | None = None
 
     @property
     def covers(self) -> tuple[str, ...]:
@@ -77,28 +97,36 @@ class Answer:
 
 
 def ask(question: str, *, config: Config, db: Database, registry: Registry, provider: Provider,
-        caller: Caller) -> Answer:
-    """``caller.language`` is used where the question does not show its own.
+        caller: Caller, previous: Sequence[Exchange] = (),
+        progress: Progress = lambda event: None) -> Answer:
+    """``caller.language`` is used where the question does not show its own. ``previous``: what
+    the question follows on. It helps to understand it, and vouches for no figure.
 
-    Raises :class:`ProviderError` if the model cannot be used, and
+    Raises :class:`ProviderError` if the model cannot be used, :class:`Cancelled` if ``progress``
+    did, and
     :class:`~mela_company_desk.db.settings.DatabaseError` if the question cannot be recorded.
     """
-    spoken = language.detect(question)
+    # "And the first one?" does not show its language, but what it follows on does.
+    spoken = next(filter(None, map(language.detect, [
+        question, *(one.question for one in reversed(previous))])), None)
     caller = replace(caller, language=spoken or caller.language, provider=provider.name,
                      model=provider.model)
     found = Answer(caller.request_id, provider.name, provider.model, caller.language)
     start = time.monotonic()
-    failure: ProviderError | None = None
+    failure: ProviderError | Cancelled | None = None
     try:
-        _Question(question, spoken, config, registry, provider, caller, found).run()
+        _Question(question, spoken, config, registry, provider, caller, found, previous,
+                  progress).run()
     except ProviderError as e:
         failure = e
+    except Cancelled as e:
+        failure, found.stop = e, "cancelled"
     found.seconds = time.monotonic() - start
     with db.connect("audit_writer") as conn:
         audit.record_question(
             conn, request_id=found.request_id, caller=caller.name, provider=found.provider,
             model=found.model, steps=found.steps,
-            stop=f"model: {failure.kind}" if failure else found.stop,
+            stop=f"model: {failure.kind}" if isinstance(failure, ProviderError) else found.stop,
             tokens_in=found.tokens_in, tokens_out=found.tokens_out,
             duration_ms=int(found.seconds * 1000), checked=found.check.checked,
             corrected=len(found.corrected), flagged=len(found.check.unknown))
@@ -109,8 +137,10 @@ def ask(question: str, *, config: Config, db: Database, registry: Registry, prov
 
 class _Question:
     def __init__(self, question: str, spoken: str | None, config: Config, registry: Registry,
-                 provider: Provider, caller: Caller, found: Answer) -> None:
+                 provider: Provider, caller: Caller, found: Answer,
+                 previous: Sequence[Exchange], progress: Progress) -> None:
         assert config.company
+        self.previous, self.progress = previous, progress
         self.question, self.spoken, self.registry = question, spoken, registry
         self.config = config
         self.caller, self.found, self.provider = caller, found, provider
@@ -118,15 +148,20 @@ class _Question:
         self.today = calendar.today(config.company)
         self.tools = registry.tools(caller.roles)
         self.system = prompt.system(
-            config, [tool.name for tool in self.tools], self.today, spoken, caller.language)
+            config, [tool.name for tool in self.tools], self.today, spoken, caller.language,
+            bool(previous))
+        #: Of the companies that the tools named, by id.
+        self.companies: dict[int, str] = {}
 
     def run(self) -> None:
         if not self.tools:
             return self.stop("no_tools")
-        convo = self.provider.start(self.system, self.with_knowledge(), self.tools)
+        convo = self.provider.start(self.system, self.with_knowledge(), self.tools,
+                                    self.previous)
         sent_back = False
         first: figures.Check | None = None  # of the answer that was sent back to be corrected
         while self.found.steps < self.max_steps:
+            self.progress({"event": "correcting" if first else "thinking"})
             try:
                 turn = self.step(convo)
             except ProviderError:
@@ -153,6 +188,7 @@ class _Question:
                 sent_back = True
                 convo.say(prompt.NUDGE)
                 continue
+            self.progress({"event": "checking"})
             check = self.check(turn.text)
             self.found.stop, self.found.text, self.found.check = "answered", turn.text, check
             self.found.sources = named
@@ -185,15 +221,28 @@ class _Question:
     def run_tools(self, calls: Sequence[ToolCall]) -> list[ToolResult]:
         results = []
         for call in calls[:MAX_CALLS]:
-            outcome = self.registry.call(self.caller, call.name, call.arguments)
-            self.found.calls.append(Call(
-                call.name, call.arguments, outcome.ok, outcome.duration_ms, outcome.content))
+            outcome = self.use(call.name, call.arguments, self.found.calls)
             results.append(ToolResult(call.id, outcome.content, outcome.ok,
                                       outcome.ok and call.name in _DOCUMENT_TOOLS))
         # Every call needs its result, or the conversation is not valid.
         return results + [
             ToolResult(call.id, json.dumps({"error": f"at most {MAX_CALLS} calls at a time"}),
                        False) for call in calls[MAX_CALLS:]]
+
+    def use(self, name: str, arguments: object, kept: list[Call]) -> Outcome:
+        tool = next((tool for tool in self.tools if tool.name == name), None)
+        title = tool.title(self.caller.language) if tool else ""
+        if tool:  # any other name is what the model made up
+            about = as_object(arguments).get(tool.company) if tool.company else None
+            company = self.companies.get(about) if isinstance(about, int) else None
+            self.progress({"event": "tool", "name": name, "title": title,
+                           **({"company": company} if company else {})})
+        outcome = self.registry.call(self.caller, name, arguments)
+        if outcome.ok:
+            self.companies |= _companies(json.loads(outcome.content))
+        kept.append(Call(name, arguments, outcome.ok, outcome.duration_ms, outcome.content, title,
+                         outcome.table))
+        return outcome
 
     def with_knowledge(self) -> str:
         """The question, with the approved passages that fit it. A small model does not always
@@ -202,21 +251,24 @@ class _Question:
         if not said or not said.in_advance.passages or not any(
                 tool.name == "search_documents" for tool in self.tools):
             return self.question
-        arguments = {"query": self.question[:500], "curated_only": True,
+        # "And for hotels?" says little without the question it follows on.
+        asked = " ".join([*(one.question[:240] for one in self.previous[-1:]), self.question])
+        arguments = {"query": asked[:500], "curated_only": True,
                      "min_similarity": said.in_advance.min_similarity,
                      "most": said.in_advance.passages}
-        outcome = self.registry.call(self.caller, "search_documents", arguments)
+        given: list[Call] = []
+        outcome = self.use("search_documents", arguments, given)
         if not outcome.ok or not json.loads(outcome.content)["passages"]:
             return self.question  # the model can still search, and is then told what is wrong
-        self.found.given.append(Call(
-            "search_documents", arguments, True, outcome.duration_ms, outcome.content))
+        self.found.given = given
         return prompt.with_passages(self.question, outcome.content)
 
     def check(self, text: str, documents: bool = True) -> figures.Check:
         return figures.check(text, figures.known(
             (call.result for call in [*self.found.calls, *self.found.given]
              if call.ok and (documents or call.tool not in _DOCUMENT_TOOLS)),
-            self.question, self.today))
+            # What the user wrote. An earlier answer is not here: it proves nothing.
+            "\n".join([*(one.question for one in self.previous), self.question]), self.today))
 
     def only_in_documents(self, text: str, check: figures.Check) -> tuple[str, ...]:
         """The figures that no other tool vouches for: a reader has to know they are quotes."""
@@ -249,6 +301,28 @@ class _Question:
 
 #: What they return are quotes, and not the company's figures.
 _DOCUMENT_TOOLS = frozenset(tool.name for tool in documents.TOOLS)
+
+
+def as_object(arguments: object) -> dict[str, Any]:
+    """The arguments of a call, which some models send as text."""
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return {}
+    return arguments if isinstance(arguments, dict) else {}
+
+
+def _companies(result: object) -> dict[int, str]:
+    """The names of the companies in a result, wherever they are in it."""
+    if isinstance(result, list):
+        return {id: name for item in result for id, name in _companies(item).items()}
+    if not isinstance(result, dict):
+        return {}
+    found = _companies(list(result.values()))
+    if isinstance(result.get("company_id"), int) and isinstance(result.get("company"), str):
+        found[result["company_id"]] = result["company"]
+    return found
 
 
 def _plain(text: str) -> str:

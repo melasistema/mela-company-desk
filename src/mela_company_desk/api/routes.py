@@ -12,14 +12,16 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .. import __version__
-from ..agent.loop import ask
+from ..agent.loop import Answer, Progress, ask
 from ..config.llm import Llm
 from ..config.loader import Config
 from ..connectors.status import status
 from ..db.settings import Database
-from ..providers import Provider, ProviderError
+from ..providers import Provider
+from ..providers.base import Exchange
 from ..tools.desk import Desk, Order
 from ..tools.registry import Caller, Outcome, Registry, as_json
+from .chat import Lines, Work, wants_lines
 from .errors import STATUS, Refused
 
 log = logging.getLogger(__name__)
@@ -56,9 +58,19 @@ class Push(Export):
     page: int = Field(1, ge=1)
 
 
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class Earlier(_Body):
+    question: Text
+    answer: Text
+
+
 class Question(_Body):
-    question: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    question: Text
+    #: What it follows on, the latest last. The server keeps no conversation. It only helps to
+    #: understand the question: a figure in it proves nothing.
+    previous: Annotated[list[Earlier], Field(max_length=3)] = []
 
 
 def _json(value: object) -> Response:
@@ -85,7 +97,8 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
     chats = threading.BoundedSemaphore(config.limits.max_concurrent_chats)
     router = APIRouter()
 
-    # Not `async`: each runs in a thread of its own, because it waits for the database.
+    # Not `async`: each runs in a thread of its own, because it waits for the database. Only
+    # /chat is, and starts its own.
 
     @router.get("/health")
     def health() -> Response:
@@ -158,20 +171,24 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
         return _json(status(db, enabled, company.timezone, config.zone))
 
     @router.post("/chat")
-    def chat(body: Question, who: Who) -> Response:
-        """An answer with its check and the tools it used. `stop` says if it is one."""
+    async def chat(body: Question, who: Who, request: Request) -> Response:
+        """An answer with its check and the tools it used. `stop` says if it is one. With
+        `Accept: application/x-ndjson`, one line for each step as it happens, and the answer or
+        the error last. Whoever hangs up stops the question before its next step."""
         if config.llm is None:
             raise Refused("no_model")
+        llm = config.llm
         if not chats.acquire(blocking=False):
             raise Refused("busy")
-        try:
-            answer = ask(body.question, config=config, db=db, registry=registry,
-                         provider=model(config.llm), caller=who)
-        except ProviderError as e:
-            log.error("%s %s", who.request_id, e)
-            raise Refused("model_slow" if e.kind == "slow" else "model") from None
-        finally:
-            chats.release()
-        return _json(answer.as_dict())
+
+        def work(progress: Progress) -> Answer:
+            return ask(body.question, config=config, db=db, registry=registry,
+                       provider=model(llm), caller=who, progress=progress,
+                       previous=[Exchange(one.question, one.answer) for one in body.previous])
+
+        started = Work(work, chats.release)
+        if wants_lines(request.headers.get("accept", "")):
+            return Lines(started, who)
+        return _json((await started.answer(request)).as_dict())
 
     return router

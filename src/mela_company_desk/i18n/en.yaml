@@ -93,6 +93,10 @@ columns:                    # headings of the lists that people see
   state: State
   excerpt: Found
   page: Page
+  start_date: From
+  end_date: To
+  change: Change
+  change_pct: Change %
   to_do: To do
 texts:
   app.connect: "Connect"
@@ -146,6 +150,22 @@ texts:
   app.document_companies: "Companies named"
   app.document_part: "Part {part} of {parts}"
   app.document_page: "Page {page}"
+  app.assistant: "Ask the assistant"
+  app.assistant_hint: >-
+    For what no list answers. It looks things up in your data and your documents, and every figure is
+    checked before you see it. That can take a minute.
+  app.assistant_example: "For example: “How much did we spend with … in the last 3 months, and what does our contract say about discounts?”"
+  app.ask_for: "Ask the assistant: “{text}”"
+  app.question: "Your question"
+  app.follow_up: "Ask a follow-up question"
+  app.ask: "Ask"
+  app.stop: "Stop"
+  app.stopped: "Stopped."
+  app.new_talk: "New conversation"
+  app.fitting: "This list may answer it at once:"
+  app.behind: "Behind this answer"
+  app.answered_by: "{model}, {seconds} s"
+  app.waited: "{seconds} s"
   app.error.address: "This is not an address. It should look like desk.example.com."
   app.error.insecure: >-
     This address starts with http://, so the key and your figures could be read on the way. Use
@@ -175,6 +195,23 @@ texts:
   ask.sources: "From:"
   ask.checked: "Figures and dates found in the data: {count}"
   ask.flagged: "NOT found in the data, please verify: {figures}"
+  progress.thinking: "Thinking…"
+  progress.checking: "Checking the figures…"
+  progress.correcting: "Correcting the answer…"
+  tool.find_company: "Find a company"
+  tool.list_companies: "List of companies"
+  tool.latest_invoices: "Latest invoices"
+  tool.overdue_receivables: "Overdue customer invoices"
+  tool.supplier_spend: "Spend with a supplier"
+  tool.top_suppliers: "Top suppliers"
+  tool.customer_revenue: "Revenue from a customer"
+  tool.top_customers: "Top customers"
+  tool.spend_trend: "Spend compared over time"
+  tool.search_documents: "Search in the documents"
+  tool.get_document: "Read a document"
+  tool.list_documents: "List of documents"
+  tool.knowledge_review: "Documents to review"
+  common.all_suppliers: "All suppliers"
   common.and: " and "
   common.yes: "yes"
   common.no: "no"
@@ -196,6 +233,7 @@ texts:
   error.too_long: >-
     This list has {count} rows, and an export can have at most {limit}. Narrow it down first.
   error.busy: "Other questions are being answered right now. Try again in a moment."
+  error.cancelled: "This question was stopped."
   error.failed: "Something went wrong on the server. The log has the details."
   error.model: "The AI model cannot be used at the moment. The lists still work."
   error.database: "The database cannot be used at the moment. Try again later."

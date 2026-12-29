@@ -8,7 +8,7 @@ from mela_company_desk.agent.loop import Answer, Call
 from mela_company_desk.config import inspect
 from mela_company_desk.evaluation import Case, CasesError, line, mentions, read, run, save, summary
 from mela_company_desk.i18n import LANGUAGES
-from mela_company_desk.providers.base import ProviderError
+from mela_company_desk.providers.base import Exchange, ProviderError
 from mela_company_desk.tools import NAMES
 
 ROOT = Path(__file__).parents[2]
@@ -56,6 +56,11 @@ def test_an_answer_that_lacks_a_value():
 def test_flagged_and_unanswered_questions_fail():
     assert "flagged: 5" in run(case(), lambda _: answer(check=Check(1, ("5",)))).failed
     assert run(case(), lambda _: answer(stop="max_steps")).failed == ("no answer: max_steps",)
+
+
+def test_what_a_question_follows_on():
+    [one] = case(previous=[{"question": "q", "answer": "a"}]).previous
+    assert one.exchange == Exchange("q", "a")
 
 
 def test_a_slow_model_fails_the_case_and_an_unreachable_one_ends_the_run():

@@ -11,7 +11,7 @@ from mela_company_desk import providers
 from mela_company_desk.config.base import Context
 from mela_company_desk.config.llm import Llm
 from mela_company_desk.providers import ProviderError, openai_compat, provider
-from mela_company_desk.providers.base import ToolResult
+from mela_company_desk.providers.base import Exchange, ToolResult
 
 KEY = "sk-very-secret-value"
 TOOL = SimpleNamespace(name="find_company", description="Finds.", schema={"type": "object"})
@@ -295,3 +295,16 @@ def test_thinking_starts_with_passages_to_read(server):
         convo.results([ToolResult("a", "{}", passages=passages)])
         convo.step()
         assert server.requests[-1].body["chat_template_kwargs"] == {"enable_thinking": passages}
+
+
+# -- a question that follows on others -----------------------------------------
+
+
+@pytest.mark.parametrize("which", [local, claude])
+def test_earlier_exchanges_come_before_the_question(server, which):
+    server.replies = [chat("x") if which is local else message({"type": "text", "text": "x"})]
+    which(server).start("Rules.", "And hotels?", [], [Exchange("Meals?", "35 EUR.")]).step()
+    messages = [m for m in server.requests[0].body["messages"] if m["role"] != "system"]
+    assert messages == [
+        {"role": "user", "content": "Meals?"}, {"role": "assistant", "content": "35 EUR."},
+        {"role": "user", "content": "And hotels?"}]

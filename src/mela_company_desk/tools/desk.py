@@ -25,6 +25,7 @@ from ..config.errors import format_path, suggestion
 from ..config.loader import Config
 from ..config.tools import CompanyParam, DecimalParam, IntegerParam, Param, StringParam
 from ..metrics.views import COMPANIES, OPEN_INVOICES
+from .columns import WARNINGS, headings, kinds_of, with_ids
 from .common import payments_known, with_notes
 from .declared import columns, only_views, whole
 from .registry import (
@@ -46,13 +47,6 @@ PAGE = 100
 #: Rows in one export. More than this is a job for the source system.
 MOST = 50_000
 
-#: Columns that warn about a row, and what is said if any row of the list has one set. Where none
-#: does, the column is left out.
-_WARNINGS = {
-    "unconfirmed": "note.unconfirmed",
-    "paid_in_other_currency": "note.other_currency",
-    "may_be_double": "note.same_company",
-}
 #: Whoever may use this tool may also open the page of a company.
 _FINDER = "find_company"
 # Not a name that a query is likely to have.
@@ -75,11 +69,13 @@ class Desk:
 
     def layout(self, caller: Caller) -> Result:
         """What the app draws. A button this caller may not use is not there, nor is a section
-        that has none left."""
+        that has none left. `assistant`: whether there is a model, and a tool for it."""
         desk = self._config.desk
         companies = isinstance(self._registry.button(_FINDER, caller.roles), Tool)
         documents = isinstance(self._registry.button("get_document", caller.roles), Tool)
-        may = {"companies": companies, "documents": documents}
+        may = {"companies": companies, "documents": documents,
+               "assistant": self._config.llm is not None
+               and bool(self._registry.tools(caller.roles))}
         if desk is None:
             return {"sections": [], "company_page": [], **may}
         places: dict[int | None, list[Result]] = {}
@@ -228,10 +224,7 @@ class _Found:
     notes: list[str]
 
     def headings(self, tool: Tool[Any], language: str) -> list[Result]:
-        own = tool.declared.columns if tool.declared else {}
-        return [{"name": name, "type": kind,
-                 "title": own[name][language] if name in own else i18n.column(language, name)}
-                for name, kind in self.kinds.items()]
+        return headings(self.kinds, tool.declared, language)
 
     def without(self, columns: Collection[str]) -> _Found:
         keep = [i for i, name in enumerate(self.kinds) if name not in columns]
@@ -259,7 +252,7 @@ def _declared(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
     # Worked out in full first, so that its plan does not depend on the page.
     head = sql.SQL("WITH list AS MATERIALIZED (SELECT * FROM {} q) ").format(query)
 
-    warnings = [name for name in _WARNINGS if kinds.get(name) == "boolean"]
+    warnings = [name for name in WARNINGS if kinds.get(name) == "boolean"]
     totals = tool.declared.totals
     currency = "currency" in kinds
     chosen = [sql.SQL("count(*)"),
@@ -286,12 +279,12 @@ def _declared(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
                 offset=sql.Literal(offset or 0)), given).fetchall()
 
     found = _Found(
-        _with_company(kinds), [row[:-1] for row in rows], count,
+        with_ids(kinds), [row[:-1] for row in rows], count,
         [{"currency": group[0], "count": group[1],
           "sums": dict(zip(totals, group[2 + len(warnings):], strict=True))}
          for group in groups if totals and group[1]], notes)
     raised = {name for i, name in enumerate(warnings) if any(group[2 + i] for group in groups)}
-    found.notes += [run.text(_WARNINGS[name]) for name in warnings if name in raised]
+    found.notes += [run.text(WARNINGS[name]) for name in warnings if name in raised]
     return found.without(set(warnings) - raised)
 
 
@@ -312,13 +305,7 @@ def _built_in(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
     note_documents(tool, result, shown)
     assert tool.table
     given: Sequence[Mapping[str, Any]] = result[tool.table]
-    kinds: dict[str, str] = {}
-    for row in given:
-        for name, value in row.items():
-            if value is not None and not isinstance(value, list | dict):
-                kinds.setdefault(name, _kind(value))
-    # In the order of the tool, also where the first row lacks a value.
-    kinds = {name: kinds[name] for row in given for name in row if name in kinds}
+    kinds = kinds_of(given)
     if order and given:
         _known(order.column, kinds)
         key = order.column
@@ -327,30 +314,9 @@ def _built_in(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
         given = [*there, *(row for row in given if row.get(key) is None)]
     start = offset or 0
     return _Found(
-        _with_company(kinds),
+        kinds,
         [tuple(row.get(name) for name in kinds) for row in given[start:start + limit]],
         len(given), [], list(result.get("notes", [])))
-
-
-def _kind(value: object) -> str:
-    match value:
-        case bool():
-            return "boolean"
-        case int():
-            return "integer"
-        case Decimal() | float():
-            return "number"
-        case datetime():
-            return "time"
-        case date():
-            return "date"
-    return "text"
-
-
-def _with_company(kinds: Mapping[str, str]) -> dict[str, str]:
-    """The id of a company or a document is there to open it, and not to be read."""
-    ids = {"company_id": "company", "document_id": "document"}
-    return {name: ids.get(name, kind) for name, kind in kinds.items()}
 
 
 def _known(column: str, columns: Iterable[str]) -> None:
@@ -378,7 +344,7 @@ def _company(run: Run, company_id: int) -> Result:
         {"id": company_id})
     double = found[0].pop("may_be_double")
     return with_notes({**found[0], "systems": systems},
-                      run.text(_WARNINGS["may_be_double"]) if double else None)
+                      run.text(WARNINGS["may_be_double"]) if double else None)
 
 
 # -- texts and fields ---------------------------------------------------------

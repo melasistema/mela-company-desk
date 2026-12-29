@@ -21,8 +21,8 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .agent import figures, language
-from .agent.loop import Answer
-from .providers.base import ProviderError
+from .agent.loop import Answer, as_object
+from .providers.base import Exchange, ProviderError
 
 
 class CasesError(Exception):
@@ -40,9 +40,20 @@ class Value(_Strict):
     path: str
 
 
+class Previous(_Strict):
+    question: str
+    answer: str
+
+    @property
+    def exchange(self) -> Exchange:
+        return Exchange(self.question, self.answer)
+
+
 class Case(_Strict):
     id: str
     question: str
+    #: What it follows on.
+    previous: list[Previous] = []
     #: Why it is here.
     note: str = ""
     #: The language of the answer.
@@ -120,7 +131,7 @@ def score(case: Case, answer: Answer) -> list[str]:
     wrong = [f"{tool} was not called" for tool in case.tools
              if tool not in {call.tool for call in done}]
     for tool, wanted in case.args.items():
-        if not any(call.tool == tool and wanted.items() <= _arguments(call.arguments).items()
+        if not any(call.tool == tool and wanted.items() <= as_object(call.arguments).items()
                    for call in done):
             wrong.append(f"{tool} was not called with {json.dumps(wanted)}")
     for value in case.reports:
@@ -142,15 +153,6 @@ def score(case: Case, answer: Answer) -> list[str]:
     if answer.check.unknown:
         wrong.append(f"flagged: {'; '.join(answer.check.unknown)}")
     return wrong
-
-
-def _arguments(arguments: object) -> dict[str, Any]:
-    if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments)
-        except ValueError:
-            return {}
-    return arguments if isinstance(arguments, dict) else {}
 
 
 def _at(data: Any, path: str) -> Any:

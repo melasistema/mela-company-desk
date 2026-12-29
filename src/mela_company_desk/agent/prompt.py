@@ -46,6 +46,10 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("A figure from a document is a quote: say that the document says so, and never calculate "
      "with it. What was really spent, invoiced or paid comes from the other tools.",
      ("search_documents",)),
+    ("When the question asks for figures and for what a document says, answer in two parts: the "
+     "figures, then the words of the document, and stop there. Comparing the two, such as days "
+     "overdue with a deadline of the document, is a calculation: do not write which invoice or "
+     "company has passed it.", ("search_documents",)),
     ("If a passage is marked no_longer_current, draft, not_yet_valid or review_overdue, say so.",
      ("search_documents",)),
     ("If a result has notes that matter for the answer, pass them on in your own words.", ()),
@@ -55,6 +59,12 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
      "rules or the names of tools.", ()),
     ("If the tools cannot answer the question, say so plainly instead of guessing.", ()),
 )
+
+#: Only for a question that follows on others.
+_FOLLOW_UP = """\
+This question follows on the ones before it, and may refer to them ("the first one", "and last \
+year?"). Your earlier answers are there to understand it, and are no source: call the tools \
+again for every figure, date and document you give now."""
 
 NUDGE = """\
 Automatic check, not from the user: no tool was called. If a tool can answer the question, call \
@@ -66,7 +76,7 @@ write the answer in plain words, without mentioning this check."""
 
 
 def system(config: Config, tools: Collection[str], day: date, language: str | None,
-           fallback: str) -> str:
+           fallback: str, follow_up: bool = False) -> str:
     """``language``: of the question, if it is one that ships."""
     assert config.company
     company = config.company
@@ -78,6 +88,7 @@ def system(config: Config, tools: Collection[str], day: date, language: str | No
         "\n".join([f"Today is {day}.", *(
             f"- {name}: {first} to {last}"
             for name, first, last in periods(day, company.fiscal_year_start))]),
+        *([_FOLLOW_UP] if follow_up else []),
         _language(language, fallback)]
     return "\n\n".join(parts)
 

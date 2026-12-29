@@ -166,8 +166,39 @@ tbody tr:hover td { background: var(--tint); }
 .about .head { margin-bottom: .5rem; }
 .about .summary { margin-bottom: .5rem; }
 
+/* The assistant. */
+[hidden] { display: none !important; }
+#talk { max-width: 60rem; }
+#talk > p + p { margin-top: .5rem; }
+.item { margin-bottom: 2rem; scroll-margin-top: 5rem; }
+.item > h2 { width: fit-content; max-width: 100%; margin-bottom: .8rem; padding: .5rem .9rem; border-radius: 10px;
+             background: var(--tint); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.item > * + * { margin-top: .7rem; }
+.answer { font-size: 1.05rem; line-height: 1.6; user-select: text; overflow-wrap: anywhere; }
+.answer > * + *, .answer li > p + * { margin-top: .6rem; }
+.answer ul, .answer ol { padding-left: 1.4rem; }
+.answer h3 { font-size: 1.05rem; }
+.answer blockquote { margin: 0; padding-left: .9rem; border-left: 3px solid var(--line); }
+.answer pre { white-space: pre-wrap; }
+.answer th, .answer td { overflow-wrap: normal; }
+.fine { color: var(--accent); font-size: .92rem; }
+.behind h3 { margin: 1.1rem 0 .4rem; font-size: .87rem; font-weight: 600; color: var(--soft); }
+.behind details { margin-bottom: .5rem; }
+.behind summary { padding: .3rem 0; cursor: pointer; font-weight: 550; }
+.behind summary .soft { font-weight: 400; }
+.behind details[open] summary { margin-bottom: .4rem; }
+.hit .text { margin-top: .3rem; white-space: pre-wrap; font-size: .93rem; }
+.by { font-size: .82rem; }
+.ask { position: sticky; bottom: 2.2rem; max-width: 60rem; padding: .8rem 0 1.2rem; background: var(--page); }
+.ask > div { display: flex; gap: .7rem; align-items: stretch; }
+.ask textarea { flex: 1; font: inherit; color: inherit; resize: none; padding: .55rem .8rem;
+                background: var(--card); border: 1px solid var(--edge); border-radius: 10px; }
+.ask .plain { margin: 0; }
+.fitting { margin-bottom: .5rem; }
+.fitting:empty { display: none; }
+
 /* Connect and settings. */
-form { max-width: 30rem; }
+form:not(.ask) { max-width: 30rem; }
 .connect { margin: 8vh auto 0; }
 form label, form .field { display: block; margin-top: 1.2rem; }
 form label b { display: block; font-weight: 600; margin-bottom: .3rem; }

@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from mela_company_desk.agent import loop
-from mela_company_desk.agent.loop import MAX_CALLS, ask
+from mela_company_desk.agent.loop import MAX_CALLS, Cancelled, ask
 from mela_company_desk.db.settings import DatabaseError
-from mela_company_desk.providers.base import ProviderError, ToolCall, Turn
+from mela_company_desk.providers.base import Exchange, ProviderError, ToolCall, Turn
 from mela_company_desk.tools.registry import Caller, Outcome
 
 SPEND = {"period": {"start_date": "2026-09-28", "end_date": "2026-12-28"},
@@ -25,8 +25,8 @@ class Model:
     def __init__(self, *turns):
         self.turns, self.said, self.got, self.system = list(turns), [], [], None
 
-    def start(self, system, question, tools):
-        self.system = system
+    def start(self, system, question, tools, previous=()):
+        self.system, self.question, self.previous = system, question, list(previous)
         return self
 
     def step(self):
@@ -47,7 +47,9 @@ class Tools:
         self.names, self.callers = names, []
 
     def tools(self, roles):
-        return [SimpleNamespace(name=n, description="", schema={}) for n in self.names]
+        return [SimpleNamespace(name=n, description="", schema={}, company="company_id",
+                                title=lambda language, n=n: f"{n} ({language})")
+                for n in self.names]
 
     def call(self, caller, name, arguments):
         self.callers.append(caller)
@@ -63,10 +65,10 @@ def put(folder, monkeypatch):
     monkeypatch.setattr(loop.audit, "record_question", lambda conn, **row: rows.append(row))
     db = SimpleNamespace(connect=lambda role: contextlib.nullcontext())
 
-    def put(*turns, question="How much did we spend with the supplier?", tools=None):
+    def put(*turns, question="How much did we spend with the supplier?", tools=None, **more):
         put.model, put.tools = Model(*turns), tools or Tools()
         return ask(question, config=config, db=db, registry=put.tools, provider=put.model,
-                   caller=Caller("test", language="it"))
+                   caller=Caller("test", language="it"), **more)
     put.rows = rows
     return put
 
@@ -180,3 +182,58 @@ def test_no_record_no_answer(put, monkeypatch):
     monkeypatch.setattr(loop.audit, "record_question", fail)
     with pytest.raises(DatabaseError):
         put(CALL, GOOD)
+
+
+# -- what somebody who waits is told -------------------------------------------
+
+
+def test_the_steps_in_order_and_no_text_before_the_check(put):
+    told = []
+    named = Tools(("find", "spend"))
+    named.call = lambda caller, name, arguments: Outcome(True, json.dumps(
+        {"companies": [{"company_id": 7, "company": "Test Supply"}]} if name == "find" else SPEND),
+        caller.request_id, 1)
+    find = Turn("", (ToolCall("a", "find", "{}"), ToolCall("b", "made up by me", "{}")), "calls")
+    spend = Turn("", (ToolCall("a", "spend", '{"company_id": 7}'),), "calls")
+    put(find, spend, WRONG, GOOD, tools=named, progress=told.append)
+    assert told == [
+        {"event": "thinking"}, {"event": "tool", "name": "find", "title": "find (en)"},
+        {"event": "thinking"},
+        {"event": "tool", "name": "spend", "title": "spend (en)", "company": "Test Supply"},
+        {"event": "thinking"}, {"event": "checking"}, {"event": "correcting"},
+        {"event": "checking"}]
+
+
+@pytest.mark.parametrize("at", range(5))
+def test_nobody_waits_any_more(put, at):
+    told = []
+
+    def progress(event):
+        told.append(event)
+        if len(told) > at:
+            raise Cancelled
+    with pytest.raises(Cancelled):
+        put(CALL, WRONG, GOOD, progress=progress)
+    [row] = put.rows
+    assert row["stop"] == "cancelled" and len(told) == at + 1
+    assert row["steps"] == [0, 1, 1, 2, 2][at]
+
+
+# -- a question that follows on others -----------------------------------------
+
+BEFORE = [Exchange("Did we spend more than 5000 EUR with the supplier?",
+                   "We spent 333.33 EUR with them on 2025-01-31.")]
+
+
+def test_what_it_follows_on_reaches_the_model(put):
+    put(CALL, GOOD, question="And 2025?", previous=BEFORE)
+    assert put.model.previous == BEFORE and "follows on" in put.model.system
+    assert "Answer in English" in put.model.system  # which the question alone does not show
+    put(CALL, GOOD)
+    assert "follows on" not in put.model.system
+
+
+def test_an_earlier_answer_vouches_for_nothing(put):
+    said = Turn("It was 333.33 EUR on 2025-01-31, which is not more than 5,000 EUR.")
+    found = put(CALL, said, said, previous=BEFORE)
+    assert (found.check.figures, found.check.dates) == (("333.33",), ("2025-01-31",))
