@@ -4,30 +4,34 @@ name: Desktop
 # kept with the run for two weeks, to try them. They are not signed yet, so
 # macOS and Windows warn before the first start.
 #
-# It only runs when something that ends up in the app has changed. The language
-# files belong to it: the app embeds them.
+# It only runs when somebody starts it, for one system or for all: compiling the
+# app three times is too long, and on macOS too expensive, for every push.
+# `make desktop-test` runs the same tests on any computer with Docker.
+#
+#     gh workflow run desktop.yml -f system=windows
 
 on:
-  push:
-    paths:
-      - "desktop/**"
-      - "src/mela_company_desk/i18n/**"
-      - ".github/workflows/desktop.yml"
-      - "Makefile"
-      - "pyproject.toml"
   workflow_dispatch:
+    inputs:
+      system:
+        description: Which system to test and package for
+        type: choice
+        options: [all, linux, macos, windows]
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.ref }}-${{ inputs.system }}
   cancel-in-progress: true
 
 jobs:
   linux:
     name: Linux
+    if: inputs.system == 'all' || inputs.system == 'linux'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v7
@@ -45,26 +49,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  package:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.runs-on }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # One app for Apple Silicon and Intel.
-          - name: macOS
-            runs-on: macos-latest
-            artifact: macos-universal
-            targets: aarch64-apple-darwin x86_64-apple-darwin
-            build: --target universal-apple-darwin
-            path: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-          - name: Windows
-            runs-on: windows-latest
-            artifact: windows-x64
-            targets: x86_64-pc-windows-msvc
-            build: ""
-            path: desktop/src-tauri/target/release/bundle/nsis/*.exe
+  # One app for Apple Silicon and Intel.
+  macos:
+    name: macOS
+    if: inputs.system == 'all' || inputs.system == 'macos'
+    runs-on: macos-latest
+    timeout-minutes: 20
 
     defaults:
       run:
@@ -78,18 +68,52 @@ jobs:
         run: |
           rustup toolchain install 1.100 --profile minimal
           rustup default 1.100
-          rustup target add ${{ matrix.targets }}
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Test
         run: cargo test --locked
 
       # The npm package is the same tool, already compiled.
       - name: Package
-        run: npx --yes @tauri-apps/cli@2.13.1 build ${{ matrix.build }} -- --locked
+        run: npx --yes @tauri-apps/cli@2.13.1 build --target universal-apple-darwin -- --locked
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.path }}
+          name: macos-universal
+          path: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows
+    if: inputs.system == 'all' || inputs.system == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop/src-tauri
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust
+        run: |
+          rustup toolchain install 1.100 --profile minimal
+          rustup default 1.100
+          rustup target add x86_64-pc-windows-msvc
+
+      - name: Test
+        run: cargo test --locked
+
+      # The npm package is the same tool, already compiled.
+      - name: Package
+        run: npx --yes @tauri-apps/cli@2.13.1 build -- --locked
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64
+          path: desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 14

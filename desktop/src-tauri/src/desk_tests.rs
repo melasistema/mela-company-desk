@@ -520,7 +520,9 @@ fn a_file_name_is_one_on_every_system() {
 #[test]
 fn the_app_has_the_version_of_the_server() {
     let project = include_str!("../../../pyproject.toml");
-    assert!(project.contains(&format!("\nversion = \"{}\"\n", env!("CARGO_PKG_VERSION"))));
+    let version = format!("version = \"{}\"", env!("CARGO_PKG_VERSION"));
+    // By line: Git on Windows may have given the file other line endings.
+    assert!(project.lines().any(|line| line == version));
 }
 
 #[tokio::test]

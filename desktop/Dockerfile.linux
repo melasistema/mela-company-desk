@@ -5,8 +5,18 @@ FROM rust:1.100-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
       file libayatana-appindicator3-dev libdbus-1-dev librsvg2-dev libwebkit2gtk-4.1-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
-RUN rustup component add clippy \
-    && cargo install tauri-cli --version 2.13.1 --locked \
-    && rm -rf /usr/local/cargo/registry
+RUN rustup component add clippy
+# Already compiled: from source it takes longer than everything else here together.
+RUN set -eu; \
+    case "$(uname -m)" in \
+      x86_64) sum=a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245 ;; \
+      aarch64) sum=2b90893a29fee1ea98a45220aac18fea5cd3ad3e01250269292942cf86a4e115 ;; \
+      *) echo "no tauri-cli for $(uname -m)" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/tauri.tgz "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-$(uname -m)-unknown-linux-gnu.tgz"; \
+    echo "$sum  /tmp/tauri.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/tauri.tgz -C /usr/local/cargo/bin cargo-tauri; \
+    rm /tmp/tauri.tgz; \
+    cargo tauri --version
 ENV CARGO_TARGET_DIR=/target
 WORKDIR /src/desktop/src-tauri

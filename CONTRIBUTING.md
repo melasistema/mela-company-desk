@@ -487,9 +487,16 @@ whether the app may read it, since an unsigned app is a new one each time.
   `make desktop-dev`, macOS shows them as from the Terminal.
 - **The icons** come from `desktop/src-tauri/icons/icon.svg`.
 
-The Desktop workflow on GitHub packages the app for macOS, Windows and Linux when a change to it is
-pushed, and keeps the packages for two weeks. They are not signed yet, so macOS and Windows warn before the
-first start. On macOS it is allowed under System Settings, Privacy & Security.
+The Desktop workflow on GitHub tests and packages the app for macOS, Windows and Linux, and keeps the
+packages for two weeks. It takes minutes that may have to be paid for, so it only runs when somebody
+starts it, for one system or for all:
+
+```bash
+gh workflow run desktop.yml -f system=windows   # or macos, linux, all
+```
+
+The packages are not signed yet, so macOS and Windows warn before the first start. On macOS it is allowed
+under System Settings, Privacy & Security.
 
 ### Starters
 
@@ -572,7 +579,8 @@ else, and CI runs the same script over a pull request. The scopes:
 A release is a tag. Bump the version in `pyproject.toml`,
 `src/mela_company_desk/__init__.py`, and `Cargo.toml` and `Cargo.lock` in
 `desktop/src-tauri/`, head the CHANGELOG section with it in your
-own words, then:
+own words. If the desktop app has changed, run the Desktop workflow for all
+systems before the tag. Then:
 
 ```bash
 git commit -am "chore(release): 0.2.0"
