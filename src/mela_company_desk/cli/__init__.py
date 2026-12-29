@@ -117,6 +117,8 @@ def _parser() -> argparse.ArgumentParser:
     which.add_argument("--all", action="store_true", help="every enabled connector")
     run.add_argument("--full", action="store_true",
                      help="read everything again, and note which records are gone")
+    run.add_argument("--renew-demo", action="store_true",
+                     help="take out the demo e-invoices that `config demo-files` has replaced")
     run.set_defaults(run=_sync)
 
     plan = commands.add_parser(
@@ -337,7 +339,7 @@ def _demo_files(args: argparse.Namespace) -> int:
     # Only where roles.yaml looks for them, and never on a share.
     wanted = said and config.resolve(said.path).resolve() == (folder / "data/documents").resolve()
     try:
-        count = files.write(
+        written = files.write(
             folder / "data", as_of, build_documents(as_of, config.knowledge) if wanted else None)
     except files.NotOurs as e:
         _error(str(e))
@@ -345,7 +347,10 @@ def _demo_files(args: argparse.Namespace) -> int:
     except OSError as e:
         _error(f"cannot write to {folder / 'data'} ({e.strerror})")
         return 1
-    print(f"{folder / 'data'}: {count} demo files, up to {as_of}")
+    print(f"{folder / 'data'}: {written.files} demo files, up to {as_of}")
+    if written.replaced:
+        print("They replace e-invoices with other dates and numbers. If those were synced, take "
+              "them out,\nor they count twice: mela-company-desk sync --all --renew-demo")
     return 0
 
 
@@ -435,7 +440,8 @@ def _sync(args: argparse.Namespace) -> int:
         db = database()
         check(db)
         for name in names:
-            result = sync(db, config.connectors[name], Setting(config.company, folder), args.full)
+            result = sync(db, config.connectors[name], Setting(config.company, folder), args.full,
+                          args.renew_demo)
             _report(result)
             failed = failed or result.error is not None
         # Also after a failure: what the last good sync left in staging is still there.

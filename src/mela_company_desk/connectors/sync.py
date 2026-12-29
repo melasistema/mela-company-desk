@@ -16,8 +16,9 @@ from typing import Any
 
 import psycopg
 
-from ..config.connectors import ConnectorBase
+from ..config.connectors import ConnectorBase, EinvoiceConnector
 from ..db.settings import Database, DatabaseError
+from ..demo.dataset import VAT_IDS
 from . import staging
 from .base import Connector, NotRead, RawRecord, Setting, SourceError, StagingRow, Watermark
 from .registry import connector as make
@@ -48,13 +49,17 @@ class Result:
     recorded: bool = True
 
 
-def sync(db: Database, settings: ConnectorBase, setting: Setting, full: bool = False) -> Result:
+def sync(db: Database, settings: ConnectorBase, setting: Setting, full: bool = False,
+         renew_demo: bool = False) -> Result:
     """One run. A source that cannot be read is a result with an ``error``; only trouble with
-    our own database raises :class:`DatabaseError`."""
+    our own database raises :class:`DatabaseError`.
+
+    ``renew_demo`` takes out the e-invoices of the demo company that its files no longer hold.
+    """
     result = Result(settings.name)
     try:
         with db.connect("staging_writer") as conn, db.connect("audit_writer") as audit:
-            _Run(conn, audit, settings, setting, full, result).run()
+            _Run(conn, audit, settings, setting, full, renew_demo, result).run()
     except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn,
             psycopg.errors.InvalidSchemaName):
         raise DatabaseError(
@@ -66,10 +71,12 @@ def sync(db: Database, settings: ConnectorBase, setting: Setting, full: bool = F
 
 class _Run:
     def __init__(self, conn: psycopg.Connection, audit: psycopg.Connection,
-                 settings: ConnectorBase, setting: Setting, full: bool, result: Result) -> None:
+                 settings: ConnectorBase, setting: Setting, full: bool,
+                 renew_demo: bool, result: Result) -> None:
         self.conn, self.audit = conn, audit
         self.settings, self.setting = settings, setting
         self.full, self.result = full, result
+        self.renew_demo = renew_demo and isinstance(settings, EinvoiceConnector)
         self.id = uuid.uuid4().hex
         #: Entity → the id of its row in the audit.
         self.rows: dict[str, int] = {}
@@ -98,10 +105,11 @@ class _Run:
         try:
             rows = self._collect(source)
             with self.conn.transaction():
+                gone = self._delete_old_demo(rows) if self.renew_demo else {}
                 changed = staging.write(
                     self.conn, name, self.id, self.full, rows, self.result.rejected)
             for entity, count in changed.items():
-                self.result.counts[entity].changed = count
+                self.result.counts[entity].changed = count + gone.get(entity, 0)
             self._finish(self._next(source))
         except SourceError as e:
             self._fail(str(e))
@@ -192,6 +200,22 @@ class _Run:
                 self.refused.setdefault(entity, set()).add(error.source_id)
         # Skipped ones are kept as well, so that a full run does not take them for missing.
         self.result.rejected.append(Rejected(entity, origin, error, mark))
+
+    def _delete_old_demo(self, rows: dict[str, dict[str, Placed]]) -> dict[str, int]:
+        """Demo files made on another day hold other e-invoices. A real one is never deleted,
+        whatever happened to its file, so this refuses all but the demo company."""
+        if any(not r.error.skipped for r in self.result.rejected):
+            raise SourceError("with --renew-demo every file has to be readable")
+        read = {placed.row.values.get("vat_id") for placed in rows["companies"].values()}
+        held = staging.vat_ids(self.conn, self.settings.name)
+        for where, found in (("the files hold", read), ("staging holds", held)):
+            if found - VAT_IDS:
+                raise SourceError(f"--renew-demo is only for the demo company, and {where} "
+                                  "e-invoices of others")
+        # With no invoice at all in the files there is nothing to go by.
+        if not rows["invoices"]:
+            return {}
+        return staging.delete_others(self.conn, self.settings.name, rows)
 
     # -- the audit ------------------------------------------------------------
 

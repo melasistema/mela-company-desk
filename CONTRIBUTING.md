@@ -84,8 +84,18 @@ docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files
 mela-company-desk config demo-files      # the same, from the virtualenv
 ```
 
-Run it again for dates up to today. It replaces the files it wrote before, and
-stops if `data/erp/`, `data/einvoices/` or `data/documents/` holds any other.
+Run it again for dates up to today, and then sync with `--renew-demo`:
+
+```bash
+docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files
+docker compose exec app mela-company-desk sync --all --renew-demo
+```
+
+`demo-files` replaces the files it wrote before, and stops if `data/erp/`, `data/einvoices/` or
+`data/documents/` holds any other. The new e-invoices have other dates and numbers. A sync never
+removes an e-invoice, because a real one still exists when its file is gone, so without the
+option the old ones would count as well. The option refuses to run if any e-invoice, in the
+files or in staging, is from a company that is not of the demo.
 
 `sync` reads them into the `staging` schema, one table per connector and entity.
 

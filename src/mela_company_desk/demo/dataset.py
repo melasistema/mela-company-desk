@@ -172,6 +172,10 @@ def _vat_id(company: Company) -> str | None:
     return f"DE{n:09}" if company.country == "DE" else None
 
 
+#: No real company has one of these: their check digits can never be valid.
+VAT_IDS = frozenset(number for company in COMPANIES if (number := _vat_id(company)))
+
+
 def _iban(company: Company) -> str | None:
     code = _SHARED_IBAN.get(company.code, company.code)
     n = next(i for i, c in enumerate(COMPANIES, 1) if c.code == code)

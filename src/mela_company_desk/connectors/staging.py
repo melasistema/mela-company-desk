@@ -38,7 +38,7 @@ def write(conn: psycopg.Connection, connector: str, run_id: str, full: bool,
           rows: Mapping[str, Mapping[str, Placed]],
           rejected: Sequence[Rejected]) -> dict[str, int]:
     """Brings the tables up to date, inside the caller's transaction. Returns the number of
-    rows that changed, per entity. Nothing is ever deleted."""
+    rows that changed, per entity. Nothing is deleted here."""
     _write_rejected(conn, connector, run_id, rejected)
     return {entity: _write(conn, f"{connector}_{entity}", entity, full, found,
                            [r for r in rejected if r.entity == entity])
@@ -48,11 +48,36 @@ def write(conn: psycopg.Connection, connector: str, run_id: str, full: bool,
 def has_rows(conn: psycopg.Connection, connector: str, entity: str) -> bool:
     """Whether earlier syncs found any that are still there."""
     name = f"{connector}_{entity}"
-    if conn.execute("SELECT FROM pg_tables WHERE schemaname = 'staging' AND tablename = %s",
-                    (name,)).fetchone() is None:
+    if not _exists(conn, name):
         return False
     return conn.execute(sql.SQL("SELECT FROM {} WHERE missing_since IS NULL LIMIT 1").format(
         sql.Identifier("staging", name))).fetchone() is not None
+
+
+def vat_ids(conn: psycopg.Connection, connector: str) -> set[str | None]:
+    """The VAT numbers of all companies in the tables of an e-invoice connector. None stands for
+    a company without one, and for one that only an invoice names."""
+    companies, invoices = (f"{connector}_{entity}" for entity in ("companies", "invoices"))
+    if not _exists(conn, companies) or not _exists(conn, invoices):
+        return set()
+    return {number for (number,) in conn.execute(sql.SQL(
+        "SELECT DISTINCT c.vat_id FROM {} c FULL JOIN {} i ON i.company = c.source_id").format(
+            sql.Identifier("staging", companies), sql.Identifier("staging", invoices)))}
+
+
+def delete_others(conn: psycopg.Connection, connector: str,
+                  rows: Mapping[str, Mapping[str, Placed]]) -> dict[str, int]:
+    """Deletes what is not among these rows, and returns how many, per entity. Only for demo
+    data: see ``sync --renew-demo``."""
+    return {entity: conn.execute(
+                sql.SQL("DELETE FROM {} WHERE source_id <> ALL(%s)").format(
+                    sql.Identifier("staging", f"{connector}_{entity}")), (list(found),)).rowcount
+            for entity, found in rows.items() if _exists(conn, f"{connector}_{entity}")}
+
+
+def _exists(conn: psycopg.Connection, name: str) -> bool:
+    return conn.execute("SELECT FROM pg_tables WHERE schemaname = 'staging' AND tablename = %s",
+                        (name,)).fetchone() is not None
 
 
 def _write(conn: psycopg.Connection, name: str, entity: str, full: bool,

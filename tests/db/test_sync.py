@@ -3,17 +3,19 @@
 import os
 import re
 import shutil
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 import yaml
-from conftest import DAY
+from conftest import DAY, Env
 from psycopg.conninfo import make_conninfo
 
 from mela_company_desk.config.connectors import ConnectorBase
 from mela_company_desk.connectors import registry
 from mela_company_desk.connectors.base import RawRecord, SourceInfo, StagingRow
 from mela_company_desk.db.canonical import ENTITIES
+from mela_company_desk.db.migrate import migrate
 from mela_company_desk.demo.dataset import build
 from mela_company_desk.demo.files import in_erp, with_einvoice, write
 
@@ -286,3 +288,105 @@ def test_a_field_added_to_the_model_later(env):
         ("Bergamo",)]
 
 
+# -- demo files made again on another day -------------------------------------
+
+#: Every invoice as a person sees it, without ids, which differ between two databases.
+INVOICES = """
+    SELECT c.name, i.direction, i.doc_type, i.number, i.invoice_date, i.net, i.vat, i.gross,
+           (SELECT count(*) FROM core.invoice_lines l WHERE l.invoice_id = i.id),
+           (SELECT array_agg(s.source ORDER BY s.source) FROM core.invoice_source_ids s
+            WHERE s.invoice_id = i.id)
+    FROM core.invoices i JOIN core.companies c ON c.id = i.company_id ORDER BY 1, 2, 3, 4, 5, 10"""
+RECEIVED = "SELECT count(*), sum(net) FROM core.invoices WHERE direction = 'received'"
+
+
+def core(env, query):
+    with env.db.connect() as conn:
+        return conn.execute(query).fetchall()
+
+
+def test_demo_files_of_another_day(env, scratch, monkeypatch, capsys):
+    env.sync()
+    write(env.root / "data", DAY + timedelta(days=1))
+    env.sync()
+    doubled = core(env, RECEIVED)
+    out = env.sync("--all", "--renew-demo").out
+    assert re.search(r"core: .* invoices, .*[1-9]\d* removed", out)
+    renewed, received = core(env, INVOICES), core(env, RECEIVED)
+    held = env.rows("SELECT count(*) FROM staging.sdi_invoices")
+    # The run says how many it took out.
+    assert env.last("sdi")["invoices"][2] > 0
+
+    fresh = Env(scratch(), env.root, capsys)
+    migrate(fresh.db)
+    monkeypatch.setenv("DATABASE_URL", make_conninfo(**fresh.db.params))
+    fresh.sync()
+    assert renewed == core(fresh, INVOICES)
+    assert held == fresh.rows("SELECT count(*) FROM staging.sdi_invoices")
+    # Without the option there were more, or this test shows nothing.
+    assert doubled[0][0] > received[0][0] and doubled[0][1] > received[0][1]
+
+
+def test_renewing_in_one_step_and_again(env):
+    env.sync()
+    write(env.root / "data", DAY + timedelta(days=1))
+    env.sync("--all", "--renew-demo")
+    before = env.state()
+    out = env.sync("--all", "--renew-demo").out
+    assert not re.search(r"\b[1-9]\d* (changed|removed)", out)
+    assert env.state() == before
+
+
+def another_seller(env):
+    path = sorted((env.root / "data/einvoices").iterdir())[0]
+    number = path.name[2:13]
+    path.write_text(path.read_text().replace(number, "01234567890"))
+
+
+def another_in_staging(env):
+    with env.db.connect("staging_writer") as conn:
+        conn.execute("UPDATE staging.sdi_companies SET vat_id = 'IT01234567890' WHERE source_id "
+                     "= (SELECT min(source_id) FROM staging.sdi_companies)")
+
+
+def one_without_a_number(env):
+    with env.db.connect("staging_writer") as conn:
+        conn.execute("UPDATE staging.sdi_companies SET vat_id = NULL WHERE source_id "
+                     "= (SELECT min(source_id) FROM staging.sdi_companies)")
+
+
+def an_invoice_of_nobody(env):
+    with env.db.connect("staging_writer") as conn:
+        conn.execute("DELETE FROM staging.sdi_companies WHERE source_id "
+                     "= (SELECT min(source_id) FROM staging.sdi_companies)")
+
+
+def unreadable(env):
+    sorted((env.root / "data/einvoices").iterdir())[0].write_text("<broken")
+
+
+def empty(env):
+    for path in (env.root / "data/einvoices").iterdir():
+        path.unlink()
+
+
+@pytest.mark.parametrize(("damage", "message"), [
+    (another_seller, "the files hold e-invoices of others"),
+    (another_in_staging, "staging holds e-invoices of others"),
+    (one_without_a_number, "staging holds e-invoices of others"),
+    (an_invoice_of_nobody, "staging holds e-invoices of others"),
+    (unreadable, "every file has to be readable"),
+    (empty, "no .xml or .p7m file"),
+])
+def test_only_the_demo_is_ever_renewed(env, damage, message):
+    env.sync()
+    write(env.root / "data", DAY + timedelta(days=1))
+    damage(env)
+    before, loaded = env.state(), core(env, INVOICES)
+    err = env.sync("sdi", "--renew-demo", code=1).err
+    assert message in err and "nothing of it was changed" in err
+    assert "01234567890" not in err
+    assert env.state() == before
+    assert {run[0] for run in env.last("sdi").values()} == {"failed"}
+    if not message.startswith("staging"):  # else the load follows what the test did to it
+        assert core(env, INVOICES) == loaded

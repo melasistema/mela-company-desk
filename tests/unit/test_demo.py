@@ -9,7 +9,7 @@ from conftest import VALID
 
 from mela_company_desk.cli import main
 from mela_company_desk.db.canonical import ENTITIES
-from mela_company_desk.demo.dataset import build
+from mela_company_desk.demo.dataset import VAT_IDS, build
 from mela_company_desk.demo.files import MANIFEST
 
 # The day must not matter: a leap day, both ends of a year, every day of a week.
@@ -175,6 +175,27 @@ def test_a_run_that_stopped_halfway_can_be_repeated(root):
     generate(root)
     assert contents(root) == full
     assert len((root / "data" / MANIFEST).read_text().splitlines()) == 48
+
+
+def test_it_says_when_the_old_einvoices_have_to_go(root, capsys):
+    def hint(day):
+        generate(root, "--as-of", day)
+        return "sync --all --renew-demo" in capsys.readouterr().out
+
+    assert not hint("2026-12-28")  # the first run
+    assert not hint("2026-12-28")
+    assert hint("2026-12-29")
+    assert not hint("2026-12-29")
+
+
+def test_the_vat_numbers_of_the_demo(data):
+    found = {row["vat_id"] for row in data["companies"]} - {None}
+    assert found == VAT_IDS
+    for number in found:
+        if number.startswith("IT"):
+            digits = [int(d) for d in number[2:]]
+            total = sum(digits[::2]) + sum(sum(divmod(2 * d, 10)) for d in digits[1::2])
+            assert total % 10 != 0, number  # so it can be nobody's
 
 
 def test_demo_files_need_a_config_folder(tmp_path, capsys):

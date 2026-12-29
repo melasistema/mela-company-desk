@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -75,9 +76,15 @@ class NotOurs(Exception):
     """The folder holds files that this generator did not write."""
 
 
-def write(folder: Path, as_of: date, documents: Mapping[str, bytes] | None = None) -> int:
-    """Writes ``erp/``, ``einvoices/`` and ``documents/`` into the folder, and returns the number of
-    files.
+@dataclass(frozen=True)
+class Written:
+    files: int
+    #: Whether e-invoices of an earlier run are gone. A sync would keep them beside the new ones.
+    replaced: bool
+
+
+def write(folder: Path, as_of: date, documents: Mapping[str, bytes] | None = None) -> Written:
+    """Writes ``erp/``, ``einvoices/`` and ``documents/`` into the folder.
 
     The files of an earlier run are replaced. If there are any others, nothing is written: they
     may be a company's own, and invented invoices must not end up among them.
@@ -98,6 +105,8 @@ def write(folder: Path, as_of: date, documents: Mapping[str, bytes] | None = Non
         raise NotOurs(f"{folder} holds files that are not demo files, such as {others[0]}; "
                       "nothing was written")
 
+    replaced = any((folder / name).read_bytes() not in files.values()
+                   for name in present if name.startswith("einvoices/"))
     folder.mkdir(parents=True, exist_ok=True)
     # Before the files, so that a run that stops halfway can be repeated.
     _list(manifest, present | set(files))
@@ -107,7 +116,7 @@ def write(folder: Path, as_of: date, documents: Mapping[str, bytes] | None = Non
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(content)
     _list(manifest, set(files))
-    return len(files)
+    return Written(len(files), replaced)
 
 
 def in_erp(data: Dataset) -> Dataset:

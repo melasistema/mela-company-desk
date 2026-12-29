@@ -176,3 +176,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   files it did not write.
 - A Docker setup with PostgreSQL, pgvector and the application. One image
   serves every company: the config folder is mounted, read-only.
+
+### Fixed
+
+- Demo files made again on another day no longer count twice. Their e-invoices have
+  other dates and numbers, and those of the earlier run stayed beside them.
+  `sync --renew-demo` takes out what the files no longer hold, and `config demo-files`
+  says when to use it. It works for the demo company only: a real e-invoice is never
+  removed.
