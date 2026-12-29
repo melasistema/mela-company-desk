@@ -135,7 +135,8 @@ With `watermark`, a sync asks only for what changed since the last one. Some thi
 
 ### Syncing on a schedule
 
-The container `scheduler` runs each enabled connector at its `schedule`, and loads what changed.
+The container `scheduler` runs each enabled connector at its `schedule`, and loads what changed. After
+that it sends the alert, if it is time.
 
 ```bash
 docker compose logs -f scheduler
@@ -147,6 +148,29 @@ docker compose stop scheduler                                     # to sync by h
 What is due follows from the runs in `audit.sync_runs`, so a missed run is made up for once after a
 restart. A failed one is tried again after 15, 30 and 60 minutes. A database with the data of
 `db seed` is left alone, and it says so in its log.
+
+### Checks and the alert
+
+Two tools look for what a person should check, `invoice_checks` and `company_checks`: an invoice that
+came twice, more billed than the order, an order that is missing, a bank account that two companies
+share, a company that one system has twice. They are leads and no proof, and change nothing.
+
+The `alert` of `schedules.yaml` sends the duplicates, the shared accounts and the documents due for
+review to the webhooks of `notify.yaml`, each once and again after `remind_days`. No model is involved.
+It needs the address of an incoming webhook of Slack, Mattermost or Google Chat in `.env`, and `roles`:
+the message has only what somebody with those roles may see.
+
+```bash
+docker compose exec app mela-company-desk alert --dry-run       # what it would send
+docker compose exec app mela-company-desk alert                 # send it now
+docker compose exec app mela-company-desk alert list            # what the checks find, by reference
+docker compose exec app mela-company-desk alert checked iban:5-9 --by NAME    # it is fine
+docker compose exec app mela-company-desk alert reopen iban:5-9
+```
+
+What was sent is in `audit.notices`, by ids and without names. A webhook that is down gets its message
+at the next try, and does not hold up the others. What people checked is only in `reports.decisions`,
+so a backup has to include the database.
 
 ### One company, one invoice
 

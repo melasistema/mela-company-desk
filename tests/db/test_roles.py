@@ -41,6 +41,10 @@ def rows(db):
     ("audit_writer", RUN),
     ("audit_writer", "SELECT connector, status, finished_at FROM audit.sync_runs"),
     ("audit_writer", "SELECT status, finished_at FROM audit.load_runs"),
+    ("audit_writer", "INSERT INTO audit.job_runs (job) VALUES ('alert')"),
+    ("audit_writer", "SELECT finding, what FROM audit.notices"),
+    ("core_writer", "INSERT INTO reports.decisions (finding, fine) VALUES ('iban:1-2', false)"),
+    ("tool_reader", "SELECT * FROM reports.decisions"),
 ])
 def test_may(db, role, statement):
     with db.connect(role) as conn:
@@ -72,6 +76,13 @@ def test_may(db, role, statement):
     ("audit_writer", "UPDATE audit.sync_runs SET connector = 'other'"),
     ("audit_writer", "SELECT * FROM core.companies"),
     ("doc_reader", "SELECT * FROM core.invoices"),
+    # What was sent, and what people said, is only added to.
+    ("audit_writer", "DELETE FROM audit.notices"),
+    ("audit_writer", "UPDATE audit.notices SET what = 'gone'"),
+    ("audit_writer", "SELECT error FROM audit.job_runs"),
+    ("core_writer", "DELETE FROM reports.decisions"),
+    ("core_writer", "UPDATE reports.decisions SET fine = true"),
+    ("tool_reader", "SELECT * FROM audit.notices"),
     ("doc_writer", COMPANY),
 ])
 def test_may_not(db, role, statement):
@@ -83,6 +94,7 @@ def test_may_not(db, role, statement):
     COMPANY,
     "UPDATE core.companies SET name = 'x'",
     "TRUNCATE core.payments",
+    "INSERT INTO reports.decisions (finding, fine) VALUES ('iban:1-2', true)",
     "CREATE TABLE core.mine (id int)",
     "CREATE TABLE public.mine (id int)",
     "CREATE TEMP TABLE mine (id int)",

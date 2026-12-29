@@ -99,6 +99,17 @@ columns:                    # le intestazioni degli elenchi
   change: Variazione
   change_pct: Variazione %
   to_do: Da fare
+  finding: Riferimento
+  issue: Motivo
+  other_number: Altra fattura
+  other_date: Data dell'altra
+  order_net: Ordine, imponibile
+  billed_net: Fatturato, imponibile
+  over_by: Oltre l'ordine
+  other_companies: Altre aziende
+  iban: Conto bancario
+  system: Sistema
+  records: Anagrafiche
 texts:
   app.connect: "Connetti"
   app.connect_title: "Connettiti alla tua azienda"
@@ -219,6 +230,8 @@ texts:
   tool.get_document: "Lettura di un documento"
   tool.list_documents: "Elenco dei documenti"
   tool.knowledge_review: "Documenti da rivedere"
+  tool.invoice_checks: "Fatture da controllare"
+  tool.company_checks: "Aziende da controllare"
   common.all_suppliers: "Tutti i fornitori"
   common.and: " e "
   common.yes: "sì"
@@ -274,6 +287,36 @@ texts:
   review.no_version: "Non ha una versione."
   review.no_valid_from: "Non dice da quando è valido."
   review.no_review_by: "Non ha una data per la prossima revisione."
+  value.possible_duplicate: "Possibile doppione"
+  value.above_order: "Oltre l'ordine"
+  value.without_order: "Senza ordine"
+  value.shared_iban: "Conto bancario in comune"
+  value.double_record: "Due volte in un sistema"
+  check.possible_duplicate: >-
+    Stesso fornitore e stessi importi, due volte in pochi giorni o con lo stesso numero. Confrontate le
+    due fatture prima di pagare, e chiedete al fornitore se sono giuste entrambe.
+  check.both_paid: >-
+    Stesso fornitore e stessi importi, e sono pagate entrambe. Se la fornitura è una sola, chiedete la
+    restituzione di un pagamento.
+  check.above_order: "Le fatture di questo ordine superano l'ordine. Chiedete a chi ha ordinato se è giusto."
+  check.without_order: "Le fatture di questo fornitore di solito hanno un ordine. Chiedete chi ha ordinato."
+  check.shared_iban: >-
+    Aziende diverse con lo stesso conto bancario. Può essere giusto in un gruppo, un errore di
+    inserimento o una frode. Chiedete al fornitore, a un numero che avevate già, prima del prossimo pagamento.
+  check.double_record: >-
+    Un'azienda ha più anagrafiche in questo sistema. Se non sono una da fornitore e una da cliente,
+    unitele lì.
+  alert.head: "{company}: segnalazioni del {date}"
+  alert.duplicate_invoice: "Possibili fatture doppie"
+  alert.shared_iban: "Aziende con lo stesso conto bancario"
+  alert.knowledge_overdue: "Documenti da rivedere"
+  alert.new: "nuova"
+  alert.again: "ancora aperta"
+  alert.duplicate_line: "{company}: {number} del {date} e {other} del {other_date}, {gross} {currency} lordi ciascuna"
+  alert.iban_line: "{companies} ({iban})"
+  alert.more: "e altre {count}"
+  alert.gone: "Non più rilevate: {kinds}."
+  alert.stale: "{source}: è saltata una sincronizzazione. I dati sono del {time}."
   register.no_register: "Questa cartella non ha ancora un registro."
   register.unreadable: "Il registro non si apre. Vale ancora ciò che diceva prima."
   register.no_file_column: "Il registro non ha una colonna per il file. Vale ancora ciò che diceva prima."
@@ -321,6 +364,9 @@ texts:
     Alcune di queste fatture sono state pagate anche in un'altra valuta. Quel pagamento
     qui non è detratto.
   note.no_payments: "Non risultano pagamenti registrati, quindi non si sa se una fattura è pagata."
+  note.leads: "Sono indizi da controllare, non la prova che qualcosa sia sbagliato."
+  note.nothing_found: "I controlli non hanno trovato nulla."
+  note.checked: "Escluse, perché qualcuno le ha controllate e ha detto che vanno bene: {count}."
   value.invoice: "Fattura"
   value.credit_note: "Nota di credito"
   value.received: "Ricevuta"

@@ -178,6 +178,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Docker setup with PostgreSQL, pgvector and the application. One image
   serves every company: the config folder is mounted, read-only.
 
+- Checks find what a person should look at: an invoice that came twice, more billed than the order,
+  a missing order, a bank account shared by two companies, a company that one system has twice.
+  They are lists behind buttons, and the assistant can use them. An amount that comes regularly,
+  such as a monthly fee, is not taken for a duplicate, and neither is an invoice that a credit
+  note has cancelled.
+- A nightly alert sends possible duplicates, shared bank accounts and documents due for review to a chat
+  (Slack, Mattermost, Google Chat). Each is sent once, again after `remind_days`, and once more
+  when it is no longer found. It uses no AI model. `mela-company-desk alert --dry-run` shows what
+  it would send, and `alert checked` records that somebody looked at a finding and it is fine.
+- Each webhook of `notify.yaml` now needs `roles`, and its messages have only what those roles may
+  see. `db migrate` has to run again.
+
 ### Fixed
 
 - Demo files made again on another day no longer count twice. Their e-invoices have

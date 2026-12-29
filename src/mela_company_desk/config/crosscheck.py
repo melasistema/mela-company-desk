@@ -22,6 +22,7 @@ from .connectors import (
 from .errors import Problem, suggestion
 from .loader import Config
 from .metrics import Metric
+from .notify import CHECKS
 
 #: The metrics that built-in tools read: the direction of their invoices, and those tools.
 BUILT_ON = {
@@ -46,6 +47,7 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
         *_identity(config, connectors),
         *_providers(config),
         *_languages(config),
+        *_webhooks(config),
         *_roles(config, tools | NAMES),
         *_documents(config),
         *_tools(config, NAMES),
@@ -312,6 +314,44 @@ def _languages(config: Config) -> Iterator[Problem]:
             if language not in config.company.languages:
                 yield Problem(file, path,
                               f'"{language}" is not one of the languages in company.yaml')
+
+
+def _webhooks(config: Config) -> Iterator[Problem]:
+    from ..tools.documents import TOOLS
+
+    hooks = config.notify.webhooks if config.notify else []
+    if config.schedules and config.schedules.alert and not hooks and not (
+            config.dir / "notify.yaml").is_file():
+        yield Problem("schedules.yaml", "alert",
+                      "there is no notify.yaml with a webhook, so it has nowhere to send to",
+                      "warning")
+    disabled = config.instructions.tools.disabled if config.instructions else []
+    documents = {tool.name for tool in TOOLS}
+    for i, hook in enumerate(hooks):
+        parts = urlsplit(hook.url.get_secret_value())
+        if parts.scheme == "http" and parts.hostname not in _HERE:
+            yield Problem("notify.yaml", f"webhooks[{i}].url", "is http and not https, so its "
+                          "messages can be read on the way", "warning")
+        if config.roles is None:
+            continue
+        known = config.roles.names()
+        for role in hook.roles:
+            if known and role not in known:
+                yield Problem("notify.yaml", f"webhooks[{i}].roles",
+                              _unknown("role", role, known) + " in roles.yaml")
+        roles = frozenset(hook.roles)
+        for event in hook.events:
+            tool = CHECKS[event]
+            why = None
+            if tool in disabled:
+                why = f"{tool} is disabled in instructions.yaml"
+            elif not config.roles.may_use(tool, roles):
+                why = f"its roles may not use {tool}"
+            elif tool in documents and not (config.knowledge and config.roles.may_read(roles)):
+                why = "there are no reference documents that its roles may read"
+            if why:
+                yield Problem("notify.yaml", f"webhooks[{i}].events",
+                              f"{event} is never sent: {why}", "warning")
 
 
 def _roles(config: Config, tools: set[str]) -> Iterator[Problem]:

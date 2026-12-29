@@ -103,14 +103,15 @@ def _insert(conn: psycopg.Connection, data: Dataset) -> None:
         ids["companies"][row["source_id"]] = new[0]
 
     with conn.cursor() as cur:
-        links = [("companies", code, code) for code in ids["companies"]]
-        links += [("accounts", str(row["source_id"]), row["company"])
+        links = [("companies", row["source_id"], row["source_id"], row["iban"])
+                 for row in data["companies"]]
+        links += [("accounts", row["source_id"], row["company"], None)
                   for row in data["accounts"]]
         cur.executemany(
-            "INSERT INTO core.company_source_ids (source, entity, source_id, company_id) "
-            "VALUES (%s, %s, %s, %s)",
-            [(SOURCE, entity, source_id, ids["companies"][company])
-             for entity, source_id, company in links])
+            "INSERT INTO core.company_source_ids (source, entity, source_id, company_id, "
+            "iban) VALUES (%s, %s, %s, %s, %s)",
+            [(SOURCE, entity, source_id, ids["companies"][company], iban)
+             for entity, source_id, company, iban in links])
 
         for entity in _TABLES:
             model = ENTITIES[entity]

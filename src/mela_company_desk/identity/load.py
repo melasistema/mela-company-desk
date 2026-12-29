@@ -393,8 +393,8 @@ class _Load:
 
     def _companies(self, resolved: Resolved) -> set[int]:
         current = {Key(*row[:3]): row[3:] for row in self.conn.execute(
-            "SELECT source, entity, source_id, company_id, matched_by, confidence::float8 "
-            "FROM core.company_source_ids")}
+            "SELECT source, entity, source_id, company_id, matched_by, confidence::float8, "
+            "iban FROM core.company_source_ids")}
         ranks = {key: self._rank(key) for group in resolved.groups for key in group}
         ids = keep_ids(resolved.groups, {key: row[0] for key, row in current.items()}, ranks)
         rows = [self._golden(sorted(group, key=ranks.__getitem__)) for group in resolved.groups]
@@ -405,9 +405,10 @@ class _Load:
             for key in group:
                 self.company_of[key] = id
                 why = resolved.reasons.get(key)
-                links[key] = (id, why.reason if why else None, _confidence(why))
+                links[key] = (id, why.reason if why else None, _confidence(why),
+                              normalize.iban(self._row(key).get("iban")))
         _sync_links(self.conn, "company_source_ids", ("source", "entity", "source_id"),
-                    ("company_id", "matched_by", "confidence"), current, links)
+                    ("company_id", "matched_by", "confidence", "iban"), current, links)
         self.result.joined["companies"] = sum(len(g) > 1 for g in resolved.groups)
         return stale
 

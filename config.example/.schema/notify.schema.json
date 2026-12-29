@@ -1,15 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
-    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
-      "items": {
-        "enum": [
-          "en",
-          "it"
-        ],
-        "type": "string"
-      },
-      "type": "array"
+    "RoleList": {
+      "$ref": "#/$defs/mela_company_desk__config__base__UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1___1",
+      "minItems": 1
     },
     "UniqueList_Literal__duplicate_invoice____shared_iban____knowledge_overdue____MinLen_min_length_1_": {
       "items": {
@@ -30,10 +24,13 @@
           "title": "Url",
           "type": "string"
         },
+        "roles": {
+          "$ref": "#/$defs/RoleList"
+        },
         "languages": {
           "anyOf": [
             {
-              "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
+              "$ref": "#/$defs/mela_company_desk__config__base__UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1___2",
               "minItems": 1
             },
             {
@@ -49,10 +46,28 @@
       },
       "required": [
         "url",
+        "roles",
         "events"
       ],
       "title": "Webhook",
       "type": "object"
+    },
+    "mela_company_desk__config__base__UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1___1": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "mela_company_desk__config__base__UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1___2": {
+      "items": {
+        "enum": [
+          "en",
+          "it"
+        ],
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "additionalProperties": false,

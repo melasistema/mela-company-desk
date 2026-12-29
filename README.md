@@ -75,7 +75,9 @@ not in a count, not in an answer of the AI.
 
 **Work on its own.** A Monday briefing for management, a nightly alert for
 duplicate invoices and bank accounts shared by two companies, and reminders
-when curated documents are due for review.
+when curated documents are due for review. The alert says a thing once and not every
+night, a monthly fee is no duplicate to it, and a chat channel is told only what its
+people may see.
 
 **In your language.** English and Italian from the start, with numbers
 written the way each language writes them. Another language is one more file to

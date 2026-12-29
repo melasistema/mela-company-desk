@@ -282,6 +282,9 @@ CASES = [
     # notify.yaml
     ("notify.yaml", ("webhooks", 0, "events", ["shared_ibans"]), "webhooks[0].events[0]",
      'did you mean "shared_iban"?'),
+    ("notify.yaml", ("webhooks", 0, "roles", ["managment"]), "webhooks[0].roles", "management"),
+    ("notify.yaml", ("webhooks", 0, "roles", []), "webhooks[0].roles", "at least 1"),
+    ("notify.yaml", ("webhooks", 0, "roles", DELETE), "webhooks[0].roles", ""),
     ("notify.yaml", ("webhooks", 0, "languages", ["en"]), "webhooks[0].languages",
      "company.yaml"),
     # instructions.yaml

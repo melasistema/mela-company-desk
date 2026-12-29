@@ -53,7 +53,8 @@ VALID = {
     },
     "notify.yaml": {
         "webhooks": [
-            {"url": "${HOOK_URL}", "languages": ["it"], "events": ["shared_iban"]},
+            {"url": "${HOOK_URL}", "roles": ["management"], "languages": ["it"],
+             "events": ["shared_iban"]},
         ],
     },
     "instructions.yaml": {

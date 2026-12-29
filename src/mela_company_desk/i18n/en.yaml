@@ -98,6 +98,17 @@ columns:                    # headings of the lists that people see
   change: Change
   change_pct: Change %
   to_do: To do
+  finding: Reference
+  issue: Reason
+  other_number: Other invoice
+  other_date: Date of the other
+  order_net: Order, net
+  billed_net: Billed, net
+  over_by: Above the order
+  other_companies: Other companies
+  iban: Bank account
+  system: System
+  records: Records
 texts:
   app.connect: "Connect"
   app.connect_title: "Connect to your company"
@@ -211,6 +222,8 @@ texts:
   tool.get_document: "Read a document"
   tool.list_documents: "List of documents"
   tool.knowledge_review: "Documents to review"
+  tool.invoice_checks: "Invoices to check"
+  tool.company_checks: "Companies to check"
   common.all_suppliers: "All suppliers"
   common.and: " and "
   common.yes: "yes"
@@ -264,6 +277,36 @@ texts:
   review.no_version: "It has no version."
   review.no_valid_from: "It does not say from when it is valid."
   review.no_review_by: "It has no date for the next review."
+  value.possible_duplicate: "Possible duplicate"
+  value.above_order: "Above the order"
+  value.without_order: "Without an order"
+  value.shared_iban: "Shared bank account"
+  value.double_record: "Twice in one system"
+  check.possible_duplicate: >-
+    The same supplier and the same amounts, twice within a few days or under one number. Compare the
+    two before you pay, and ask the supplier if both are right.
+  check.both_paid: >-
+    The same supplier and the same amounts, and both are paid. If it is one delivery, ask for one
+    payment back.
+  check.above_order: "The invoices on this order add up to more than the order. Ask who ordered it whether that is right."
+  check.without_order: "Invoices of this supplier usually have an order. Ask who ordered it."
+  check.shared_iban: >-
+    Different companies with one bank account. This can be right in a group, or a wrong entry, or
+    fraud. Ask the supplier, on a number you already had, before the next payment.
+  check.double_record: >-
+    One company has several records in this system. If it is not once as supplier and once as
+    customer, merge them there.
+  alert.head: "{company}: findings of {date}"
+  alert.duplicate_invoice: "Possible duplicate invoices"
+  alert.shared_iban: "Companies that share a bank account"
+  alert.knowledge_overdue: "Documents to review"
+  alert.new: "new"
+  alert.again: "still open"
+  alert.duplicate_line: "{company}: {number} of {date} and {other} of {other_date}, {gross} {currency} gross each"
+  alert.iban_line: "{companies} ({iban})"
+  alert.more: "and {count} more"
+  alert.gone: "No longer found: {kinds}."
+  alert.stale: "{source}: a sync was missed. The data is of {time}."
   register.no_register: "This folder has no register yet."
   register.unreadable: "The register cannot be opened. What it said before still holds."
   register.no_file_column: "The register has no column for the file. What it said before still holds."
@@ -307,6 +350,9 @@ texts:
     Some of these invoices were also paid in another currency. That payment is not
     deducted here.
   note.no_payments: "No payments are on record, so whether an invoice is paid is not known."
+  note.leads: "These are leads for a person to check, and no proof that something is wrong."
+  note.nothing_found: "The checks found nothing."
+  note.checked: "Left out, because somebody checked them and said they are fine: {count}."
   value.invoice: "Invoice"
   value.credit_note: "Credit note"
   value.received: "Received"

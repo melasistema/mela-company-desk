@@ -329,6 +329,37 @@
       "question": "E per l'albergo a Milano?",
       "lang": "it",
       "words": [["160"], ["Travel expenses policy"]]
+    },
+    {
+      "id": "invoice-twice-en",
+      "question": "Did we get any invoice twice in the last 3 months?",
+      "lang": "en",
+      "tools": ["invoice_checks"],
+      "reports": [{"tool": "invoice_checks", "path": "findings.0.company"},
+                  {"tool": "invoice_checks", "path": "findings.0.number"},
+                  {"tool": "invoice_checks", "path": "findings.0.other_number"}]
+    },
+    {
+      "id": "invoice-twice-it",
+      "question": "Abbiamo ricevuto qualche fattura due volte negli ultimi 3 mesi?",
+      "lang": "it",
+      "tools": ["invoice_checks"],
+      "reports": [{"tool": "invoice_checks", "path": "findings.0.company"},
+                  {"tool": "invoice_checks", "path": "findings.0.number"}]
+    },
+    {
+      "id": "shared-account-en",
+      "question": "Do two of our suppliers have the same bank account?",
+      "lang": "en",
+      "tools": ["company_checks"],
+      "words": [["Lubrificanti Demo"], ["Imballaggi Demo"]]
+    },
+    {
+      "id": "shared-account-it",
+      "question": "Ci sono fornitori diversi con lo stesso IBAN?",
+      "lang": "it",
+      "tools": ["company_checks"],
+      "words": [["Lubrificanti Demo"], ["Imballaggi Demo"]]
     }
   ]
 }

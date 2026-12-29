@@ -65,6 +65,17 @@ GRANT INSERT, SELECT (id, status, started_at, finished_at),
       UPDATE (finished_at, status, counts, problems, error)
     ON audit.scan_runs TO audit_writer;
 
+-- The scheduled jobs: when they ran, and what was sent, so that nothing is sent twice.
+GRANT INSERT, SELECT (id, job, status, started_at, finished_at),
+      UPDATE (finished_at, status, counts, error)
+    ON audit.job_runs TO audit_writer;
+GRANT INSERT, SELECT ON audit.notices TO audit_writer;
+
+-- What people said about the findings of the checks. It is only added to.
+GRANT USAGE ON SCHEMA reports TO core_writer, tool_reader;
+GRANT SELECT, INSERT ON reports.decisions TO core_writer;
+GRANT SELECT ON reports.decisions TO tool_reader;
+
 -- Documents. The indexer writes them and the document tools read them. Of the data both see only
 -- which companies there are: to find them in a text, and to name them.
 GRANT USAGE ON SCHEMA docs, core TO doc_writer, doc_reader;

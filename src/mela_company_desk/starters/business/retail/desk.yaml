@@ -7,6 +7,8 @@ sections:
       - unpaid_customer_invoices
       - supplier_invoices_to_pay
       - all_suppliers
+      - { tool: invoice_checks, title: { en: Invoices to check, it: Fatture da controllare } }
+      - { tool: company_checks, title: { en: Companies to check, it: Aziende da controllare } }
   - title: { en: Purchasing, it: Acquisti }
     actions:
       - { tool: open_orders, name: open_purchase_orders, title: { en: Open purchase orders, it: Ordini di acquisto aperti }, args: { direction: purchase } }

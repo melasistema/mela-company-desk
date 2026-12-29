@@ -1,4 +1,5 @@
-"""Runs every connector when it is due, one after the other, and then one load.
+"""Runs every connector when it is due, one after the other, and then one load. After that, the
+alert, so that it sees what was just read.
 
 It keeps no state of its own: what is due follows from the runs in the audit, those started by
 hand included. So it can be stopped and started at any time.
@@ -14,16 +15,17 @@ from typing import Any, NoReturn
 
 import psycopg
 
+from . import alerts
 from .config.connectors import ConnectorBase
 from .config.loader import Config
 from .connectors.base import Setting
 from .connectors.sync import Result, sync
 from .db.settings import Database, DatabaseError
 from .identity.load import Loaded, check, load
-from .timetable import due
+from .timetable import due, following
 
 #: What it connects as.
-ROLES = ("staging_writer", "core_writer", "audit_writer")
+ROLES = ("staging_writer", "core_writer", "audit_writer", "tool_reader", "doc_reader")
 #: The pause after trouble with our own database, or when somebody else syncs the same source.
 _PAUSE = timedelta(minutes=1)
 #: The longest sleep, so that a computer that was asleep notices the time again.
@@ -39,19 +41,26 @@ class Next:
     full: bool
 
 
+@dataclass(frozen=True)
+class Job:
+    name: str
+    when: datetime
+
+
 @dataclass
 class Scheduler:
     db: Database
     config: Config
-    #: Called with a finished sync, a finished load, or a message about trouble.
-    report: Callable[[Result | Loaded | str], None]
+    #: Called with a finished sync, load or alert, or a message about trouble.
+    report: Callable[[Result | Loaded | alerts.Report | str], None]
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     sleep: Callable[[float], None] = time.sleep
-    #: Connector → not before this time.
+    #: Connector or job → not before this time.
     _paused: dict[str, datetime] = field(default_factory=dict)
     #: Something was read that no load has seen. True at first: nobody knows how it was left.
     _to_load: bool = True
     _trouble: str = ""
+    _started: datetime | None = None
 
     @property
     def connectors(self) -> list[ConnectorBase]:
@@ -77,6 +86,23 @@ class Scheduler:
                 found.append(Next(connector.name, when, full))
         return sorted(found, key=lambda n: (n.when, n.connector))
 
+    def jobs(self, now: datetime) -> list[Job]:
+        """When each job runs next. One that never ran waits for its time: nobody expects a
+        message at the moment the software is installed."""
+        self._started = self._started or now
+        schedules, found = self.config.schedules, []
+        hooks = self.config.notify.webhooks if self.config.notify else []
+        if schedules and schedules.alert and hooks:
+            with self.db.connect("audit_writer") as conn:
+                tries = conn.execute(
+                    "SELECT started_at, status = 'ok' FROM audit.job_runs WHERE job = 'alert' "
+                    "ORDER BY started_at DESC LIMIT %s", (_TRIES,)).fetchall()
+            zone = self.config.zone
+            when = (due(schedules.alert.when, tries, zone, now) if tries
+                    else following(schedules.alert.when, self._started, zone))
+            found.append(Job("alert", max(when, self._paused.get("alert", when))))
+        return found
+
     def forever(self) -> NoReturn:
         while True:
             self.sleep(self.step())
@@ -89,12 +115,16 @@ class Scheduler:
             if waiting:
                 check(self.db)
                 self._run(waiting)
+            for job in self.jobs(now):
+                if job.when <= now:
+                    self._alert()
             self._trouble = ""
             if self._paused:
                 self._paused = {n: t for n, t in self._paused.items() if t > self.clock()}
             now = self.clock()
-            following = self.upcoming(now)
-            left = (following[0].when - now).total_seconds() if following else _NAP
+            times = [item.when for item in self.upcoming(now)]
+            times += [job.when for job in self.jobs(now)]
+            left = (min(times) - now).total_seconds() if times else _NAP
         except (DatabaseError, psycopg.Error) as e:
             # Such as a database that restarts. The same trouble is told once.
             message = str(e) if isinstance(e, DatabaseError) else (
@@ -104,6 +134,13 @@ class Scheduler:
             self._trouble = message
             return _PAUSE.total_seconds()
         return min(max(left, 0), _NAP)
+
+    def _alert(self) -> None:
+        try:
+            self.report(alerts.run(self.db, self.config, now=self.clock()))
+        except alerts.Busy as e:
+            self._paused["alert"] = self.clock() + _PAUSE
+            self.report(str(e))
 
     def _run(self, waiting: list[Next]) -> None:
         assert self.config.company is not None

@@ -17,8 +17,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .. import __version__, evaluation, i18n
+from .. import __version__, alerts, evaluation, i18n
 from ..agent.loop import Answer, ask
+from ..alerts import decisions
 from ..config import config_dir, inspect
 from ..config.errors import suggestion
 from ..config.init import GROUPS, StarterError, available, init
@@ -123,7 +124,7 @@ def _parser() -> argparse.ArgumentParser:
 
     plan = commands.add_parser(
         "schedule", parents=[folder],
-        help="keep running, and sync each connector when its `schedule` says so")
+        help="keep running: sync each connector, and send the alert, when it is time")
     plan.add_argument("--list", action="store_true", help="show the next runs and exit")
     plan.set_defaults(run=_schedule)
 
@@ -147,6 +148,23 @@ def _parser() -> argparse.ArgumentParser:
         for name in ("a", "b"):
             step.add_argument(name, metavar=name.upper(), help="a record, such as erp:V001")
         step.set_defaults(run=_settle, same=same)
+
+    alert = commands.add_parser(
+        "alert", parents=[folder],
+        help="send what the checks found to the webhooks of notify.yaml, now")
+    alert.add_argument("--dry-run", action="store_true",
+                       help="only show what it would send")
+    alert.set_defaults(run=_alert)
+    choices = alert.add_subparsers(metavar="ACTION")
+    choices.add_parser("list", parents=[folder], help="show what the checks find now"
+                       ).set_defaults(run=_alert_list)
+    for action, fine, text in (("checked", True, "somebody looked at it, and it is fine"),
+                               ("reopen", False, "report it again")):
+        step = choices.add_parser(action, parents=[folder], help=text)
+        step.add_argument("findings", metavar="REFERENCE", nargs="+",
+                          help="as `alert list` shows it, such as invoices:12-34")
+        step.add_argument("--by", metavar="NAME", help="who decided, for the record")
+        step.set_defaults(run=_alert_decide, fine=fine)
 
     model = argparse.ArgumentParser(add_help=False, parents=[folder])
     model.add_argument("--provider", metavar="P", help="one of llm.yaml (default: its `default`)")
@@ -463,12 +481,14 @@ def _schedule(args: argparse.Namespace) -> int:
     if errors:
         return 1
 
-    def report(what: Result | Loaded | str) -> None:
+    def report(what: Result | Loaded | alerts.Report | str) -> None:
         print(f"-- {datetime.now(config.zone):%Y-%m-%d %H:%M}")
         if isinstance(what, Result):
             _report(what)
         elif isinstance(what, Loaded):
             _report_load(what)
+        elif isinstance(what, alerts.Report):
+            _report_alert(what)
         else:
             _error(what)
         sys.stdout.flush()
@@ -477,18 +497,22 @@ def _schedule(args: argparse.Namespace) -> int:
         scheduler = Scheduler(database(only=SCHEDULER_ROLES), config, report)
         if args.list:
             now = datetime.now(config.zone)
+
+            def at(when: datetime) -> str:
+                return "now" if when <= now else (
+                    f"{when.astimezone(config.zone):%a %Y-%m-%d %H:%M}")
             for item in scheduler.upcoming(now):
-                when = "now" if item.when <= now else (
-                    f"{item.when.astimezone(config.zone):%a %Y-%m-%d %H:%M}")
-                print(f"{item.connector}: {when}{', everything' if item.full else ''}")
+                print(f"{item.connector}: {at(item.when)}{', everything' if item.full else ''}")
+            for job in scheduler.jobs(now):
+                print(f"{job.name}: {at(job.when)}")
     except DatabaseError as e:
         _error(str(e))
         return 1
     if config.schedules:
-        later = [name for name in ("briefing", "alert")
-                 if getattr(config.schedules, name)]
-        if later:
-            print(f"schedules.yaml: not run by this version yet: {', '.join(later)}")
+        if config.schedules.briefing:
+            print("schedules.yaml: not run by this version yet: briefing")
+        if config.schedules.alert and not (config.notify and config.notify.webhooks):
+            print("schedules.yaml: the alert does not run: notify.yaml has no webhook")
     if not scheduler.connectors:
         print("no enabled connector has a `schedule`, so there is nothing to run")
     if args.list:
@@ -500,6 +524,77 @@ def _schedule(args: argparse.Namespace) -> int:
         scheduler.forever()  # never returns
     except KeyboardInterrupt:
         return 0
+
+
+def _alert(args: argparse.Namespace) -> int:
+    config = _config(args)
+    if config is None:
+        return 1
+    if not (config.notify and config.notify.webhooks):
+        _error("notify.yaml has no webhook to send to; `alert list` shows what the checks find")
+        return 1
+    try:
+        report = alerts.run(database(only=SCHEDULER_ROLES), config, send=not args.dry_run)
+    except (DatabaseError, alerts.Busy) as e:
+        _error(str(e))
+        return 1
+    if args.dry_run:
+        for message in report.messages:
+            print(f"-- {message.to}\n{message.text or 'nothing new'}")
+    _report_alert(report, quiet=args.dry_run)
+    return 1 if report.problems else 0
+
+
+def _report_alert(report: alerts.Report, quiet: bool = False) -> None:
+    """Never what the messages say: they are for the people of their channel."""
+    if not quiet:
+        sent = ", ".join(f"{count} {what}" for what, count in sorted(report.counts.items()))
+        print(f"alert: {f'sent: {sent}' if sent else 'nothing was sent'}")
+    for message in report.messages:
+        for reason in message.left_out:
+            print(f"warning: alert: {message.to}: {reason}", file=sys.stderr)
+    for problem in report.problems:
+        _error(f"alert: {problem}")
+
+
+def _alert_list(args: argparse.Namespace) -> int:
+    config = _config(args)
+    if config is None:
+        return 1
+    assert config.company
+    language = config.company.languages[0]
+    try:
+        db = database()
+        found, fine = decisions.open_findings(db, config, language), decisions.checked(db)
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    for row in found:
+        about = [str(row[name]) for name in (
+            "company", "other_companies", "number", "invoice_date", "other_number", "other_date",
+            "purchase_order", "system", "records") if row.get(name)]
+        print(f"{row['finding']}  {t(language, 'value.' + row['issue'])}: {', '.join(about)}")
+    for one in fine:
+        print(f"{one.finding}  checked{f' by {one.by}' if one.by else ''} on "
+              f"{one.when.astimezone(config.zone):%Y-%m-%d}")
+    print("If one is fine: mela-company-desk alert checked REFERENCE" if found
+          else "the checks found nothing")
+    return 0
+
+
+def _alert_decide(args: argparse.Namespace) -> int:
+    config = _config(args)
+    if config is None:
+        return 1
+    try:
+        db = database()
+        known = ([row["finding"] for row in decisions.open_findings(db, config, i18n.REFERENCE)]
+                 if args.fine else [one.finding for one in decisions.checked(db)])
+        decisions.decide(db, known, args.findings, args.fine, args.by)
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    return 0
 
 
 def _report(result: Result) -> None:
