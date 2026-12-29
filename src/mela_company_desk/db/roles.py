@@ -61,8 +61,18 @@ GRANT SELECT (id, connector, status, finished_at),
 GRANT SELECT (id, status, finished_at), UPDATE (finished_at, status, counts, problems, error)
     ON audit.load_runs TO audit_writer;
 
--- Documents. The tables and their grants come with the indexer.
-GRANT USAGE ON SCHEMA docs TO doc_writer, doc_reader;
+GRANT INSERT, SELECT (id, status, started_at, finished_at),
+      UPDATE (finished_at, status, counts, problems, error)
+    ON audit.scan_runs TO audit_writer;
+
+-- Documents. The indexer writes them and the document tools read them. Of the data both see only
+-- which companies there are: to find them in a text, and to name them.
+GRANT USAGE ON SCHEMA docs, core TO doc_writer, doc_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA docs TO doc_writer;
+GRANT SELECT ON ALL TABLES IN SCHEMA docs TO doc_reader;
+GRANT SELECT (id, name, vat_id, tax_id) ON core.companies TO doc_writer;
+GRANT SELECT (id, name) ON core.companies TO doc_reader;
+ALTER ROLE doc_writer SET statement_timeout = '60s';
 ALTER ROLE doc_reader SET default_transaction_read_only = on;
 ALTER ROLE doc_reader SET statement_timeout = '5s';
 ALTER ROLE doc_reader SET idle_in_transaction_session_timeout = '10s';

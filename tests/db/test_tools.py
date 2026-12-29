@@ -17,6 +17,7 @@ from mela_company_desk.demo.load import seed
 from mela_company_desk.metrics.views import definitions
 from mela_company_desk.tools import NAMES
 from mela_company_desk.tools import registry as registry_module
+from mela_company_desk.tools.documents import TOOLS
 from mela_company_desk.tools.registry import Caller, Registry
 
 
@@ -404,9 +405,10 @@ def test_tools_per_role(demo, config):
         return {t.name for t in registry.tools(frozenset(roles))}
     everything = {t.name for t in registry.tools(None)}
     assert everything == {*NAMES, "spend_by_month", "supplier_invoices_above"}
-    assert names("staff") == {"find_company", "list_companies", "latest_invoices"}
+    documents = {"search_documents", "get_document", "list_documents"}
+    assert names("staff") == {"find_company", "list_companies", "latest_invoices", *documents}
     assert names("finance") == names("staff", "management") == everything
-    assert names("hr") == names() == set()
+    assert names("hr") == {*documents, "knowledge_review"} and names() == set()
 
     hidden = registry.call(Caller("k", frozenset({"staff"})), "supplier_spend", {})
     missing = registry.call(Caller("k", frozenset({"staff"})), "supplier_spent", {})
@@ -417,7 +419,9 @@ def test_tools_per_role(demo, config):
 
 def test_without_tools_in_roles_everybody_has_all(demo, config):
     free = dataclasses.replace(config, roles=Roles())
-    assert len(Registry(free, demo).tools(frozenset())) == len(NAMES) + 2
+    # Except for documents, which need a folder that somebody may read.
+    assert {t.name for t in Registry(free, demo).tools(frozenset())} == (
+        NAMES - {t.name for t in TOOLS}) | {"spend_by_month", "supplier_invoices_above"}
 
 
 def test_a_tool_that_is_off_and_one_in_other_words(demo, config):

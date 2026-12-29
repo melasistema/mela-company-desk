@@ -30,6 +30,7 @@ from ..connectors.sync import Result, describe, sync
 from ..db.migrate import migrate
 from ..db.settings import ROLES, Database, DatabaseError, database
 from ..demo import files
+from ..demo.documents import build as build_documents
 from ..demo.load import remove, seed
 from ..i18n import negotiate, t
 from ..identity import review
@@ -41,6 +42,7 @@ from ..scheduler import Scheduler
 from ..tools import declared
 from ..tools.desk import Desk, Order
 from ..tools.registry import Caller, Registry, Tool
+from . import documents as docs
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -203,6 +205,8 @@ def _parser() -> argparse.ArgumentParser:
     desk.add_argument("--lang", metavar="L", help="the language of titles, headings and notes")
     desk.set_defaults(run=_desk)
 
+    docs.add(commands, folder)
+
     server = commands.add_parser(
         "serve", parents=[folder],
         help="answer over HTTP, for the desktop app and other systems; needs API_KEYS")
@@ -248,6 +252,7 @@ def _check(args: argparse.Namespace) -> int:
     if args.offline:
         return 0
     _check_models(config)
+    docs.check(config)
     return _check_sources(config, enabled)
 
 
@@ -327,8 +332,13 @@ def _demo_files(args: argparse.Namespace) -> int:
         _error(f"{folder} is not a config folder: it has no company.yaml")
         return 2
     as_of = args.as_of or date.today()
+    config, _ = inspect(folder, offline=True)
+    said = config.roles.documents if config.roles else None
+    # Only where roles.yaml looks for them, and never on a share.
+    wanted = said and config.resolve(said.path).resolve() == (folder / "data/documents").resolve()
     try:
-        count = files.write(folder / "data", as_of)
+        count = files.write(
+            folder / "data", as_of, build_documents(as_of, config.knowledge) if wanted else None)
     except files.NotOurs as e:
         _error(str(e))
         return 1
@@ -469,7 +479,7 @@ def _schedule(args: argparse.Namespace) -> int:
         _error(str(e))
         return 1
     if config.schedules:
-        later = [name for name in ("briefing", "alert", "documents_scan")
+        later = [name for name in ("briefing", "alert")
                  if getattr(config.schedules, name)]
         if later:
             print(f"schedules.yaml: not run by this version yet: {', '.join(later)}")
@@ -689,6 +699,11 @@ def _show_answer(answer: Answer) -> None:
         for call in answer.calls if call.ok)
     if used:
         print(t(answer.language, "ask.sources"), "; ".join(used))
+    if answer.sources:
+        print(t(answer.language, "ask.documents"), "; ".join(
+            source["title"] + "".join(
+                f", {t(answer.language, 'ask.page', page=page)}" for page in source["pages"])
+            for source in answer.sources))
     if unknown := answer.check.unknown:
         print(t(answer.language, "ask.flagged", figures="; ".join(unknown)))
     elif answer.check.checked:
@@ -903,7 +918,7 @@ def _show_list(found: Mapping[str, Any], language: str) -> None:
     rows = [[column["title"] for column in columns]]
     rows += [[cell(row[c["name"]], c["type"]) for c in columns] for row in found["rows"]]
     widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
-    right = [column["type"] in ("number", "integer", "company") for column in columns]
+    right = [column["type"] in ("number", "integer", "company", "document") for column in columns]
     if found["rows"]:
         for row in rows:
             print("  ".join(text.rjust(width) if to_right else text.ljust(width) for

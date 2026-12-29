@@ -116,7 +116,8 @@ def test_a_role_has_only_what_it_may_use(client):
     clerk = client(CLERK)
     assert clerk.get("/me").json()["roles"] == ["staff"]
     assert [tool["name"] for tool in clerk.get("/tools").json()] == [
-        "find_company", "list_companies", "latest_invoices"]
+        "find_company", "list_companies", "latest_invoices", "search_documents", "get_document",
+        "list_documents"]
     buttons = [b["name"] for s in clerk.get("/desk").json()["sections"] for b in s["buttons"]]
     assert "all_customers" in buttons and "unpaid_customer_invoices" not in buttons
 
@@ -239,7 +240,7 @@ def test_a_question(client, demo):
     assert sql(demo, "SELECT caller, flagged FROM audit.questions WHERE request_id = %s",
                answer["request_id"]) == [(f"key:{MANAGER_ID}", 0)]
     assert sql(demo, "SELECT caller FROM audit.tool_calls WHERE request_id = %s",
-               answer["request_id"]) == [(f"key:{MANAGER_ID}",)]
+               answer["request_id"]) == [(f"key:{MANAGER_ID}",)] * 2  # with the search before it
 
 
 def test_a_figure_that_does_not_match_is_flagged(client):

@@ -143,6 +143,14 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
         `find_company`, which gives the id. The lists about it are `company_page` in /desk."""
         return _content(desk.company(who, company_id))
 
+    @router.get("/documents/{document_id}")
+    def one_document(document_id: int, who: Who, part: int = 1,
+                     with_page: int | None = None) -> Response:
+        """The text of a document, in parts if it is long: the one asked for, or the one that
+        page `with_page` is in. For whoever may use `get_document` and
+        read its folder; for anybody else it is not there."""
+        return _content(desk.document(who, document_id, part, with_page))
+
     @router.get("/sources")
     def sources() -> Response:
         """When each source system was last read, and whether the last try worked."""

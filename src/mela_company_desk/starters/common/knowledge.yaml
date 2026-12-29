@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=.schema/knowledge.schema.json
+# The reference documents: what holds in this company, such as its procedures and templates. They
+# come first in a search. A spreadsheet at the root of each folder lists them, and people keep it:
+# mela-company-desk docs register knowledge
+folders: [knowledge]        # of roles.yaml
+register: _register.xlsx
+types:                      # `needs`: what the register has to say; what is missing is to do
+  procedure:
+    title: { en: Procedure, it: Procedura }
+    needs: [owner, version, valid_from]
+    review_every: 12 months # after `valid from`, if the register names no other day
+  policy:
+    title: { en: Policy, it: Regolamento }
+    needs: [owner, version, valid_from]
+    review_every: 12 months
+  template:
+    title: { en: Template, it: Modello }
+    needs: [owner]
+  price_list:
+    title: { en: Price list, it: Listino }
+    needs: [owner, valid_from]
+    review_every: 6 months
+  reference:
+    title: { en: Reference, it: Riferimento }
+in_advance:                 # passages that the assistant gets with every question that fits them
+  passages: 3               # 0: none; it can still search
+  min_similarity: 0.55      # from 0 to 1; depends on the embedding model

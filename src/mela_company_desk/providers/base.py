@@ -34,6 +34,8 @@ class ToolResult:
     call_id: str
     content: str
     ok: bool = True
+    #: It holds passages of documents to read. With `thinking: auto` that is when it starts.
+    passages: bool = False
 
 
 @dataclass(frozen=True)

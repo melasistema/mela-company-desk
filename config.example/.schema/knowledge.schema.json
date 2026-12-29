@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "DocumentType": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/Titles"
+        },
+        "needs": {
+          "$ref": "#/$defs/UniqueList_Literal__description____owner____version____valid_from____review_by___",
+          "default": []
+        },
+        "review_every": {
+          "anyOf": [
+            {
+              "pattern": "^([1-9]\\d{0,2}) months?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Every"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "DocumentType",
+      "type": "object"
+    },
+    "InAdvance": {
+      "additionalProperties": false,
+      "description": "Passages that the assistant gets with the question, before it calls any tool.",
+      "properties": {
+        "passages": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Passages",
+          "type": "integer"
+        },
+        "min_similarity": {
+          "default": 0.55,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Similarity",
+          "type": "number"
+        }
+      },
+      "title": "InAdvance",
+      "type": "object"
+    },
+    "Titles": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "en",
+          "it"
+        ]
+      },
+      "type": "object"
+    },
+    "UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_": {
+      "items": {
+        "pattern": "^[^/\\\\.${}][^/\\\\${}]*$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "UniqueList_Literal__description____owner____version____valid_from____review_by___": {
+      "items": {
+        "enum": [
+          "description",
+          "owner",
+          "version",
+          "valid_from",
+          "review_by"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "folders": {
+      "$ref": "#/$defs/UniqueList_Annotated_str__AfterValidator__WithJsonSchema___MinLen_min_length_1_",
+      "minItems": 1
+    },
+    "register": {
+      "default": "_register.xlsx",
+      "pattern": "^[^/\\\\${}]+\\.xlsx$",
+      "title": "Register",
+      "type": "string"
+    },
+    "types": {
+      "default": {},
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{0,39}$": {
+          "$ref": "#/$defs/DocumentType"
+        }
+      },
+      "title": "Types",
+      "type": "object"
+    },
+    "in_advance": {
+      "$ref": "#/$defs/InAdvance"
+    }
+  },
+  "required": [
+    "folders"
+  ],
+  "title": "Knowledge",
+  "type": "object"
+}

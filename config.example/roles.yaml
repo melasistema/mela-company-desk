@@ -7,9 +7,19 @@ documents:
     finance: [finance, management]
     hr: [hr, management]
 tools:                      # without it, every role may use every tool
-  staff: [find_company, list_companies, latest_invoices, all_customers, all_suppliers, open_orders]
+  staff:
+    - find_company
+    - list_companies
+    - latest_invoices
+    - all_customers
+    - all_suppliers
+    - open_orders
+    - search_documents
+    - get_document
+    - list_documents
   finance: all
-  management: all           # a role that is not listed, such as hr here, may use none
+  hr: [search_documents, get_document, list_documents, knowledge_review]
+  management: all           # a role that is not listed may use none
 api_keys:                   # by key id (shown at GET /me), never the key
   "3f9a1c2b7d4e": [management]
 default_roles: [staff]      # for keys not listed above

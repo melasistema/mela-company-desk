@@ -8,6 +8,12 @@ providers:
     base_url: http://host.docker.internal:8000/v1
     api_key: ${LOCAL_LLM_KEY}
     model: qwen3-27b
-    thinking: auto          # default | off | on | auto
+    thinking: off           # default | off | on | auto (on once it has passages to read)
     timeout: 180            # seconds for one model step
+# What finds documents by their meaning. Without it they are found by their words only.
+embeddings:
+  base_url: http://host.docker.internal:8000/v1
+  api_key: ${LOCAL_LLM_KEY}
+  model: bge-m3
+  dim: 1024
 limits: { max_agent_steps: 8, max_tool_rows: 200, max_concurrent_chats: 2 }

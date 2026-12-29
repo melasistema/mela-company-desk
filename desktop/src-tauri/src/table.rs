@@ -32,6 +32,9 @@ pub struct Row {
     pub cells: Vec<String>,
     /// Opens the page of this company, with a click on its name.
     pub company: Option<i64>,
+    /// Opens this document, with a click on its title, and at this page.
+    pub document: Option<u64>,
+    pub document_page: Option<u64>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -47,7 +50,7 @@ pub fn table(found: &Value, language: &Language, about_one: bool) -> Option<Tabl
     let mut kinds = Vec::new();
     for column in found["columns"].as_array()? {
         let (name, kind) = (column["name"].as_str()?, column["type"].as_str()?);
-        if kind == "company" || (about_one && name == "company") {
+        if matches!(kind, "company" | "document") || (about_one && name == "company") {
             continue;
         }
         kinds.push(kind);
@@ -66,6 +69,8 @@ pub fn table(found: &Value, language: &Language, about_one: bool) -> Option<Tabl
                 cell(&row[&column.name], &column.name, kind, *places, language)
             }).collect(),
         company: if about_one { None } else { row["company_id"].as_i64() },
+        document: row["document_id"].as_u64(),
+        document_page: row["document_id"].as_u64().and(row["page"].as_u64()),
     }).collect();
     let title = |name: &str| columns.iter().find(|c| c.name == name)
         .map_or_else(|| language.column(name), |c| c.title.clone());

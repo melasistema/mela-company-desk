@@ -12,6 +12,22 @@ common_words:               # without "la" and "le", which French has too
    ecco, tutti, tutte, sia, quanto, quali, qual, quanti, quante, chi, abbiamo, nostro, nostri, da,
    su, più, fattura, fatture, fornitore, fornitori, cliente, clienti, speso, spesa, ultimi,
    ultima, mesi, anno]
+search: italian             # PostgreSQL's text search configuration
+ocr: ita                    # Tesseract's name of the language, for scanned pages
+register:                   # headings and statuses in a register of documents, however people write them
+  file: [File, Percorso, Nome file, Documento]
+  title: [Titolo]
+  description: [Descrizione, Contenuto]
+  type: [Tipo, Categoria]
+  owner: [Responsabile, Proprietario, Referente]
+  version: [Versione, Revisione, Rev]
+  status: [Stato]
+  valid_from: [Valido dal, In vigore dal, Valido da]
+  review_by: [Da rivedere entro, Revisione entro, Prossima revisione]
+  replaces: [Sostituisce]
+  used_with: [Usato con, Serve per]
+  approved: [Approvato, Approvata, Valido, In vigore]
+  draft: [Bozza]
 nouns:
   invoice: [fattura, fatture]
   supplier: [fornitore, fornitori]
@@ -67,6 +83,18 @@ columns:                    # le intestazioni degli elenchi
   days_31_60: Da 31 a 60 giorni
   days_61_90: Da 61 a 90 giorni
   days_over_90: Oltre 90 giorni
+  title: Titolo
+  folder: Cartella
+  path: File
+  type: Tipo
+  version: Versione
+  owner: Responsabile
+  review_by: Da rivedere entro
+  modified: Modificato
+  state: Stato
+  excerpt: Trovato
+  page: Pagina
+  to_do: Da fare
 texts:
   app.connect: "Connetti"
   app.connect_title: "Connettiti alla tua azienda"
@@ -115,6 +143,14 @@ texts:
   app.load_failed: >-
     Non è stato possibile unire i dati dell'ultima sincronizzazione, quindi questi sono del {time}
   app.load_failed_first: "Non è stato possibile unire i dati dell'ultima sincronizzazione"
+  app.documents: "Documenti"
+  app.search_documents: "Cerca “{text}” nei documenti"
+  app.any: "Qualsiasi"
+  app.fill_in: "Inserire che cosa cercare."
+  app.see_also: "Vedi anche"
+  app.document_companies: "Aziende citate"
+  app.document_part: "Parte {part} di {parts}"
+  app.document_page: "Pagina {page}"
   app.error.address: "Questo non è un indirizzo. Dovrebbe essere simile a desk.example.com."
   app.error.insecure: >-
     Questo indirizzo inizia con http://, quindi la chiave e i tuoi dati potrebbero essere letti
@@ -142,12 +178,16 @@ texts:
     La risposta è stata interrotta al limite di lunghezza del modello. Prova con una domanda
     più precisa.
   ask.refused: "Il modello ha rifiutato di rispondere a questa domanda."
+  ask.documents: "Documenti:"
+  ask.page: "p. {page}"
   ask.sources: "Da:"
   ask.checked: "Cifre e date trovate nei dati: {count}"
   ask.flagged: "NON trovate nei dati, da verificare: {figures}"
   common.and: " e "
   common.yes: "sì"
   common.no: "no"
+  desk.search_for: "Cerca"
+  desk.within_days: "Revisioni in scadenza entro (giorni)"
   desk.total: "Totale {currency}"
   desk.page: "Pagina {page} di {pages}"
   desk.company_page: "Su un'azienda"
@@ -155,6 +195,7 @@ texts:
   error.path: "A questo indirizzo non c'è nulla."
   error.missing: "Non esiste un pulsante o uno strumento con questo nome."
   error.company: "Questa azienda non c'è più. Cercala di nuovo."
+  error.document: "Questo documento non c'è."
   error.no_model: >-
     Qui non è configurato alcun modello di IA. Gli elenchi e gli strumenti funzionano anche senza.
   error.method: "Questo indirizzo non accetta questo tipo di richiesta."
@@ -171,6 +212,56 @@ texts:
   error.slow: "Ci è voluto troppo tempo. Chiedi un periodo più breve o meno dati."
   error.model_slow: >-
     Il modello di IA ha impiegato troppo tempo. Riprova o fai una domanda più semplice.
+  document.damaged: "Non è stato possibile leggere questo file. Potrebbe essere danneggiato."
+  document.protected: "Questo file ha una password: si può trovare solo il suo nome."
+  document.too_large: "Questo file è troppo grande per essere letto: si può trovare solo il suo nome."
+  document.name_only: "Questo tipo di file non ha testo da cercare. Si trova per nome."
+  document.no_text: "In questo file non è stato trovato testo."
+  document.needs_ocr: "Alcune pagine sono scansioni il cui testo non è ancora stato riconosciuto."
+  document.needs_converter: "Questo file è in un formato vecchio e non è ancora stato letto."
+  document.no_ocr: "Non è stato possibile riconoscere il testo di alcune pagine scansionate."
+  document.cut: "Questo file è molto lungo. Si può cercare solo nella prima parte."
+  state.approved: "Approvato"
+  state.replaced: "Non più attuale"
+  state.draft: "Bozza"
+  state.not_yet_valid: "Non ancora in vigore"
+  state.overdue: "Revisione scaduta"
+  state.not_searchable: "Testo non ricercabile"
+  review.overdue: "La revisione è scaduta da {days} giorni."
+  review.due: "La revisione va fatta entro il {date}."
+  review.draft: "È ancora una bozza."
+  review.no_type: "Non ha un tipo."
+  review.no_description: "Non ha una descrizione."
+  review.no_owner: "Non ha un responsabile."
+  review.no_version: "Non ha una versione."
+  review.no_valid_from: "Non dice da quando è valido."
+  review.no_review_by: "Non ha una data per la prossima revisione."
+  register.no_register: "Questa cartella non ha ancora un registro."
+  register.unreadable: "Il registro non si apre. Vale ancora ciò che diceva prima."
+  register.no_file_column: "Il registro non ha una colonna per il file. Vale ancora ciò che diceva prima."
+  register.listed_twice: "È due volte nel registro. Conta solo la prima riga."
+  register.unknown_status: "Lo stato \"{detail}\" non è conosciuto, quindi vale come bozza."
+  register.unknown_type: "Il tipo \"{detail}\" non è conosciuto."
+  register.not_a_date: "\"{detail}\" non è una data."
+  register.unknown_tool: "Non c'è un pulsante o uno strumento \"{detail}\" con cui usarlo."
+  register.not_there: "È nel registro, ma il file non c'è."
+  register.not_listed: "Il file c'è, ma non è nel registro."
+  register.replaces_nothing: "Dovrebbe sostituire \"{detail}\", che non è stato trovato."
+  register.replaces_several: "Dovrebbe sostituire \"{detail}\", ma più documenti hanno quel titolo."
+  register.replaces_itself: "Dovrebbe sostituire \"{detail}\", che a sua volta sostituisce questo."
+  note.words_only: "La ricerca per significato ora non è disponibile. Trovato solo in base alle parole."
+  note.no_passages: "Nessun documento corrisponde."
+  note.no_documents: "Non ci sono documenti di questo tipo."
+  note.no_knowledge: "Non ci sono ancora documenti di riferimento."
+  note.nothing_to_review: "Niente da fare: tutti i documenti di riferimento sono a posto."
+  note.replaced_document: "Alcuni di questi documenti non sono più attuali."
+  note.review_overdue: >-
+    La revisione di alcuni di questi documenti è scaduta, quindi potrebbero non essere aggiornati.
+  note.draft_document: "Alcuni di questi documenti sono bozze e non sono approvati."
+  note.not_yet_valid: "Alcuni di questi documenti non sono ancora in vigore."
+  note.from_scan: >-
+    Una parte di questo testo è stata riconosciuta in una scansione. Una cifra può essere sbagliata:
+    controllare i numeri nell'originale.
   note.unconfirmed: >-
     Una parte potrebbe essere contata due volte: per alcune di queste fatture nessuno ha
     ancora confermato se sono la stessa.

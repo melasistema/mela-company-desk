@@ -162,7 +162,7 @@ def test_the_committed_schemas_match_the_models():
 
 def test_schema_out(tmp_path, capsys):
     assert main(["config", "schema", "--out", str(tmp_path / "s")]) == 0
-    assert len(list((tmp_path / "s").iterdir())) == len(schemas()) == 11
+    assert len(list((tmp_path / "s").iterdir())) == len(schemas()) == 12
 
 
 def test_the_schemas_accept_what_check_accepts():

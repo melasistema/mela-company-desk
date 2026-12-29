@@ -13,7 +13,7 @@ from .. import i18n
 from ..config.loader import Config
 from ..db.settings import Database
 from ..providers.base import Conversation, Provider, ProviderError, ToolCall, ToolResult, Turn
-from ..tools import audit
+from ..tools import audit, documents
 from ..tools.registry import Caller, Registry
 from . import calendar, figures, language, prompt
 
@@ -53,6 +53,10 @@ class Answer:
     stop: Stop = "answered"
     text: str = ""
     calls: list[Call] = field(default_factory=list)
+    #: The search for reference documents that came before the first step, if it found any.
+    given: list[Call] = field(default_factory=list)
+    #: The documents that the answer names, of those the model was shown.
+    sources: list[dict[str, Any]] = field(default_factory=list)
     check: figures.Check = figures.Check()
     #: What the first answer had wrong, and this one no longer has.
     corrected: tuple[str, ...] = ()
@@ -67,7 +71,7 @@ class Answer:
 
     def as_dict(self) -> dict[str, Any]:
         found = asdict(self)
-        for call in found["calls"]:
+        for call in [*found["calls"], *found["given"]]:
             call["result"] = json.loads(call["result"])
         return found
 
@@ -108,6 +112,7 @@ class _Question:
                  provider: Provider, caller: Caller, found: Answer) -> None:
         assert config.company
         self.question, self.spoken, self.registry = question, spoken, registry
+        self.config = config
         self.caller, self.found, self.provider = caller, found, provider
         self.max_steps = config.limits.max_agent_steps
         self.today = calendar.today(config.company)
@@ -118,7 +123,7 @@ class _Question:
     def run(self) -> None:
         if not self.tools:
             return self.stop("no_tools")
-        convo = self.provider.start(self.system, self.question, self.tools)
+        convo = self.provider.start(self.system, self.with_knowledge(), self.tools)
         sent_back = False
         first: figures.Check | None = None  # of the answer that was sent back to be corrected
         while self.found.steps < self.max_steps:
@@ -143,21 +148,24 @@ class _Question:
                 sent_back = True
                 convo.say(prompt.MALFORMED)
                 continue
-            if not self.found.calls and not sent_back:
+            named = self.named(turn.text)
+            if not self.found.calls and not named and not sent_back:
                 sent_back = True
                 convo.say(prompt.NUDGE)
                 continue
             check = self.check(turn.text)
             self.found.stop, self.found.text, self.found.check = "answered", turn.text, check
+            self.found.sources = named
             if first is not None:
                 self.found.corrected = tuple(
                     text for text in first.unknown if text not in check.unknown)
                 return None
             wrong = self.wrong_language(turn.text)
-            if not check.unknown and not wrong:
+            quoted = () if named else self.only_in_documents(turn.text, check)
+            if not check.unknown and not wrong and not quoted:
                 return None
             first = check
-            convo.say(prompt.correction(check.unknown, self.spoken if wrong else None))
+            convo.say(prompt.correction(check.unknown, self.spoken if wrong else None, quoted))
         return None if first else self.stop("max_steps")
 
     def stop(self, reason: Stop) -> None:
@@ -180,19 +188,71 @@ class _Question:
             outcome = self.registry.call(self.caller, call.name, call.arguments)
             self.found.calls.append(Call(
                 call.name, call.arguments, outcome.ok, outcome.duration_ms, outcome.content))
-            results.append(ToolResult(call.id, outcome.content, outcome.ok))
+            results.append(ToolResult(call.id, outcome.content, outcome.ok,
+                                      outcome.ok and call.name in _DOCUMENT_TOOLS))
         # Every call needs its result, or the conversation is not valid.
         return results + [
             ToolResult(call.id, json.dumps({"error": f"at most {MAX_CALLS} calls at a time"}),
                        False) for call in calls[MAX_CALLS:]]
 
-    def check(self, text: str) -> figures.Check:
+    def with_knowledge(self) -> str:
+        """The question, with the approved passages that fit it. A small model does not always
+        search on its own, and this costs no step."""
+        said = self.config.knowledge
+        if not said or not said.in_advance.passages or not any(
+                tool.name == "search_documents" for tool in self.tools):
+            return self.question
+        arguments = {"query": self.question[:500], "curated_only": True,
+                     "min_similarity": said.in_advance.min_similarity,
+                     "most": said.in_advance.passages}
+        outcome = self.registry.call(self.caller, "search_documents", arguments)
+        if not outcome.ok or not json.loads(outcome.content)["passages"]:
+            return self.question  # the model can still search, and is then told what is wrong
+        self.found.given.append(Call(
+            "search_documents", arguments, True, outcome.duration_ms, outcome.content))
+        return prompt.with_passages(self.question, outcome.content)
+
+    def check(self, text: str, documents: bool = True) -> figures.Check:
         return figures.check(text, figures.known(
-            (call.result for call in self.found.calls if call.ok), self.question, self.today))
+            (call.result for call in [*self.found.calls, *self.found.given]
+             if call.ok and (documents or call.tool not in _DOCUMENT_TOOLS)),
+            self.question, self.today))
+
+    def only_in_documents(self, text: str, check: figures.Check) -> tuple[str, ...]:
+        """The figures that no other tool vouches for: a reader has to know they are quotes."""
+        return tuple(figure for figure in self.check(text, documents=False).unknown
+                     if figure not in check.unknown)
+
+    def named(self, text: str) -> list[dict[str, Any]]:
+        """The documents that the text names by their title, with the pages that were found."""
+        found: dict[int, dict[str, Any]] = {}
+        written = f" {_plain(text)} "
+        for call in [*self.found.given, *self.found.calls]:
+            if not call.ok or call.tool not in _DOCUMENT_TOOLS:
+                continue
+            data = json.loads(call.result)
+            # Those of get_document are pieces of `document`, and have no title.
+            rows = [data.get("document"), *data.get("documents", []), *data.get("passages", [])]
+            for row in filter(None, rows):
+                title = _plain(row.get("title") or "")
+                if title and row["document_id"] and f" {title} " in written:
+                    known = found.setdefault(row["document_id"], {
+                        "document_id": row["document_id"], "title": row["title"], "pages": []})
+                    if row.get("page") and row["page"] not in known["pages"]:
+                        known["pages"].append(row["page"])
+        return list(found.values())
 
     def wrong_language(self, text: str) -> bool:
         written = language.detect(text)
         return None not in (self.spoken, written) and written != self.spoken
+
+
+#: What they return are quotes, and not the company's figures.
+_DOCUMENT_TOOLS = frozenset(tool.name for tool in documents.TOOLS)
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.casefold()))
 
 
 _CALL_MARKS = re.compile(r"<tool_call>|<function=|\[TOOL_CALLS\]|<\|tool")

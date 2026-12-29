@@ -19,10 +19,12 @@ cd mela-company-desk
 cp .env.example .env               # secrets only; fill in what you use
 cp -r config.example config        # the fictional demo company, or see "Starters"
 
-docker compose up -d --build       # the database, the app container, the HTTP API, the scheduler
+docker compose up -d --build       # the database, the app container, the HTTP API, the
+                                   # scheduler and the indexer of the documents
 docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files   # its source files
 docker compose exec app mela-company-desk db migrate   # its tables, roles and views
 docker compose exec app mela-company-desk sync --all   # read them, and load the demo company
+docker compose exec indexer mela-company-desk docs scan   # read its documents
 
 python3 -m venv .venv              # for the editor, lint and unit tests
 source .venv/bin/activate
@@ -73,8 +75,9 @@ them until they are removed.
 
 `config demo-files` writes the same company into `config/data/`, as the files
 its systems would produce: the ERP's CSV exports, and the suppliers' recent
-invoices as FatturaPA. They stay on your machine: no invoice is committed to
-this repository, not even an invented one.
+invoices as FatturaPA. It also gets some documents, in Italian and English, with a
+register. They stay on your machine: no invoice is committed to this repository, not even
+an invented one.
 
 ```bash
 docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files
@@ -82,7 +85,7 @@ mela-company-desk config demo-files      # the same, from the virtualenv
 ```
 
 Run it again for dates up to today. It replaces the files it wrote before, and
-stops if `data/erp/` or `data/einvoices/` holds any other.
+stops if `data/erp/`, `data/einvoices/` or `data/documents/` holds any other.
 
 `sync` reads them into the `staging` schema, one table per connector and entity.
 
@@ -166,6 +169,51 @@ services:
   scheduler:
     volumes: *sources
 ```
+
+### Documents
+
+`documents` in `roles.yaml` names one folder, and which roles may read each folder in it. The
+container `indexer` reads them at the times of `documents_scan`, and never writes there:
+
+```bash
+docker compose logs -f indexer
+docker compose exec indexer mela-company-desk docs scan      # now
+docker compose restart indexer                               # after a change in config/
+docker compose exec app mela-company-desk desk search_documents '{"query": "payment terms"}'
+docker compose exec app mela-company-desk call search_documents '{"query": "ferie"}' --as staff
+```
+
+A share is mounted on the host first, read-only, and then into the `indexer` alone, in a
+`docker-compose.override.yml` as above. The other containers only read the index.
+
+- **What is read:** PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML, EML and MSG, also signed (`.p7m`);
+  DOC, XLS, PPT, ODT, ODS, ODP and RTF through LibreOffice; scans and pictures through Tesseract.
+  Of anything else only its name can be found. The last two are only in the image of the
+  indexer, so a scan from the virtualenv leaves such files for it.
+- **What is not:** links, hidden files, files with a password, and what is inside an archive or attached to an
+  e-mail.
+- **A folder that is missing or empty deletes nothing.** The scan says so, and the index stays.
+- **The folder decides who reads a file,** and not the permissions it has on the share. The roles are
+  looked up at every search, so a change holds once `api` is restarted.
+- **`embeddings` in `llm.yaml`** names the model for searching by meaning. Another model there embeds
+  everything again, at the next scan. If its server is down, or none is set, words are searched.
+  With a hosted one, the text of every document is sent there.
+- Every scan is in `audit.scan_runs`. The words of a search are not in the audit, which has their
+  length and the ids of the documents that were shown.
+
+**Reference documents** are what holds in the company: procedures, policies, templates. `knowledge.yaml`
+says which folders have them, and of which types. A spreadsheet at the root of such a
+folder, `_register.xlsx`, describes each one: title, type, owner, version, review date, what it replaces,
+and the tools or buttons it is `used with`. People keep it, and it is only ever read. To start one from
+the files that are there, or to add the new ones to it:
+
+```bash
+docker compose exec -T indexer mela-company-desk docs register knowledge --out - > _register.xlsx
+docker compose exec app mela-company-desk desk knowledge_review   # what is missing or overdue
+```
+
+Passages of these documents go to the model with every question that they fit. `in_advance` sets how
+many, and `min_similarity` how well they have to fit. That number depends on the embedding model.
 
 Demo companies all have "Demo" in their name and demo people are numbered, so
 that none can be taken for a real one. Keep it that way in new test data too.
@@ -295,6 +343,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8080/desk/supplier_invoices_to_pay \
 | `POST /desk/{button}` | one page of a list: `arguments`, `sort` and `page` are optional |
 | `POST /desk/{button}/export` | the whole list as CSV; the same, without `page` |
 | `GET /companies/{company_id}` | one company, the systems that know it, and the buttons of its page |
+| `GET /documents/{document_id}` | the text of one document, by page; a long one in parts, with `part` or `with_page` |
 | `GET /sources` | when each source was last read, and whether that failed |
 | `GET /tools`, `POST /tools/{name}/invoke` | the tools; one tool, with its arguments as the body |
 | `POST /chat` | the answer to `{"question": "..."}`, if there is a model |
@@ -305,7 +354,8 @@ curl -H "X-API-Key: $KEY" http://localhost:8080/desk/supplier_invoices_to_pay \
 - An error is `{"error": {"code", "message", "request_id"}}`. `message` is for people, in their
   language. `detail` is there if the request can be mended, in English. The request id is also in
   the `X-Request-ID` header, the log and the audit.
-- An answer of `/chat` has `stop`, which is `answered` if it is one. Figures that were not found in
+- An answer of `/chat` has `stop`, which is `answered` if it is one. The documents it names are under
+  `sources`. Figures that were not found in
   the data are under `check`, and whoever shows the answer has to show them too.
 - `max_concurrent_chats` in `llm.yaml` says how many questions a model works on at once. The next
   one gets a 429.
@@ -400,6 +450,8 @@ Several things follow:
   never gets a database connection, and its messages never repeat a value from
   the source.
 - **A button that ships:** a DB test of its list and totals against raw SQL.
+- **A type of file:** `src/mela_company_desk/documents/extract.py`, with a file made in the test. It is
+  opened in a process of its own, with limits on time and memory.
 - **A tool or a metric:** a DB test that checks the result against raw SQL,
   and a case in `eval/cases.json`.
 - **A config key:** the pydantic model, `config.example/`, and a validation
@@ -409,7 +461,8 @@ Several things follow:
 - **A text:** every file in `src/mela_company_desk/i18n/`. Written by a person,
   not machine-translated.
 - **A language:** copy `en.yaml` in that folder to `<code>.yaml` and translate
-  it. `common_words` tell which language a question is in, and `scales` and
+  it. `common_words` tell which language a question is in, `search` names the PostgreSQL configuration for
+  searching documents, and `scales` and
   `months` let the check read "2 million" and "3 May". Nothing else lists the languages. A file that lacks a text is refused.
   Then run `mela-company-desk config schema --dir config.example`. A noun has
   two forms, one and many; a language with more needs a code change first.

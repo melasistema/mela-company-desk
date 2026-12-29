@@ -85,6 +85,7 @@ class _Conversation:
                  tools: Sequence[Tool[Any]]) -> None:
         self._server = server
         self._thinking = server.settings.thinking
+        self._has_passages = False
         self._tools = [{"type": "function", "function": {
             "name": t.name, "description": t.description, "parameters": t.schema}} for t in tools]
         self._messages: list[dict[str, Any]] = [
@@ -93,9 +94,8 @@ class _Conversation:
     def _switch(self) -> dict[str, Any]:
         if self._thinking == "default":
             return {}
-        # auto: off while the model picks tools. On comes with passages to read, and no tool
-        # returns any yet.
-        think = self._thinking == "on"
+        # auto: off while the model picks tools, and on once it has passages to read.
+        think = self._thinking == "on" or (self._thinking == "auto" and self._has_passages)
         if self._server.settings.thinking_param == "reasoning_effort":
             return {"reasoning_effort": "medium" if think else "low"}
         return {"extra_body": {"chat_template_kwargs": {"enable_thinking": think}}}
@@ -141,6 +141,7 @@ class _Conversation:
                     raise self._server.refused(e) from None
 
     def results(self, results: Sequence[ToolResult]) -> None:
+        self._has_passages |= any(result.passages for result in results)
         self._messages += [{"role": "tool", "tool_call_id": r.call_id, "content": r.content}
                            for r in results]
 

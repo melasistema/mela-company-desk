@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from mela_company_desk.agent.calendar import periods
-from mela_company_desk.agent.prompt import correction, system
+from mela_company_desk.agent.prompt import correction, system, with_passages
 from mela_company_desk.config.instructions import Instructions
 
 DAY = date(2026, 12, 28)
@@ -49,7 +49,8 @@ def test_the_order_and_the_language(folder):
 
 def test_a_tool_the_caller_lacks_is_not_named(folder):
     said = system(folder.check(offline=True)[0], ["latest_invoices"], DAY, None, "it")
-    for name in ("by_month", "find_company", "spend_trend", "it is about months"):
+    for name in ("by_month", "find_company", "spend_trend", "it is about months",
+                 "search_documents", "contract"):
         assert name not in said
     assert "in the language of the question; if it is unclear, in Italian" in said
 
@@ -64,3 +65,9 @@ def test_without_instructions(folder):
 def test_the_correction_names_what_is_wrong():
     assert "99, 2020-01-01" in correction(["99", "2020-01-01"], None)
     assert "Italian" in correction([], "it") and "tool result" not in correction([], "it")
+
+
+def test_what_is_added_to_a_question_is_marked():
+    said = with_passages("How many days?", '{"passages": []}')
+    assert said.startswith("How many days?\n\nAdded automatically, not from the user")
+    assert "Name its title and page" in correction((), None, ("90,00",))

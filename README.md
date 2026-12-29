@@ -53,9 +53,17 @@ arrives through two systems counts once. Doubtful matches are proposed to a
 person, never merged on their own, and until somebody answers you are told how
 much may be counted twice.
 
-**Documents, with the right people.** Contracts, offers, policies and e-mails
-are searchable with citations — title and page — and each folder is visible
-only to the roles allowed to read it.
+**What your company knows, at hand.** Procedures, policies, templates and price
+lists come first: people keep a simple spreadsheet that says which version holds,
+who looks after it and when it is due for review. Contracts, offers, e-mails and scans are
+found too, by what they mean and not just by their words, in any language, and
+always with title and page. A procedure can stand next to the list it is about: the
+one for payment reminders under the unpaid invoices. The folders are kept in step by
+themselves and never written to.
+
+**Documents, with the right people.** Each folder is visible only to the roles
+allowed to read it. For everybody else its documents are not there: not in a search,
+not in a count, not in an answer of the AI.
 
 **Work on its own.** A Monday briefing for management, a nightly alert for
 duplicate invoices and bank accounts shared by two companies, and reminders
@@ -85,10 +93,12 @@ use which tool.
   never an AI writing its own SQL.
 - **Any model, or none.** The lists work without AI. For questions, Claude through the official SDK, or any OpenAI-compatible
   server: oMLX, llama.cpp, Ollama, vLLM. With a local model it runs fully
-  on-premises. With a hosted one, the question and the figures that answer it are
-  sent to that provider.
-- **Documents** in pgvector with hybrid search, and roles enforced in the
-  database query itself.
+  on-premises. With a hosted one, the question, and the figures and passages of
+  documents that answer it, are sent to that provider.
+- **Documents** in pgvector, searched by meaning and by words, and roles enforced in
+  the database query itself. PDF, Office, OpenDocument, e-mail, text and scans are read; of
+  any other file, its name. The text is turned into numbers for the search by a
+  model that can run on your own server too. Without it, the search by words still works.
 - **A desktop app** in Tauri, about 3 MB to download, and an HTTP API and CLI. The app
   keeps no company data, and its key stays in the keychain of the computer.
 - **Open to your other systems.** An intranet page or a script gets the same lists

@@ -162,6 +162,8 @@ def test_every_button_works_in_every_language(demo, config):
         groups = [*(s["buttons"] for s in layout["sections"]), layout["company_page"]]
         for button in (b for group in groups for b in group):
             asked = {p["name"]: company for p in button["params"] if p["type"] == "company"}
+            if button["name"] == "search_documents":
+                asked = {"query": "steel"}
             found = push(button["name"], **asked)
             assert found["title"] == button["title"]
             assert [c["name"] for c in found["columns"]] == list(
@@ -303,7 +305,8 @@ def test_buttons_per_role(demo, config):
     assert [(s["title"], [b["name"] for b in s["buttons"]]) for s in layout["sections"]] == [
         ("Administration", ["all_suppliers"]),
         ("Purchasing", ["open_purchase_orders"]),
-        ("Sales", ["all_customers", "open_sales_orders"])]
+        ("Sales", ["all_customers", "open_sales_orders"]),
+        ("Documents", ["search_documents", "templates", "all_documents"])]
     push("all_suppliers")
     # Only names of buttons they have are suggested.
     withheld = push("spend_by_supplier", ok=False)
@@ -312,7 +315,7 @@ def test_buttons_per_role(demo, config):
     assert push("spend_by_suppliers", ok=False) == withheld.replace("by_supplier", "by_suppliers")
     nobody = Caller("k", frozenset())
     assert pusher(demo, config, nobody).desk.layout(nobody) == {
-        "sections": [], "company_page": [], "companies": False}
+        "sections": [], "company_page": [], "companies": False, "documents": False}
     changed = dataclasses.replace(config, roles=Roles(tools={"staff": ["open_orders"]}))
     assert "there is no button" in pusher(demo, changed, staff)("all_suppliers", ok=False)
 

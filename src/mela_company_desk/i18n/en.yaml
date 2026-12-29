@@ -11,6 +11,22 @@ common_words:               # to tell which language a text is in; whole words, 
    what, who, it, be, "on", "or", this, how, much, many, we, did, they, does, there, their,
    invoice, invoices, supplier, suppliers, customer, customers, spend, spent, last, latest,
    months, year, over, between, all]
+search: english             # PostgreSQL's text search configuration
+ocr: eng                    # Tesseract's name of the language, for scanned pages
+register:                   # headings and statuses in a register of documents, however people write them
+  file: [File, Path, File name]
+  title: [Title]
+  description: [Description, Summary]
+  type: [Type, Kind, Category]
+  owner: [Owner, Responsible]
+  version: [Version, Revision, Rev]
+  status: [Status, State]
+  valid_from: [Valid from, In force from]
+  review_by: [Review by, Next review, Review date]
+  replaces: [Replaces, Supersedes]
+  used_with: [Used with, Used for]
+  approved: [Approved, Valid, In force]
+  draft: [Draft]
 nouns:                      # one, many
   invoice: [invoice, invoices]
   supplier: [supplier, suppliers]
@@ -66,6 +82,18 @@ columns:                    # headings of the lists that people see
   days_31_60: 31 to 60 days
   days_61_90: 61 to 90 days
   days_over_90: Over 90 days
+  title: Title
+  folder: Folder
+  path: File
+  type: Type
+  version: Version
+  owner: Owner
+  review_by: Review by
+  modified: Changed
+  state: State
+  excerpt: Found
+  page: Page
+  to_do: To do
 texts:
   app.connect: "Connect"
   app.connect_title: "Connect to your company"
@@ -110,6 +138,14 @@ texts:
   app.sync_failed_first: "{source}: the sync failed, so there is no data from it"
   app.load_failed: "The last sync could not be put together, so this is the data of {time}"
   app.load_failed_first: "The data of the last sync could not be put together"
+  app.documents: "Documents"
+  app.search_documents: "Search the documents for “{text}”"
+  app.any: "Any"
+  app.fill_in: "Enter what to look for."
+  app.see_also: "See also"
+  app.document_companies: "Companies named"
+  app.document_part: "Part {part} of {parts}"
+  app.document_page: "Page {page}"
   app.error.address: "This is not an address. It should look like desk.example.com."
   app.error.insecure: >-
     This address starts with http://, so the key and your figures could be read on the way. Use
@@ -134,12 +170,16 @@ texts:
   ask.no_answer: "The model gave no usable answer. Try again, or ask in other words."
   ask.cut: "The answer was cut off at the model's length limit. Try a narrower question."
   ask.refused: "The model declined to answer this question."
+  ask.documents: "Documents:"
+  ask.page: "p. {page}"
   ask.sources: "From:"
   ask.checked: "Figures and dates found in the data: {count}"
   ask.flagged: "NOT found in the data, please verify: {figures}"
   common.and: " and "
   common.yes: "yes"
   common.no: "no"
+  desk.search_for: "Search for"
+  desk.within_days: "Reviews due within (days)"
   desk.total: "Total {currency}"
   desk.page: "Page {page} of {pages}"
   desk.company_page: "About one company"
@@ -147,6 +187,7 @@ texts:
   error.path: "There is nothing at this address."
   error.missing: "There is no button or tool with this name."
   error.company: "This company is no longer there. Search for it again."
+  error.document: "This document is not there."
   error.no_model: "No AI model is set up here. The lists and the tools work without one."
   error.method: "This address does not take this kind of request."
   error.too_large: "The request is too large."
@@ -161,6 +202,55 @@ texts:
   error.outdated: "The database has to be updated first: mela-company-desk db migrate."
   error.slow: "This took too long. Ask for a shorter period, or for less."
   error.model_slow: "The AI model took too long to answer. Try again, or ask something simpler."
+  document.damaged: "This file could not be read. It may be damaged."
+  document.protected: "This file has a password, so only its name can be found."
+  document.too_large: "This file is too large to be read, so only its name can be found."
+  document.name_only: "This kind of file has no text to search. It is found by its name."
+  document.no_text: "No text was found in this file."
+  document.needs_ocr: "Some pages are scans whose text has not been recognized yet."
+  document.needs_converter: "This file is in an old format and has not been read yet."
+  document.no_ocr: "The text of some scanned pages could not be recognized."
+  document.cut: "This file is very long. Only its first part can be searched."
+  state.approved: "Approved"
+  state.replaced: "No longer current"
+  state.draft: "Draft"
+  state.not_yet_valid: "Not in force yet"
+  state.overdue: "Review overdue"
+  state.not_searchable: "Text not searchable"
+  review.overdue: "The review is {days} days overdue."
+  review.due: "The review is due by {date}."
+  review.draft: "It is still a draft."
+  review.no_type: "It has no type."
+  review.no_description: "It has no description."
+  review.no_owner: "It has no owner."
+  review.no_version: "It has no version."
+  review.no_valid_from: "It does not say from when it is valid."
+  review.no_review_by: "It has no date for the next review."
+  register.no_register: "This folder has no register yet."
+  register.unreadable: "The register cannot be opened. What it said before still holds."
+  register.no_file_column: "The register has no column for the file. What it said before still holds."
+  register.listed_twice: "It is in the register twice. Only the first row counts."
+  register.unknown_status: "The status \"{detail}\" is not known, so it counts as a draft."
+  register.unknown_type: "The type \"{detail}\" is not known."
+  register.not_a_date: "\"{detail}\" is not a date."
+  register.unknown_tool: "There is no button or tool \"{detail}\" to use it with."
+  register.not_there: "It is in the register, but the file is not there."
+  register.not_listed: "The file is there, but not in the register."
+  register.replaces_nothing: "It should replace \"{detail}\", which was not found."
+  register.replaces_several: "It should replace \"{detail}\", and several documents have that title."
+  register.replaces_itself: "It should replace \"{detail}\", which itself replaces this one."
+  note.words_only: "The search by meaning is not available now. This was found by words only."
+  note.no_passages: "No document fits."
+  note.no_documents: "There are no such documents."
+  note.no_knowledge: "There are no reference documents yet."
+  note.nothing_to_review: "Nothing to do: every reference document is in order."
+  note.replaced_document: "Some of these documents are no longer current."
+  note.review_overdue: "The review of some of these documents is overdue, so they may be out of date."
+  note.draft_document: "Some of these documents are drafts and not approved."
+  note.not_yet_valid: "Some of these documents are not in force yet."
+  note.from_scan: >-
+    Some of this text was recognized in a scan. A digit can be wrong, so check figures in the
+    original.
   note.unconfirmed: >-
     Part of this may be counted twice: some of these invoices wait for somebody to confirm
     whether they are the same.

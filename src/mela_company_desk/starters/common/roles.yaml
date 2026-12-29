@@ -1,9 +1,10 @@
 # yaml-language-server: $schema=.schema/roles.schema.json
-# Who sees which documents, and who may use which tools. Add the folders before the documents are indexed:
+# Who sees which documents, and who may use which tools. Set where the documents are:
 #
 # documents:
 #   path: /mnt/nas/company          # mounted read-only
 #   folders:
+#     knowledge: [staff, finance, management]   # the reference documents: knowledge.yaml
 #     finance: [finance, management]
 #
 # api_keys:                         # by key id (shown at GET /me), never the key

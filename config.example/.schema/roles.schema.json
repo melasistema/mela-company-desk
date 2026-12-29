@@ -18,6 +18,13 @@
           },
           "title": "Folders",
           "type": "object"
+        },
+        "max_mb": {
+          "default": 50,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Mb",
+          "type": "integer"
         }
       },
       "required": [

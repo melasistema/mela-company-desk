@@ -21,11 +21,12 @@ def unwrap(data: bytes) -> bytes:
         if data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<") or data[:2] in (
                 b"\xff\xfe", b"\xfe\xff"):
             return data
-        data = _content(data)
+        data = signed_content(data)
     raise NotRead("is signed too many times")
 
 
-def _content(data: bytes) -> bytes:
+def signed_content(data: bytes) -> bytes:
+    """What was signed, of any kind."""
     try:
         if not data.startswith(b"\x30"):
             data = base64.b64decode(re.sub(rb"-----[^-]+-----|\s", b"", data), validate=True)

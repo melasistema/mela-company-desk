@@ -29,6 +29,7 @@ STATUS = {
     "path": 404,
     "missing": 404,
     "company": 404,
+    "document": 404,
     "no_model": 404,
     "method": 405,
     "too_large": 413,

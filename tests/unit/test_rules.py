@@ -368,6 +368,8 @@ def test_english_is_the_default_language(folder):
     for name in ("schedules.yaml", "notify.yaml", "desk.yaml"):
         (folder.root / name).unlink()
     folder.set("company.yaml", "languages", DELETE)
+    folder.set("roles.yaml", "documents", DELETE)
+    folder.set("roles.yaml", "tools", {"finance": "all", "management": "all"})
     config, problems = folder.check()
     assert problems == []
     assert config.company.languages == ["en"]
@@ -403,7 +405,8 @@ def test_an_api_without_encryption_is_a_warning(folder):
 def test_a_built_in_tool_can_be_switched_off_and_given_to_roles(folder):
     folder.set("instructions.yaml", "tools", "disabled", ["overdue_receivables"])
     folder.set("roles.yaml", "tools", {
-        "finance": ["supplier_spend", "by_month"], "management": "all", "sales": []})
+        "finance": ["supplier_spend", "by_month", "search_documents"], "management": "all",
+        "sales": []})
     folder.set("roles.yaml", "default_roles", ["sales"])  # known because it is under `tools`
     assert folder.check()[1] == []
 
@@ -413,7 +416,9 @@ def test_a_role_without_tools_is_a_warning(folder):
     assert folder.errors() == []
     assert folder.warnings() == [
         'roles.yaml: default_roles: the role "finance" may use no tools: it is not listed '
-        "under `tools`"]
+        "under `tools`",
+        'roles.yaml: documents.folders.finance: the role "finance" may read these documents and '
+        "use no tool to find them; under `tools`, give it search_documents"]
 
 
 def test_a_tool_cannot_take_the_name_of_a_built_in_one(folder):
@@ -444,3 +449,52 @@ def test_plain_on_and_off_are_understood_for_thinking(folder):
     config, problems = folder.check()
     assert problems == []
     assert config.llm.providers["local"].thinking == "off"
+
+
+# -- documents ----------------------------------------------------------------
+
+KNOWLEDGE = {"folders": ["finance"], "types": {
+    "policy": {"title": {"it": "Regolamento"}, "needs": ["owner"], "review_every": "12 months"}}}
+
+
+def test_reference_documents(folder):
+    folder.files["knowledge.yaml"] = {}
+    folder.set("knowledge.yaml", "types", KNOWLEDGE["types"])
+    folder.set("knowledge.yaml", "folders", ["finance"])
+    config, problems = folder.check()
+    assert problems == []
+    assert config.knowledge.types["policy"].review_every == 12
+    assert config.knowledge.register_file == "_register.xlsx"
+
+
+@pytest.mark.parametrize(("key", "value", "words"), [
+    ("folders", ["finanse"], 'did you mean "finance"'),
+    ("folders", [], "folders"),
+    ("register", "../x.xlsx", "should be the name of an .xlsx file"),
+    ("types", {"policy": {"title": {"en": "Policy"}}}, "it"),
+    ("types", {"policy": {"title": {"it": "R"}, "review_every": "1 year"}}, '"12 months"'),
+    ("in_advance", {"passages": 9}, "passages"),
+])
+def test_a_mistake_in_knowledge_names_the_setting(folder, key, value, words):
+    folder.files["knowledge.yaml"] = {**KNOWLEDGE}
+    folder.set("knowledge.yaml", key, value)
+    [error] = folder.errors()
+    assert error.startswith("knowledge.yaml: ") and words in error
+
+
+def test_a_document_button_needs_documents(folder):
+    button = {"tool": "search_documents", "title": {"it": "Cerca"}}
+    folder.set("desk.yaml", "sections", 0, "actions", 0, button)
+    assert folder.errors() == []
+    folder.set("roles.yaml", "documents", DELETE)
+    assert folder.errors() == []
+    [warning] = folder.warnings()
+    assert "buttons are not shown: search_documents" in warning
+    folder.set("desk.yaml", "sections", 0, "actions", 0, {**button, "tool": "knowledge_review"})
+    assert any("needs knowledge.yaml" in e for e in folder.errors())
+
+
+def test_a_scan_that_is_not_scheduled_is_a_warning(folder):
+    folder.set("schedules.yaml", "documents_scan", DELETE)
+    [warning] = folder.warnings()
+    assert "only read by `docs scan`" in warning

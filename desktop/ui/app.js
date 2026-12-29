@@ -28,7 +28,7 @@ function el(tag, given = {}, ...children) {
 // -- from one screen to another -------------------------------------------------
 
 const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, list: drawList,
-                  company: drawCompany };
+                  company: drawCompany, document: drawDocument };
 
 function show() {
   turn += 1;
@@ -105,9 +105,9 @@ function drawBar(screen) {
       el("b", {}, home.company), el("span", {}, home.roles)),
     searchField({
       id: "search", label: t(home.companies ? "app.search" : "app.search_actions"),
-      actions: true, companies: home.companies,
-      pick: (kind, one) => kind === "actions" ? open("list", { name: one.name })
-        : open("company", { id: one.id }) }),
+      actions: true, companies: home.companies, documents: home.search,
+      pick: (kind, one) => kind === "companies" ? open("company", { id: one.id })
+        : open("list", { name: one.name, arguments: one.arguments }) }),
     el("button", { class: "icon", onclick: () => { if (screen !== "settings") open("settings"); } },
       t("app.settings")));
 }
@@ -134,7 +134,7 @@ async function refreshSources() {
 // -- the search -----------------------------------------------------------------
 
 /** A field with what it finds under it: arrows and Enter choose, Esc closes. */
-function searchField({ id, label, actions, companies, value = "", pick, cleared }) {
+function searchField({ id, label, actions, companies, documents, value = "", pick, cleared }) {
   const list = el("div", { class: "found", role: "listbox", id: `${id}-found` });
   let options = [], at = -1, round = 0, timer;
   const input = el("input", { type: "search", id, placeholder: label, "aria-label": label, value,
@@ -192,19 +192,25 @@ function searchField({ id, label, actions, companies, value = "", pick, cleared 
     const buttons = actions ? await core("actions", { text }) : [];
     if (mine !== round) return;
     const nothing = () => list.append(el("div", { class: "group" }, t("app.empty")));
-    draw([["actions", buttons]]);
+    // Last, and only once the companies are there: Enter should not search for the name of one.
+    const inside = documents && text.length > 1
+      ? [{ name: documents, title: t("app.search_documents", { text }), arguments: { query: text } }] : [];
     if (!companies || text.length < 2) {
+      draw([["actions", buttons], ["documents", inside]]);
       if (!options.length && !companies) nothing();
       return;
     }
+    draw([["actions", buttons]]);
     timer = setTimeout(async () => {
       try {
         const found = await core("companies", { text });
         if (mine !== round) return;
-        draw([["actions", buttons], ["companies", found]]);
+        draw([["actions", buttons], ["companies", found], ["documents", inside]]);
         if (!options.length) nothing();
       } catch (failure) {
-        if (mine === round) list.append(el("div", { class: "group" }, failure.message ?? String(failure)));
+        if (mine !== round) return;
+        draw([["actions", buttons], ["documents", inside]]);
+        list.append(el("div", { class: "group" }, failure.message ?? String(failure)));
       }
     }, 180);
   });
@@ -304,17 +310,23 @@ async function drawList(now) {
     const { found } = answer;
     heading.textContent = now.title = found.title;
     // Only once, so that a field does not lose the focus while somebody uses it.
-    if (!drawn) fields.replaceChildren(...found.fields.map((field) => control(field, now, load)));
+    if (!drawn) {
+      fields.replaceChildren(...found.fields.map((field) => control(field, now, load)));
+      if (found.waits) fields.querySelector("input")?.focus();
+    }
     drawn = true;
     exporting.disabled = Boolean(found.waits) || found.table.rows.length === 0;
     if (found.waits) {
-      result.replaceChildren(el("p", { class: "soft" }, t("app.pick_company")));
+      result.replaceChildren(el("p", { class: "soft" }, found.waits));
       return;
     }
-    result.replaceChildren(...drawTable(found.table, {
-      sort: now.sort,
-      sorted: (sort) => { now.sort = sort; now.page = 1; load(); },
-      turned: (page) => { now.page = page; window.scrollTo(0, 0); load(); } }));
+    const turned = (page) => { now.page = page; window.scrollTo(0, 0); load(); };
+    // What a search found is read, in the order of how well it fits. A list is compared.
+    const hits = found.table.columns.some((column) => column.name === "excerpt");
+    result.replaceChildren(...(hits ? drawHits(found.table, turned) : drawTable(found.table, {
+      sort: now.sort, sorted: (sort) => { now.sort = sort; now.page = 1; load(); }, turned })),
+    ...(found.see_also?.length ? [el("p", { class: "also" }, `${t("app.see_also")}: `,
+      found.see_also.map((one, i) => [i ? ", " : null, documentLink(one.title, one.id)]).flat())] : []));
     settle(now);
   };
   load();
@@ -351,10 +363,39 @@ function control(field, now, load) {
         selected: choice.value === field.value }, choice.title))));
   }
   const figure = field.type === "integer" || field.type === "decimal";
+  const words = field.type === "string";
   return el("label", {}, field.title, el("input", {
-    type: field.type === "date" ? "date" : "text", class: figure ? "number" : null,
+    type: field.type === "date" ? "date" : words ? "search" : "text",
+    class: figure ? "number" : words ? "words" : null, maxlength: field.max_length,
     inputmode: figure ? "decimal" : null, value: field.value ?? "", autocomplete: "off",
     onchange: (event) => set(event.target.value) }));
+}
+
+const documentLink = (text, id, page) =>
+  el("button", { class: "link", onclick: () => open("document", { id, page }) }, text);
+
+function drawPages(table, turned) {
+  return turned && table.place ? el("nav", { class: "pages" }, el("span", { class: "soft" }, table.place),
+    el("button", { class: "plain", disabled: table.page <= 1,
+      onclick: () => turned(table.page - 1) }, t("app.previous")),
+    el("button", { class: "plain", disabled: table.page >= table.pages,
+      onclick: () => turned(table.page + 1) }, t("app.next"))) : null;
+}
+
+/** What a search in the documents found: the title, where it is, and the words around it. */
+function drawHits(table, turned) {
+  const notes = table.notes.map((note) => el("p", { class: "note" }, note));
+  if (!table.rows.length) return notes.length ? notes : [el("p", { class: "soft" }, t("app.empty"))];
+  return [...notes, ...table.rows.map((row) => {
+    const said = Object.fromEntries(table.columns.map((column, i) => [column.name, row.cells[i]]));
+    const about = table.columns.filter(({ name }) => said[name] && !["title", "excerpt"].includes(name))
+      .map(({ name, title }) => name === "page" ? t("app.document_page", { page: said.page })
+        : name === "modified" ? `${title} ${said.modified}` : said[name]);
+    return el("article", { class: "hit" },
+      el("h2", {}, row.document === null ? said.title
+        : documentLink(said.title, row.document, row.document_page)),
+      el("p", { class: "soft" }, about.join(" · ")), el("p", {}, said.excerpt));
+  }), drawPages(table, turned)].filter(Boolean);
 }
 
 /** `most`: only the first rows, on the page of a company. */
@@ -371,10 +412,12 @@ function drawTable(table, { sort, sorted, turned, most }) {
   });
   const rows = table.rows.slice(0, most).map((row) => el("tr", {}, row.cells.map((cell, i) => {
     const column = table.columns[i];
-    const link = column.name === "company" && row.company !== null;
+    const shown = column.name === "company" && row.company !== null
+      ? el("button", { class: "link", onclick: () => open("company", { id: row.company }) }, cell)
+      : column.name === "title" && row.document !== null
+        ? documentLink(cell, row.document, row.document_page) : cell;
     // A date or a number of a document stays on one line.
-    return el("td", { class: column.figure ? "figure" : cell.length < 20 ? "short" : null },
-      link ? el("button", { class: "link", onclick: () => open("company", { id: row.company }) }, cell) : cell);
+    return el("td", { class: column.figure ? "figure" : cell.length < 20 ? "short" : null }, shown);
   })));
   return [...notes,
     most && !table.totals.length ? null : el("div", { class: "summary" },
@@ -382,11 +425,7 @@ function drawTable(table, { sort, sorted, turned, most }) {
       table.totals.map((total) => el("span", {}, `${total.title} `, el("b", {}, total.value)))),
     el("div", { class: "scroll" }, el("table", {},
       el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows))),
-    turned && table.place ? el("nav", { class: "pages" }, el("span", { class: "soft" }, table.place),
-      el("button", { class: "plain", disabled: table.page <= 1,
-        onclick: () => turned(table.page - 1) }, t("app.previous")),
-      el("button", { class: "plain", disabled: table.page >= table.pages,
-        onclick: () => turned(table.page + 1) }, t("app.next"))) : null].filter(Boolean);
+    drawPages(table, turned)].filter(Boolean);
 }
 
 async function save(now, button) {
@@ -426,6 +465,46 @@ async function drawCompany(now) {
   heading.focus({ preventScroll: true });
   await Promise.all(lists.map((list) => fill(list, now.id, found.title)));
   if (trail.at(-1) === now) settle(now);
+}
+
+// -- one document ---------------------------------------------------------------
+
+/** Its text, as the search reads it. The file itself stays where the company keeps it. */
+async function drawDocument(now) {
+  $("main").append(el("p", { class: "soft" }, t("app.loading")));
+  const answer = await ask("document", { id: now.id, part: now.part, page: now.page });
+  if (!answer) return;
+  if (answer.failure) {
+    $("main").replaceChildren(failed(answer.failure, show));
+    return;
+  }
+  const { found } = answer;
+  const heading = title(found.title);
+  const fact = (name, value) => el("div", {}, el("dt", {}, name), el("dd", {}, value));
+  let there = null;
+  const text = found.passages.flatMap((passage) => {
+    const place = passage.place ? el("p", { class: "place" }, passage.place) : null;
+    if (passage.page === now.page) there ??= place;
+    return [place, passage.heading ? el("h2", {}, passage.heading) : null,
+      el("p", { class: "text" }, passage.text)];
+  });
+  const turned = (part) => { now.part = part; now.page = undefined; window.scrollTo(0, 0); show(); };
+  const pages = () => drawPages({ place: found.place, page: found.part, pages: found.parts }, turned);
+  $("main").replaceChildren(...[
+    el("div", { class: "head" }, el("div", { class: "grow" }, heading,
+      found.description ? el("p", { class: "soft" }, found.description) : null)),
+    ...found.notes.map((note) => el("p", { class: "note" }, note)),
+    el("dl", { class: "facts" }, found.facts.map((one) => fact(one.title, one.value)),
+      found.companies.length ? fact(t("app.document_companies"), el("span", {},
+        found.companies.map((one, i) => [i ? ", " : null, home.companies ? el("button", { class: "link",
+          onclick: () => open("company", { id: one.id }) }, one.title) : one.title]).flat()
+          .filter(Boolean))) : null),
+    pages(), found.passages.length ? el("article", { class: "paper" }, text) : null, pages(),
+  ].filter(Boolean));
+  heading.focus({ preventScroll: true });
+  if (now.scroll) settle(now);
+  // The first page is where it opens anyway, with what the document is above it.
+  else if (there && now.page > 1) there.scrollIntoView();
 }
 
 const FEW = 8;

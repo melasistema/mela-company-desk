@@ -37,6 +37,8 @@ class DocumentFolders(Model):
     #: Read-only. A relative path starts at the config folder.
     path: Text
     folders: Annotated[dict[FolderName, RoleList], Field(min_length=1)]
+    #: A larger file is found by its name only.
+    max_mb: int = Field(50, ge=1, le=1000)
 
 
 class Roles(Model):
@@ -51,6 +53,12 @@ class Roles(Model):
         """Every role that something is given to."""
         folders = self.documents.folders.values() if self.documents else ()
         return {*(role for roles in folders for role in roles), *(self.tools or {})}
+
+    def may_read(self, roles: frozenset[str] | None) -> list[str]:
+        """The folders whose documents somebody with these roles may read. None: every folder."""
+        folders = self.documents.folders if self.documents else {}
+        return [name for name, given in folders.items()
+                if roles is None or not roles.isdisjoint(given)]
 
     def may_use(self, tool: str, roles: frozenset[str]) -> bool:
         if self.tools is None:

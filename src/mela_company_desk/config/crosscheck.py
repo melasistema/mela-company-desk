@@ -47,6 +47,7 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
         *_providers(config),
         *_languages(config),
         *_roles(config, tools | NAMES),
+        *_documents(config),
         *_tools(config, NAMES),
         *_instructions(config, tools | NAMES),
         *_desk(config, tools),
@@ -337,6 +338,40 @@ def _roles(config: Config, tools: set[str]) -> Iterator[Problem]:
                 yield Problem("roles.yaml", f"tools.{role}[{i}]", _unknown("tool", name, tools))
 
 
+def _documents(config: Config) -> Iterator[Problem]:
+    from ..tools.documents import TOOLS
+
+    folders = config.roles.documents if config.roles else None
+    if folders is None:
+        names = {tool.name for tool in TOOLS}
+        buttons = [action.id for _, _, action in config.desk.actions() if action.tool in names
+                   ] if config.desk else []
+        if config.roles and (config.knowledge or buttons):
+            yield Problem("roles.yaml", "documents",
+                          "is not set, which says where the documents are and who may read them; "
+                          "until then they cannot be searched"
+                          + (f", and these buttons are not shown: {', '.join(buttons)}"
+                             if buttons else ""), "warning")
+        return
+    assert config.roles
+    for i, name in enumerate(config.knowledge.folders if config.knowledge else ()):
+        if name not in folders.folders:
+            yield Problem("knowledge.yaml", f"folders[{i}]",
+                          _unknown("folder", name, folders.folders) + " in roles.yaml")
+    for name, roles in folders.folders.items():
+        for role in roles:
+            if not any(config.roles.may_use(tool.name, frozenset([role])) for tool in TOOLS):
+                yield Problem("roles.yaml", f"documents.folders.{name}",
+                              f'the role "{role}" may read these documents and use no tool to find '
+                              f"them; under `tools`, give it {TOOLS[0].name}", "warning")
+    if not (config.schedules and config.schedules.documents_scan):
+        yield Problem("schedules.yaml", "documents_scan",
+                      "is not set, so the folders are only read by `docs scan`", "warning")
+    if config.knowledge:
+        for kind, settings in config.knowledge.types.items():
+            yield from _titles(config, "knowledge.yaml", f"types.{kind}.title", settings.title)
+
+
 def _tools(config: Config, built_in: frozenset[str]) -> Iterator[Problem]:
     # Imported here: only a folder with tools needs the SQL parser.
     from ..metrics.views import AMOUNTS, BUILT_IN, view
@@ -433,6 +468,9 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
                                                  f"cannot be a button (of the built-in tools, "
                                                  f"these can: {', '.join(known)})")
                 continue
+            needs = built_in[name].needs
+            if needs and not needs(config):
+                yield Problem("desk.yaml", path, f'"{name}" needs knowledge.yaml')
             for metric in built_in[name].metrics:
                 if metrics is not None and metric not in metrics:
                     yield Problem("desk.yaml", path,

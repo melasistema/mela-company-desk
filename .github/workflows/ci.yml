@@ -107,6 +107,7 @@ jobs:
           mela-company-desk config demo-files
           mela-company-desk db migrate
           mela-company-desk sync --all
+          mela-company-desk docs scan
 
       - name: pytest
         run: pytest -q

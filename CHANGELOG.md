@@ -138,6 +138,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `mela-company-desk schedule` runs each connector when its `schedule` says so, makes up for
   a missed run, and tries a failed one again. In Docker it is a container of its own,
   `scheduler`. `schedule --list` shows the next runs. `db migrate` has to run again for it.
+- The company's documents can be searched, by meaning and by words, in any language. Folders are
+  read and kept in step: new, changed, moved and deleted files, and never a write. A folder that is
+  missing or empty deletes nothing. PDF, Office, OpenDocument, e-mail, text and scans are read, and of any
+  other file its name can be found. Each folder is visible only to the roles that `roles.yaml` names,
+  and for others a document is not there at all.
+- Reference documents, such as procedures, policies and templates, come first. `knowledge.yaml` says
+  which types a company has, and a spreadsheet that people keep says which version holds, who owns it and
+  when it is due for review. What is missing or overdue is a list of its own. A document can be shown
+  under the lists it is used with, such as the reminder procedure under the unpaid invoices.
+- In the app and the API: a search, the templates, all documents and those to review, the documents
+  that name a company, and the text of each by page.
+- `ask` and `/chat` answer from documents too, with title and page. Passages of reference documents that
+  fit a question go to the model with it. A figure that is only in a document has to be given with its title.
+- `mela-company-desk docs scan` reads the folders now, `docs watch` at the times of
+  `documents_scan`, and `docs register` writes a first register to complete. In Docker the reading is done by a
+  container of its own, `indexer`, which needs `DOC_WRITER_PASSWORD`. `db migrate` has to run again.
+- The audit keeps no words of a search in documents, but which documents were shown to whom.
 - A source counts as out of date when a scheduled sync of it was missed, and no longer after
   24 hours whatever its schedule.
 - A date that a source gives as a moment in another time zone is the day it was in the

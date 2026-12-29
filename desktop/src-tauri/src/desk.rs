@@ -1,6 +1,6 @@
 //! Everything the page can ask for. It gets texts and names, and never the key.
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -19,6 +19,9 @@ struct Layout {
     sections: Vec<Section>,
     company_page: Vec<Button>,
     companies: bool,
+    /// Whether the text of a document can be opened. Not there on a server without documents.
+    #[serde(default)]
+    documents: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -49,12 +52,21 @@ struct Param {
     max: Value,
     #[serde(default)]
     choices: Vec<String>,
+    /// What a choice is called, where the company has its own word for it.
+    #[serde(default)]
+    choice_titles: BTreeMap<String, String>,
+    max_length: Option<usize>,
 }
 
 impl Layout {
     fn button(&self, name: &str) -> Option<&Button> {
         self.sections.iter().flat_map(|s| &s.buttons).chain(&self.company_page)
             .find(|button| button.name == name)
+    }
+
+    /// The button that searches the documents: a word typed at the top goes there too.
+    fn search(&self) -> Option<&Button> {
+        self.button("search_documents").filter(|b| b.params.iter().any(|p| p.name == "query"))
     }
 }
 
@@ -154,6 +166,7 @@ impl Desk {
             "actions" => Ok(self.actions(&word("text"))),
             "companies" => self.companies(&word("text")).await,
             "company" => self.company(given["id"].as_i64().unwrap_or_default()).await,
+            "document" => self.document(given).await,
             "list" => self.list(given).await,
             _ => Err(self.failure("error.path", &[])),
         }
@@ -305,6 +318,7 @@ impl Desk {
             "company": info.company,
             "roles": server.language.with("app.roles", &[("roles", &me.roles.join(", "))]),
             "sections": sections, "companies": layout.companies,
+            "search": layout.search().map(|button| &button.name),
             "favourites": self.state().settings.favourites});
         Ok((layout, home))
     }
@@ -373,6 +387,20 @@ impl Desk {
             .ok_or_else(|| self.too_different())
     }
 
+    // -- one document ---------------------------------------------------------
+
+    async fn document(&self, given: Value) -> Answer {
+        let server = self.server()?;
+        let id = given["id"].as_u64().unwrap_or_default();
+        let place = match (given["part"].as_u64(), given["page"].as_u64()) {
+            (Some(part), _) => format!("?part={part}"),
+            (None, Some(page)) => format!("?with_page={page}"),
+            _ => String::new(),
+        };
+        let found = self.client.get(&server, &format!("/documents/{id}{place}")).await?;
+        document(&found, server.language).ok_or_else(|| self.too_different())
+    }
+
     // -- one list -------------------------------------------------------------
 
     fn button(&self, name: &str) -> Result<Button, Failure> {
@@ -391,14 +419,22 @@ impl Desk {
             .map(|p| field(p, arguments.get(&p.name), language)).collect();
         let mut shown = json!({"name": button.name, "title": button.title, "fields": fields,
                                "arguments": arguments});
-        if button.params.iter().any(|p| p.required && !arguments.contains_key(&p.name)) {
-            shown["waits"] = json!(true);
+        if let Some(missing) = button.params.iter()
+            .find(|p| p.required && !arguments.contains_key(&p.name)) {
+            shown["waits"] = json!(language.t(
+                if missing.kind == "company" { "app.pick_company" } else { "app.fill_in" }));
             return Ok(shown);
         }
         let body = body(&arguments, ask.sort.as_ref(), Some(ask.page.unwrap_or(1)));
         let found = self.client.post(&self.server()?, &path(&button), &body).await?;
-        let table = table::table(&found, language, ask.company.is_some())
+        let mut table = table::table(&found, language, ask.company.is_some())
             .ok_or_else(|| self.too_different())?;
+        if !self.state().layout.documents {
+            table.rows.iter_mut().for_each(|row| row.document = None);
+        } else if let Some(about) = found["reference_documents"].as_array() {
+            shown["see_also"] = about.iter().map(|one| json!({
+                "id": one["document_id"], "title": text(&one["title"])})).collect();
+        }
         shown["table"] = json!(table);
         Ok(shown)
     }
@@ -492,10 +528,15 @@ fn field(param: &Param, value: Option<&Value>, language: &Language) -> Value {
         "integer" | "decimal" => json!(language.number(&text(&value))),
         _ => value,
     };
-    let choices: Vec<Value> = param.choices.iter()
-        .map(|choice| json!({"value": choice, "title": language.value(choice)})).collect();
+    let mut choices: Vec<Value> = param.choices.iter()
+        .map(|choice| json!({"value": choice, "title": param.choice_titles.get(choice).cloned()
+            .unwrap_or_else(|| language.value(choice))})).collect();
+    // Without a default, nothing is chosen until somebody does.
+    if !choices.is_empty() && param.default.is_null() {
+        choices.insert(0, json!({"value": "", "title": language.t("app.any")}));
+    }
     json!({"name": param.name, "title": param.title, "type": param.kind,
-           "required": param.required, "value": shown, "choices": choices})
+           "required": param.required, "value": shown, "choices": choices, "max_length": param.max_length})
 }
 
 /// The head of a company's page. None: not the answer of a server that this app knows.
@@ -517,6 +558,35 @@ fn card(found: &Value, language: &Language) -> Option<Value> {
         "title": found["company"].as_str()?, "kinds": joined(kinds), "facts": facts,
         "systems": systems, "systems_title": language.column("systems"),
         "notes": found["notes"].as_array().cloned().unwrap_or_default()}))
+}
+
+/// A document, or a part of a long one. None: not the answer of a server that this app knows.
+fn document(found: &Value, language: &Language) -> Option<Value> {
+    let about = &found["document"];
+    let facts: Vec<Value> = ["type", "state", "version", "owner", "review_by", "modified", "folder",
+                             "path"].into_iter()
+        .filter(|name| !text(&about[*name]).is_empty())
+        .map(|name| json!({"title": language.column(name), "value": text(&about[name])})).collect();
+    let companies: Vec<Value> = about["companies"].as_array().into_iter().flatten()
+        .map(|one| json!({"id": one["company_id"], "title": text(&one["company"])})).collect();
+    let mut last = None;
+    let mut passages = Vec::new();
+    for passage in found["passages"].as_array()? {
+        // Only where a page starts.
+        let page = passage["page"].as_u64().filter(|page| last != Some(*page));
+        last = page.or(last);
+        passages.push(json!({
+            "page": page, "heading": passage["heading"].as_str(), "text": passage["text"].as_str()?,
+            "place": page.map(|page| language.with("app.document_page", &[
+                ("page", &language.number(&page.to_string()))]))}));
+    }
+    let (part, parts) = (found["part"].as_u64()?, found["parts"].as_u64()?);
+    Some(json!({
+        "title": about["title"].as_str()?, "description": about["description"].as_str(),
+        "facts": facts, "companies": companies, "passages": passages,
+        "notes": found["notes"].as_array().cloned().unwrap_or_default(),
+        "part": part, "parts": parts, "place": (parts > 1).then(|| language.with(
+            "app.document_part", &[("part", &part.to_string()), ("parts", &parts.to_string())]))}))
 }
 
 fn freshness(found: &Sources, language: &Language) -> Value {

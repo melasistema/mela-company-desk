@@ -1,5 +1,6 @@
 """A question from the command line to the audit, with the real tools and a scripted model."""
 
+import dataclasses
 import json
 import re
 from decimal import Decimal
@@ -10,6 +11,7 @@ from psycopg.conninfo import make_conninfo
 
 from mela_company_desk import cli
 from mela_company_desk.agent import figures
+from mela_company_desk.config import inspect
 from mela_company_desk.i18n import money
 from mela_company_desk.providers.base import ToolCall, Turn
 
@@ -64,7 +66,7 @@ def test_from_the_question_to_the_record(demo, run):
                          "flagged FROM audit.questions ORDER BY id DESC LIMIT 1")[0]
     assert question[1:] == ("cli", "scripted", "m", 2, "answered", 1, 0)
     assert sql(demo, "SELECT tool_name, provider FROM audit.tool_calls WHERE request_id = %s",
-               question[0]) == [("supplier_spend", "scripted")]
+               question[0]) == [("search_documents", "scripted"), ("supplier_spend", "scripted")]
 
 
 def test_a_flagged_answer_says_so(demo, run):
@@ -81,12 +83,17 @@ def test_everything_as_json(demo, run):
     assert found["calls"][0]["result"]["total"] == 12 and found["check"]["figures"] == []
 
 
-def test_a_role_only_gets_its_tools(demo, run):
+def test_a_role_only_gets_its_tools(demo, run, monkeypatch):
+    config = inspect(EXAMPLE, offline=True)[0]
+    roles = config.roles.model_copy(update={"tools": {**config.roles.tools, "guest": []}})
+    monkeypatch.setattr(cli, "inspect", lambda *_, **__: (
+        dataclasses.replace(config, roles=roles), []))
     refused = Turn("That is not available to you, and the figures are not here.")
     run(demo, use("top_suppliers", months_back=3), refused, args=["--as", "staff"])
-    assert run.model.tools == ["find_company", "list_companies", "latest_invoices"]
+    assert run.model.tools == ["find_company", "list_companies", "latest_invoices",
+                               "search_documents", "get_document", "list_documents"]
     assert "error" in run.model.got[0] and "spend_by_month" not in run.model.system
-    assert "may not use any tool" in run(demo, args=["--as", "hr"], code=1).err
+    assert "may not use any tool" in run(demo, args=["--as", "guest"], code=1).err
     assert run.model.tools is None
 
 

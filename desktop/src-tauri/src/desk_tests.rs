@@ -102,8 +102,28 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
                 {"name": "above", "type": "decimal", "title": "Above", "required": false},
                 {"name": "late", "type": "boolean", "title": "Late", "required": false,
                  "default": true}]},
-            {"name": "attivita", "title": "Attività", "params": []}]}],
+            {"name": "attivita", "title": "Attività", "params": []}]},
+            {"title": "Documenti", "buttons": [{"name": "search_documents", "title": "Cerca", "params": [
+                {"name": "query", "type": "string", "title": "Cosa", "required": true, "max_length": 500},
+                {"name": "type", "type": "string", "title": "Tipo", "required": false,
+                 "choices": ["policy"], "choice_titles": {"policy": "Regolamento"}}]}]}],
+            "documents": true,
             "company_page": [{"name": "about", "title": "About", "params": [company_param(true)]}]})),
+        ("/desk/search_documents", 200, json!({"columns": [
+            {"name": "document_id", "type": "document", "title": "Id"},
+            {"name": "title", "type": "text", "title": "Title"},
+            {"name": "page", "type": "integer", "title": "Page"},
+            {"name": "excerpt", "type": "text", "title": "Found"}],
+            "rows": [{"document_id": 5, "title": "Policy", "page": 1200, "excerpt": "<b>20 EUR</b>"},
+                     {"document_id": 6, "title": "Mail", "page": null, "excerpt": "x"}],
+            "count": 2, "page": 1, "pages": 1, "totals": [],
+            "reference_documents": [{"document_id": 9, "title": "How to pay", "version": "2"}]})),
+        ("/documents/5?with_page=1200", 200, json!({"document": {"document_id": 5, "title": "Policy",
+            "type": "Regolamento", "state": null, "path": "a/b.pdf", "description": null,
+            "companies": [{"company_id": 7, "company": "Test S.r.l."}]}, "part": 2, "parts": 3,
+            "passages": [{"page": 1200, "heading": "Meals", "text": "Lunch"},
+                         {"page": 1200, "heading": null, "text": "Dinner"},
+                         {"page": 1201, "heading": null, "text": "Hotels"}]})),
         ("/desk/to_pay", 200, list.clone()),
         ("/desk/about", 200, list),
         ("/desk/to_pay/export", 200, json!("\u{feff}Net\r\n1234.50\r\n")),
@@ -276,10 +296,47 @@ async fn a_list_about_a_company_waits_for_one() {
     let (it, fake) = connected().await;
     let asked = fake.count();
     let found = it.desk.call("list", json!({"name": "about"})).await.unwrap();
-    assert_eq!((&found["waits"], fake.count()), (&json!(true), asked));
+    assert_eq!((&found["waits"], fake.count()), (&json!("Choose a company to see the list."), asked));
     let found = it.desk.call("list", json!({"name": "about", "company": 7})).await.unwrap();
     assert_eq!(fake.body()["arguments"], json!({"company": 7}));
     assert_eq!(found["fields"], json!([]));
+}
+
+#[tokio::test]
+async fn a_search_in_the_documents() {
+    let (it, fake) = connected().await;
+    assert_eq!(it.desk.call("home", json!({})).await.unwrap()["search"], "search_documents");
+    let asked = fake.count();
+    let found = it.desk.call("list", json!({"name": "search_documents"})).await.unwrap();
+    assert_eq!((&found["waits"], fake.count()), (&json!("Enter what to look for."), asked));
+    assert_eq!(found["fields"][0]["max_length"], 500);
+    assert_eq!(found["fields"][1]["choices"], json!([{"value": "", "title": "Any"},
+                                                     {"value": "policy", "title": "Regolamento"}]));
+    let found = it.desk.call("list", json!({
+        "name": "search_documents", "arguments": {"query": " meals ", "type": ""}})).await.unwrap();
+    assert_eq!(fake.body()["arguments"], json!({"query": "meals"}));
+    assert_eq!(found["table"]["columns"].as_array().unwrap().len(), 3);
+    let row = &found["table"]["rows"][0];
+    assert_eq!((&row["document"], &row["document_page"]), (&json!(5), &json!(1200)));
+    assert_eq!(row["cells"], json!(["Policy", "1,200", "<b>20 EUR</b>"]));
+    assert_eq!(found["table"]["rows"][1]["document_page"], Value::Null);
+    assert_eq!(found["see_also"], json!([{"id": 9, "title": "How to pay"}]));
+}
+
+#[tokio::test]
+async fn the_text_of_a_document() {
+    let (it, fake) = connected().await;
+    let found = it.desk.call("document", json!({"id": 5, "page": 1200})).await.unwrap();
+    assert_eq!((&found["title"], &found["place"]), (&json!("Policy"), &json!("Part 2 of 3")));
+    assert_eq!(found["facts"], json!([{"title": "Type", "value": "Regolamento"},
+                                      {"title": "File", "value": "a/b.pdf"}]));
+    assert_eq!(found["companies"], json!([{"id": 7, "title": "Test S.r.l."}]));
+    // Said once, where the page starts.
+    let places: Vec<&Value> = found["passages"].as_array().unwrap().iter().map(|p| &p["place"]).collect();
+    assert_eq!(places, [&json!("Page 1,200"), &Value::Null, &json!("Page 1,201")]);
+    let failure = it.desk.call("document", json!({"id": "../me"})).await.unwrap_err();
+    assert_eq!(failure.code, "path");
+    assert!(fake.last().starts_with("GET /documents/0 "));
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 from psycopg import sql
@@ -79,6 +79,12 @@ class Run:
     config: Config
     language: str
     max_rows: int
+    #: Those whose documents the caller may read.
+    folders: list[str] = field(default_factory=list)
+    #: For somebody at a list, who wants all of it and short; not for a model.
+    person: bool = False
+    #: What the `prepare` of the tool returned.
+    prepared: Any = None
 
     def rows(self, query: str | sql.Composed, params: Params | None = None) -> list[Result]:
         """``query`` is always text from the code of a tool; values go into ``params``."""
@@ -108,6 +114,16 @@ class Tool[A: Args]:
     table: str | None = None
     #: The argument that is the id of a company.
     company: str | None = None
+    #: `docs`: the documents, as doc_reader. The rest of the data is then out of reach.
+    reads: Literal["core", "docs"] = "core"
+    #: Runs before there is a connection to the database, for what may take long.
+    prepare: Callable[[Config, A], object] | None = None
+    #: Arguments that can be a question in somebody's own words. The audit gets their length.
+    private: tuple[str, ...] = ()
+    #: What the config has to have, or it is not there.
+    needs: Callable[[Config], bool] | None = None
+    #: The fields of its button, besides the company: from the config, the language and the folders.
+    fields: Callable[[Config, str, Sequence[str]], list[Result]] | None = None
     #: What it was made from, if a company declared it.
     declared: DeclaredTool | None = None
 
@@ -120,6 +136,8 @@ class Tool[A: Args]:
         found = self.args.model_json_schema()
         found.pop("title", None)
         found.pop("description", None)
+        found["properties"] = {name: value for name, value in found.get("properties", {}).items()
+                               if not value.get("internal")}
         return found
 
 
@@ -152,7 +170,9 @@ class Registry:
         self._disabled = frozenset(choices.disabled if choices else ())
         self._tools: dict[str, Tool[Any]] = {}
         for tool in (*BUILT_IN, *map(declared.tool, config.tools.values())):
-            if all(name in config.metrics.root for name in tool.metrics):
+            if all(name in config.metrics.root for name in tool.metrics) and (
+                    tool.reads == "core" or self._roles.documents) and (
+                    tool.needs is None or tool.needs(config)):
                 self._tools[tool.name] = tool
         self._descriptions = dict(choices.descriptions if choices else {})
 
@@ -179,12 +199,15 @@ class Registry:
             return "disabled in instructions.yaml"
         if roles is not None and not self._roles.may_use(tool.name, roles):
             return f"not allowed for the roles: {', '.join(sorted(roles)) or 'none'}"
+        if tool.reads == "docs" and not self._roles.may_read(roles):
+            return "no folder of documents for these roles"
         return None
 
     def call(self, caller: Caller, name: str, arguments: object) -> Outcome:
         """Runs one tool. Raises :class:`DatabaseError` if the call cannot be recorded."""
+        shown = self.for_audit(name, arguments)
         return self.recorded(
-            caller, name, arguments, lambda: self._run(caller, name, arguments),
+            caller, name, shown, lambda: self._run(caller, name, arguments, shown),
             lambda: f'there is no tool "{name[:80]}"'
                     + suggestion(name, [tool.name for tool in self.tools(caller.roles)]))
 
@@ -223,29 +246,70 @@ class Registry:
         return Outcome(
             reason is None, content, caller.request_id, duration, reason, code, values)
 
-    def _run(self, caller: Caller, name: str, arguments: object) -> str:
+    def _run(self, caller: Caller, name: str, arguments: object, shown: object) -> str:
         tool = self._tools.get(name)
         if tool is None:
             raise NotThere("no such tool")
         if why := self._why_not(tool, caller.roles):
             raise NotThere(why)
         args = arguments_of(tool, arguments)
-        with self.reading(tool, caller.language) as run:
+        with self.reading(tool, caller, args) as run:
             result = tool.run(run, args)
+        note_documents(tool, result, shown)
+        if about := self.references(caller, name):
+            result["reference_documents"] = about
         return _fitted(result, caller.language)
 
+    def folders(self, caller: Caller) -> list[str]:
+        return self._roles.may_read(caller.roles)
+
+    def for_audit(self, name: str, arguments: object) -> object:
+        """The arguments as the audit keeps them."""
+        tool = self._tools.get(name)
+        if tool is None or tool.reads == "core":
+            return arguments
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments or "{}")
+            except ValueError:
+                arguments = None
+        if not isinstance(arguments, dict):
+            return {"$unreadable": True}
+        # Of a name that the tool does not know, the value could be the question as well.
+        return {key: value if key not in tool.private and (
+                    key in tool.args.model_fields or key.startswith("$"))
+                else {"characters": len(str(value))} for key, value in arguments.items()}
+
+    def references(self, caller: Caller, *names: str) -> list[Result]:
+        """The documents that a register ties to a tool or a button, such as the procedure for
+        reminders to the unpaid invoices."""
+        from .documents import references
+
+        reader = self._tools.get("get_document")
+        if self._config.knowledge is None or reader is None or self._withheld(reader, caller.roles):
+            return []
+        if any(name in self._tools and self._tools[name].reads == "docs" for name in names):
+            return []
+        with self.reading(reader, caller) as run:
+            return references(run, names)
+
     @contextmanager
-    def reading(self, tool: Tool[Any], language: str) -> Iterator[Run]:
+    def reading(self, tool: Tool[Any], caller: Caller, args: Args | None = None,
+                person: bool = False) -> Iterator[Run]:
         """What a tool runs with, until the block ends."""
-        with self._db.connect("tool_reader") as conn:
+        prepared = tool.prepare(self._config, args) if tool.prepare and args else None
+        docs = tool.reads == "docs"
+        with self._db.connect("doc_reader" if docs else "tool_reader") as conn:
             # "Today" is the company's, wherever the server is.
             conn.execute("SELECT set_config('TimeZone', %s, false)", (self._company.timezone,))
             with conn.transaction():
                 # Every query of a tool sees the same data, also while a sync is loading.
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                self._check_views(conn, tool)
+                if not docs:
+                    self._check_views(conn, tool)
                 try:
-                    yield Run(conn, self._config, language, self._limits.max_tool_rows)
+                    yield Run(conn, self._config, caller.language, self._limits.max_tool_rows,
+                              self._roles.may_read(caller.roles) if docs else [], person, prepared)
                 except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
                     raise ToolError(
                         _MIGRATE.format("the database has no tables yet"), "outdated") from None
@@ -255,6 +319,14 @@ class Registry:
         if old := metric_views.outdated(conn, names, self._views):
             raise ToolError(_MIGRATE.format(
                 f"core.{old[0]} is not there or no longer fits metrics.yaml"), "outdated")
+
+
+def note_documents(tool: Tool[Any], result: Result, shown: object) -> None:
+    """Which documents somebody was shown, for the audit."""
+    if tool.reads == "docs" and isinstance(shown, dict):
+        rows = [result.get("document"), *result.get("passages", []), *result.get("documents", [])]
+        ids = [row["document_id"] for row in rows if row and row.get("document_id")]
+        shown["$documents"] = list(dict.fromkeys(ids))[:200]
 
 
 _MIGRATE = "{}; somebody has to run: mela-company-desk db migrate"

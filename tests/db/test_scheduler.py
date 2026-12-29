@@ -143,7 +143,7 @@ def test_trouble_with_the_database_is_told_once(env, scheduler):
 def test_the_command(env, scheduler):
     out = env.run("schedule", "--list", "--dir", str(env.root)).out
     assert "erp: now, everything\nsdi: now\n" in out
-    assert "not run by this version yet: briefing, alert, documents_scan" in out
+    assert "not run by this version yet: briefing, alert\n" in out
     env.sync("--all", "--full")
     out = env.run("schedule", "--list", "--dir", str(env.root)).out
     assert "now" not in out and out.startswith("sdi: ")

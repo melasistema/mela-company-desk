@@ -27,6 +27,7 @@ REFERENCE = "en"
 
 _Text = Annotated[str, Field(min_length=1)]
 _Word = Annotated[str, Field(pattern=r"^[^\W\d_A-Z]+$")]
+_Words = Annotated[list[_Text], Field(min_length=1)]
 
 
 class _Model(BaseModel):
@@ -44,6 +45,25 @@ class Numbers(_Model):
         return self
 
 
+class Register(_Model):
+    """How people head the columns of a register of documents, and what they write as its status.
+    Compared without case, accents and punctuation. The first one is written to a new register."""
+
+    file: _Words
+    title: _Words
+    description: _Words
+    type: _Words
+    owner: _Words
+    version: _Words
+    status: _Words
+    valid_from: _Words
+    review_by: _Words
+    replaces: _Words
+    used_with: _Words
+    approved: _Words
+    draft: _Words
+
+
 class Language(_Model):
     name: _Text
     english_name: _Text
@@ -56,6 +76,12 @@ class Language(_Model):
     #: Frequent words, to tell which language a text is in. One that several languages have
     #: counts for none of them.
     common_words: Annotated[list[_Word], Field(min_length=20)]
+    #: PostgreSQL's text search configuration for it, which knows the forms of a word: a search for
+    #: "fattura" also finds "fatture". `simple` if there is none.
+    search: Annotated[str, Field(pattern=r"^[a-z_]+$")]
+    #: Tesseract's name for it, to read scanned pages. Debian packages it as tesseract-ocr-<name>.
+    ocr: Annotated[str, Field(pattern=r"^[a-z]{3}(-[a-z]+)?$")]
+    register_words: Annotated[Register, Field(alias="register")]
     #: One and many. A language with more plural forms needs a change here.
     nouns: dict[str, Annotated[list[_Text], Field(min_length=2, max_length=2)]]
     #: Headings of the columns that the built-in views and tools have.

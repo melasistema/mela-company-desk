@@ -27,7 +27,7 @@ class OpenAICompatProvider(Model):
     api_key: Secret | None = None
     model: Text
     #: default: the server decides. auto: off while the model picks tools, on once it has
-    #: document passages to read.
+    #: searched the documents and has passages to read.
     thinking: Thinking = "default"
     #: How the switch is sent: a chat template argument, or low/medium reasoning effort.
     thinking_param: Literal["template", "reasoning_effort"] = "template"

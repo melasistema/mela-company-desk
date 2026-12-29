@@ -23,7 +23,7 @@ services:
   #     docker compose exec app mela-company-desk config check
   #     docker compose exec app pytest -q
   app:
-    build: .
+    build: { context: ., target: app }
     image: mela-company-desk-app
     restart: unless-stopped
     init: true
@@ -56,7 +56,7 @@ services:
   # change in the config folder: docker compose restart api
   api:
     image: mela-company-desk-app
-    build: .
+    build: { context: ., target: app }
     restart: unless-stopped
     init: true
     command: ["mela-company-desk", "serve", "--host", "0.0.0.0"]
@@ -68,6 +68,7 @@ services:
       API_KEYS: ${API_KEYS:-}
       TOOL_READER_PASSWORD: ${TOOL_READER_PASSWORD:-}
       AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-}
+      DOC_READER_PASSWORD: ${DOC_READER_PASSWORD:-}
       # The keys of the models. One with another name in llm.yaml has to be added here, or in
       # a docker-compose.override.yml.
       LOCAL_LLM_KEY: ${LOCAL_LLM_KEY:-}
@@ -101,7 +102,7 @@ services:
   #     docker compose exec scheduler mela-company-desk schedule --list
   scheduler:
     image: mela-company-desk-app
-    build: .
+    build: { context: ., target: app }
     restart: unless-stopped
     init: true
     command: ["mela-company-desk", "schedule"]
@@ -132,13 +133,53 @@ services:
     # Time to take back a sync that is stopped halfway.
     stop_grace_period: 30s
 
+  # Keeps the index of the documents in step with their folders, when `documents_scan` in
+  # schedules.yaml says so. A document can come from anybody, so this container can write nothing
+  # but its temporary files, and gets three secrets. After a change in the config folder:
+  # docker compose restart indexer
+  #     docker compose logs -f indexer
+  #     docker compose exec indexer mela-company-desk docs scan
+  indexer:
+    image: mela-company-desk-indexer
+    build: { context: ., target: indexer }
+    restart: unless-stopped
+    init: true
+    environment:
+      MELA_CONFIG_DIR: /srv/config
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-company}
+      DOC_WRITER_PASSWORD: ${DOC_WRITER_PASSWORD:-}
+      AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-}
+      # The key of `embeddings` in llm.yaml. One with another name has to be added here.
+      LOCAL_LLM_KEY: ${LOCAL_LLM_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - type: bind
+        source: ${MELA_CONFIG_DIR:-./config}
+        target: /srv/config
+        read_only: true
+        bind: { create_host_path: false }
+      # Documents outside the config folder, such as a share that is mounted on this machine: add
+      # it here or in a docker-compose.override.yml, read-only, at the path of roles.yaml.
+      # - /mnt/nas/company:/mnt/nas/company:ro
+    read_only: true
+    tmpfs: ["/tmp:size=2g,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+
   # The only one that may write to the config folder. It runs once, when asked:
   #     mkdir -p config
   #     docker compose run --rm --user "$(id -u):$(id -g)" setup init --list
   #     docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files
   setup:
     image: mela-company-desk-app
-    build: .
+    build: { context: ., target: app }
     profiles: [setup]
     entrypoint: ["mela-company-desk", "config"]
     command: ["--help"]

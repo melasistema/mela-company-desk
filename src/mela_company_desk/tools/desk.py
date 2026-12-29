@@ -39,6 +39,7 @@ from .registry import (
     ToolError,
     arguments_of,
     as_json,
+    note_documents,
 )
 
 PAGE = 100
@@ -77,8 +78,10 @@ class Desk:
         that has none left."""
         desk = self._config.desk
         companies = isinstance(self._registry.button(_FINDER, caller.roles), Tool)
+        documents = isinstance(self._registry.button("get_document", caller.roles), Tool)
+        may = {"companies": companies, "documents": documents}
         if desk is None:
-            return {"sections": [], "company_page": [], "companies": companies}
+            return {"sections": [], "company_page": [], **may}
         places: dict[int | None, list[Result]] = {}
         for _, section, action in desk.actions():
             tool = self._registry.button(action.tool, caller.roles)
@@ -88,7 +91,7 @@ class Desk:
             "sections": [
                 {"title": section.title[caller.language], "buttons": places[i]}
                 for i, section in enumerate(desk.sections) if i in places],
-            "company_page": places.get(None, []), "companies": companies}
+            "company_page": places.get(None, []), **may}
 
     def _described(self, action: Action, tool: Tool[Any], caller: Caller) -> Result:
         language = caller.language
@@ -97,11 +100,13 @@ class Desk:
             found["params"] = [
                 _field(name, param, language) for name, param in tool.declared.params.items()
                 if name not in action.args]
-        elif tool.company and tool.company not in action.args:
+            return found
+        fields = tool.fields(self._config, language, self._registry.folders(caller)
+                             ) if tool.fields else []
+        if tool.company:
             required = tool.args.model_fields[tool.company].is_required()
-            found["params"] = [_company_field(tool.company, required, None, language)]
-        else:
-            found["params"] = []
+            fields.append(_company_field(tool.company, required, None, language))
+        found["params"] = [field for field in fields if field["name"] not in action.args]
         return found
 
     # -- running one ----------------------------------------------------------
@@ -109,10 +114,10 @@ class Desk:
     def run(self, caller: Caller, name: str, arguments: Mapping[str, object] | None = None,
             page: int = 1, order: Order | None = None) -> Outcome:
         """One page of the list as JSON, with the totals of the whole list."""
-        def work(action: Action, tool: Tool[Any], args: Args) -> str:
+        def work(action: Action, tool: Tool[Any], args: Args, shown: Result) -> str:
             if page < 1:
                 raise ToolError("the first page is 1")
-            found = self._list(caller, tool, args, order, PAGE, (page - 1) * PAGE)
+            found = self._list(caller, tool, args, order, PAGE, (page - 1) * PAGE, shown)
             pages = max(1, -(-found.count // PAGE))
             if page > pages:
                 raise ToolError(f"there is no page {page}; the last one is {pages}", "page",
@@ -125,14 +130,17 @@ class Desk:
                 "count": found.count, "page": page, "pages": pages, "totals": found.totals}
             if order:
                 result["sort"] = {"column": order.column, "descending": order.descending}
+            if about := self._registry.references(caller, action.id, action.tool):
+                result["reference_documents"] = about
             return as_json(with_notes(result, *found.notes))
         return self._recorded(caller, name, arguments, {"page": page}, order, work)
 
     def export(self, caller: Caller, name: str, arguments: Mapping[str, object] | None = None,
                order: Order | None = None) -> Outcome:
         """The whole list as CSV, or an error if it is too long: rows are never left out."""
-        def work(action: Action, tool: Tool[Any], args: Args) -> str:
-            return _csv(self._list(caller, tool, args, order, MOST, None), tool, caller.language)
+        def work(action: Action, tool: Tool[Any], args: Args, shown: Result) -> str:
+            return _csv(self._list(caller, tool, args, order, MOST, None, shown), tool,
+                        caller.language)
         return self._recorded(caller, name, arguments, {"export": True}, order, work)
 
     def company(self, caller: Caller, company_id: int) -> Outcome:
@@ -141,11 +149,29 @@ class Desk:
             tool = self._registry.button(_FINDER, caller.roles)
             if isinstance(tool, str):
                 raise NotThere(tool)
-            with self._registry.reading(replace(tool, views=(COMPANIES,)), caller.language) as run:
+            with self._registry.reading(replace(tool, views=(COMPANIES,)), caller) as run:
                 return as_json(_company(run, company_id))
         return self._registry.recorded(
             caller, _FINDER, {"$desk": {"company": company_id}}, work,
             lambda: "there are no company pages")
+
+    def document(self, caller: Caller, document_id: int, part: int,
+                 with_page: int | None = None) -> Outcome:
+        """The text of a document, for the page that a line of a list opens."""
+        asked = {"document_id": document_id, "part": part, "with_page": with_page}
+        shown: Result = {**asked, "$desk": {}}
+
+        def work() -> str:
+            tool = self._registry.button("get_document", caller.roles)
+            if isinstance(tool, str):
+                raise NotThere(tool)
+            args = arguments_of(tool, asked)
+            with self._registry.reading(tool, caller, args, person=True) as run:
+                result = tool.run(run, args)
+            note_documents(tool, result, shown)
+            return as_json(result)
+        return self._registry.recorded(
+            caller, "get_document", shown, work, lambda: "there are no documents")
 
     def _recorded(self, caller: Caller, name: str, arguments: Mapping[str, object] | None,
                   how: Result, order: Order | None, work: Any) -> Outcome:
@@ -153,7 +179,9 @@ class Desk:
         given = dict(arguments or {})
         # The audit has what the tool was really asked, and that a person asked it.
         asked = {**given, **(action.args if action else {})}
-        shown = {**asked, "$desk": {"button": name, **how} | (
+        kept = self._registry.for_audit(action.tool, asked) if action else asked
+        assert isinstance(kept, dict)
+        shown = {**kept, "$desk": {"button": name, **how} | (
             {"sort": order.column, "descending": order.descending} if order else {})}
 
         def run() -> str:
@@ -165,7 +193,7 @@ class Desk:
             for key in given:
                 if key in action.args:
                     raise ToolError(f"{key} is set by this button and cannot be changed")
-            text: str = work(action, tool, arguments_of(tool, asked))
+            text: str = work(action, tool, arguments_of(tool, asked), shown)
             return text
 
         def not_there() -> str:
@@ -178,10 +206,12 @@ class Desk:
             caller, action.tool if action else name, shown, run, not_there)
 
     def _list(self, caller: Caller, tool: Tool[Any], args: Args, order: Order | None,
-              limit: int, offset: int | None) -> _Found:
-        with self._registry.reading(tool, caller.language) as run:
-            read = _declared if tool.declared else _built_in
-            return read(run, tool, args, order, limit, offset)
+              limit: int, offset: int | None, shown: Result) -> _Found:
+        with self._registry.reading(tool, caller, args, person=True) as run:
+            if tool.declared:
+                return _declared(run, tool, args, order, limit, offset)
+            run.max_rows = max(run.max_rows, MOST if tool.reads == "docs" else 0)
+            return _built_in(run, tool, args, order, limit, offset, shown)
 
 
 # -- lists --------------------------------------------------------------------
@@ -275,10 +305,11 @@ def _unpaid_means_nothing(run: Run, tool: Tool[Any]) -> bool:
 
 
 def _built_in(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit: int,
-              offset: int | None) -> _Found:
+              offset: int | None, shown: Result) -> _Found:
     """The table in a built-in tool's result. It is as long as the tool makes it: a top ten has
     ten rows, and sorting those does not bring in others."""
     result = tool.run(run, args)
+    note_documents(tool, result, shown)
     assert tool.table
     given: Sequence[Mapping[str, Any]] = result[tool.table]
     kinds: dict[str, str] = {}
@@ -286,6 +317,8 @@ def _built_in(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
         for name, value in row.items():
             if value is not None and not isinstance(value, list | dict):
                 kinds.setdefault(name, _kind(value))
+    # In the order of the tool, also where the first row lacks a value.
+    kinds = {name: kinds[name] for row in given for name in row if name in kinds}
     if order and given:
         _known(order.column, kinds)
         key = order.column
@@ -315,8 +348,9 @@ def _kind(value: object) -> str:
 
 
 def _with_company(kinds: Mapping[str, str]) -> dict[str, str]:
-    """The id of a company is there to open its page, and not to be read."""
-    return {name: "company" if name == "company_id" else kind for name, kind in kinds.items()}
+    """The id of a company or a document is there to open it, and not to be read."""
+    ids = {"company_id": "company", "document_id": "document"}
+    return {name: ids.get(name, kind) for name, kind in kinds.items()}
 
 
 def _known(column: str, columns: Iterable[str]) -> None:
@@ -390,7 +424,7 @@ def wrong_args(action: Action, tool: Tool[Any]) -> list[tuple[str, str]]:
         # A declared parameter that is not given becomes a field.
         return [(format_path(error["loc"]), error["msg"].removeprefix("Value error, "))
                 for error in e.errors(include_url=False)
-                if not (error["type"] == "missing" and tool.declared)]
+                if not (error["type"] == "missing" and (tool.declared or tool.fields))]
     return []
 
 
@@ -400,7 +434,8 @@ def wrong_args(action: Action, tool: Tool[Any]) -> list[tuple[str, str]]:
 def _csv(found: _Found, tool: Tool[Any], language: str) -> str:
     """As a spreadsheet of that language opens it: where the comma is the decimal mark, columns
     are separated by semicolons. The mark at the start tells it that the text is UTF-8."""
-    found = found.without([name for name, kind in found.kinds.items() if kind == "company"])
+    found = found.without(
+        [name for name, kind in found.kinds.items() if kind in ("company", "document")])
     mark = i18n.LANGUAGES[language].numbers.decimal
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";" if mark == "," else ",")

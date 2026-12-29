@@ -15,6 +15,12 @@ sections:
       - { tool: open_orders, name: open_sales_orders, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales } }
       - { tool: top_customers, title: { en: "Top customers, 12 months", it: "Clienti principali, 12 mesi" }, args: { months_back: 12, limit: 20 } }
       - revenue_by_customer
+  - title: { en: Documents, it: Documenti }
+    actions:
+      - { tool: search_documents, title: { en: Search the documents, it: Cerca nei documenti } }
+      - { tool: list_documents, name: templates, title: { en: Templates, it: Modelli }, args: { type: template } }
+      - { tool: list_documents, name: all_documents, title: { en: All documents, it: Tutti i documenti } }
+      - { tool: knowledge_review, title: { en: Documents to review, it: Documenti da rivedere } }
 
 # Shown on the page of one company, with that company filled in.
 company_page:
@@ -30,3 +36,4 @@ company_page:
     args: { direction: issued, limit: 10 }
   - { tool: unpaid_customer_invoices, name: unpaid_by_customer, args: { overdue_only: false } }
   - { tool: open_orders, name: sales_orders_of_company, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales } }
+  - { tool: list_documents, name: documents_of_company, title: { en: Documents, it: Documenti } }

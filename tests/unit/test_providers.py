@@ -286,3 +286,12 @@ def test_claude_is_there(server):
                              "created_at": "2026-01-01T00:00:00Z"}), error(404, "no such model")]
     assert claude(server).missing() is None
     assert "no model" in claude(server).missing()
+
+
+def test_thinking_starts_with_passages_to_read(server):
+    for passages in (False, True):
+        server.replies = [chat("x")]
+        convo = local(server, thinking="auto").start("", "q", [])
+        convo.results([ToolResult("a", "{}", passages=passages)])
+        convo.step()
+        assert server.requests[-1].body["chat_template_kwargs"] == {"enable_thinking": passages}

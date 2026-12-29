@@ -5,7 +5,7 @@
 They are generated on each machine and never committed, so that no invoice is in the repository.
 An ERP exports everything it knows as CSV, and the suppliers' invoices of the last three months
 are there a second time, as FatturaPA files. That is how it is in a real company, and the two
-have to end up as one invoice.
+have to end up as one invoice. Its documents are in `documents.py`.
 
 Two of them cannot be paired without a person, so that there is something to review: the ERP
 lacks the VAT number of Pulizie Demo, and has one invoice of Trasporti Demo under the day it was
@@ -75,8 +75,9 @@ class NotOurs(Exception):
     """The folder holds files that this generator did not write."""
 
 
-def write(folder: Path, as_of: date) -> int:
-    """Writes ``erp/`` and ``einvoices/`` into the folder, and returns the number of files.
+def write(folder: Path, as_of: date, documents: Mapping[str, bytes] | None = None) -> int:
+    """Writes ``erp/``, ``einvoices/`` and ``documents/`` into the folder, and returns the number of
+    files.
 
     The files of an earlier run are replaced. If there are any others, nothing is written: they
     may be a company's own, and invented invoices must not end up among them.
@@ -86,11 +87,12 @@ def write(folder: Path, as_of: date) -> int:
     files = {f"erp/{name}": _export(known[entity], columns)
              for name, (entity, columns) in EXPORTS.items()}
     files |= {f"einvoices/{name}": xml for name, xml in einvoices(data, as_of).items()}
+    files |= {f"documents/{name}": content for name, content in (documents or {}).items()}
 
     manifest = folder / MANIFEST
     earlier = set(manifest.read_text("utf-8").splitlines()) if manifest.is_file() else set()
     present = {path.relative_to(folder).as_posix()
-               for part in ("erp", "einvoices") for path in (folder / part).rglob("*")
+               for part in ("erp", "einvoices", "documents") for path in (folder / part).rglob("*")
                if not path.is_dir() and not path.name.startswith(".")}
     if others := sorted(present - earlier):
         raise NotOurs(f"{folder} holds files that are not demo files, such as {others[0]}; "
@@ -102,7 +104,7 @@ def write(folder: Path, as_of: date) -> int:
     for name in present - set(files):
         (folder / name).unlink()
     for name, content in files.items():
-        (folder / name).parent.mkdir(exist_ok=True)
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(content)
     _list(manifest, set(files))
     return len(files)
