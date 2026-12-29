@@ -15,6 +15,7 @@ from .. import __version__
 from ..agent.loop import ask
 from ..config.llm import Llm
 from ..config.loader import Config
+from ..connectors.status import status
 from ..db.settings import Database
 from ..providers import Provider, ProviderError
 from ..tools.desk import Desk, Order
@@ -117,7 +118,8 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
 
     @router.get("/desk")
     def layout(who: Who) -> Response:
-        """The buttons this caller may use, by department."""
+        """The buttons this caller may use, by department. `companies`: whether it may look up a
+        company."""
         return _json(desk.layout(who))
 
     @router.post("/desk/{button}")
@@ -134,6 +136,18 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
         # It worked, so the name is one of desk.yaml: letters, digits and _.
         found.headers["Content-Disposition"] = f'attachment; filename="{button}.csv"'
         return found
+
+    @router.get("/companies/{company_id}")
+    def one_company(company_id: int, who: Who) -> Response:
+        """Who a company is, and the ids it has in each system. For whoever may use
+        `find_company`, which gives the id. The lists about it are `company_page` in /desk."""
+        return _content(desk.company(who, company_id))
+
+    @router.get("/sources")
+    def sources() -> Response:
+        """When each source system was last read, and whether the last try worked."""
+        names = [name for name, settings in config.connectors.items() if settings.enabled]
+        return _json(status(db, names, company.timezone))
 
     @router.post("/chat")
     def chat(body: Question, who: Who) -> Response:

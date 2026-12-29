@@ -1,0 +1,561 @@
+// The page only draws. Texts, figures and errors come ready from the app's core, and all of it is
+// put in as text: nothing that comes from data is ever read as HTML.
+"use strict";
+
+const core = (command, given = {}) => window.__TAURI__.core.invoke("call", { command, given });
+const $ = (id) => document.getElementById(id);
+
+let app = {};        // what "start" said: texts, languages, the address
+let home = null;     // the company, its buttons and the favourites
+let trail = [];      // the screens on the way here; the last one is shown
+let turn = 0;        // counts up with each screen, so that an answer that comes too late is dropped
+
+const t = (key, values = {}) =>
+  (app.texts?.[key] ?? "").replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+
+function el(tag, given = {}, ...children) {
+  const made = document.createElement(tag);
+  for (const [name, value] of Object.entries(given)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name.startsWith("on")) made.addEventListener(name.slice(2), value);
+    else if (name === "value" || name === "checked") made[name] = value;
+    else made.setAttribute(name, value === true ? "" : value);
+  }
+  made.append(...children.flat().filter((child) => child !== null && child !== undefined));
+  return made;
+}
+
+// -- from one screen to another -------------------------------------------------
+
+const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, list: drawList,
+                  company: drawCompany };
+
+function show() {
+  turn += 1;
+  const now = trail.at(-1);
+  drawBar(now.screen);
+  $("main").replaceChildren();
+  screens[now.screen](now);
+  if (!["connect", "settings"].includes(now.screen)) refreshSources();
+}
+
+function open(screen, given = {}) {
+  if (trail.length) trail.at(-1).scroll = window.scrollY;
+  if (screen === "home" || screen === "connect") trail = [];
+  trail.push({ screen, ...given });
+  window.scrollTo(0, 0);
+  show();
+}
+
+function back() {
+  if (trail.length < 2) return;
+  trail.pop();
+  show();
+}
+
+/** Puts the page where it was, once there is enough of it. */
+function settle(now) {
+  if (now.scroll) window.scrollTo(0, now.scroll);
+  now.scroll = 0;
+}
+
+/** Runs a command, and gives its answer only if the same screen is still there. */
+async function ask(command, given) {
+  const mine = turn;
+  try {
+    const found = await core(command, given);
+    return mine === turn ? { found } : null;
+  } catch (failure) {
+    return mine === turn ? { failure } : null;
+  }
+}
+
+function failed(failure, again) {
+  // A string is from the shell of the app and not from its core.
+  const { code = "", message = String(failure), detail, request_id: id } = failure;
+  // With the request id, whoever manages the server finds it in the log. A wrong key needs none.
+  const more = [detail, code === "key" ? null : id].filter(Boolean).join(" · ");
+  const key = code === "key" || code === "app.error.key_needed" || code === "app.error.keychain";
+  return el("div", { class: "failure", role: "alert" }, el("p", {}, message),
+    more ? el("small", {}, more) : null,
+    again ? el("button", { class: "plain", onclick: again }, t("app.again")) : null,
+    again && (key || trail.at(-1).screen === "home")
+      ? el("button", { class: "plain", onclick: () => open("settings") }, t("app.settings")) : null);
+}
+
+let saying;
+function say(text) {
+  $("said").textContent = text;
+  clearTimeout(saying);
+  saying = setTimeout(() => { $("said").textContent = ""; }, 6000);
+}
+
+const title = (text) => el("h1", { tabindex: "-1" }, text);
+
+// -- the bar and the foot -------------------------------------------------------
+
+function drawBar(screen) {
+  if (screen === "connect" || !home) {
+    $("bar").replaceChildren(...(trail.length > 1 ? [backButton()] : []));
+    return;
+  }
+  $("bar").replaceChildren(
+    ...(trail.length > 1 ? [backButton()] : []),
+    el("button", { class: "who", title: t("app.home"), onclick: () => open("home") },
+      el("b", {}, home.company), el("span", {}, home.roles)),
+    searchField({
+      id: "search", label: t(home.companies ? "app.search" : "app.search_actions"),
+      actions: true, companies: home.companies,
+      pick: (kind, one) => kind === "actions" ? open("list", { name: one.name })
+        : open("company", { id: one.id }) }),
+    el("button", { class: "icon", onclick: () => { if (screen !== "settings") open("settings"); } },
+      t("app.settings")));
+}
+
+const backButton = () =>
+  el("button", { class: "icon", title: t("app.back"), "aria-label": t("app.back"), onclick: back }, "←");
+
+async function refreshSources() {
+  let found;
+  try {
+    found = await core("sources");
+  } catch {
+    // The screen itself says what is wrong with the server.
+    $("foot").replaceChildren();
+    return;
+  }
+  $("foot").replaceChildren(
+    ...found.lines.filter((line) => line.warn).map((line) => el("span", { class: "warn" }, line.text)),
+    ...(found.fine.length ? [el("span", {}, t("app.data_from"))] : []),
+    ...found.fine.map((one) => el("span", { class: one.stale ? "old" : null }, `${one.source} ${one.time}`)),
+    ...found.lines.filter((line) => !line.warn).map((line) => el("span", {}, line.text)));
+}
+
+// -- the search -----------------------------------------------------------------
+
+/** A field with what it finds under it: arrows and Enter choose, Esc closes. */
+function searchField({ id, label, actions, companies, value = "", pick, cleared }) {
+  const list = el("div", { class: "found", role: "listbox", id: `${id}-found` });
+  let options = [], at = -1, round = 0, timer;
+  const input = el("input", { type: "search", id, placeholder: label, "aria-label": label, value,
+    autocomplete: "off", spellcheck: "false", role: "combobox", "aria-controls": list.id,
+    "aria-expanded": "false" });
+
+  const mark = (next) => {
+    at = next;
+    options.forEach((option, i) => option.node.setAttribute("aria-selected", i === at));
+    options[at]?.node.scrollIntoView({ block: "nearest" });
+    if (at >= 0) input.setAttribute("aria-activedescendant", options[at].node.id);
+    else input.removeAttribute("aria-activedescendant");
+  };
+  const close = () => {
+    round += 1;
+    clearTimeout(timer);
+    options = [];
+    list.replaceChildren();
+    input.setAttribute("aria-expanded", "false");
+    mark(-1);
+  };
+  const choose = (option) => {
+    close();
+    input.value = "";
+    pick(option.kind, option.one, input);
+  };
+  const draw = (groups) => {
+    const chosen = options[at]?.key;
+    options = [];
+    list.replaceChildren(...groups.filter(([, found]) => found.length).flatMap(([kind, found]) => [
+      el("div", { class: "group", role: "presentation" }, t(`app.${kind}`)),
+      ...found.map((one) => {
+        const option = { kind, one, key: `${kind} ${one.name ?? one.id}` };
+        option.node = el("div", { class: "option", role: "option", id: `${id}-${options.length}`,
+          // Not click: the field would lose the focus first, and close the list.
+          onmousedown: (event) => { event.preventDefault(); choose(option); } },
+          one.title, one.detail ? el("small", {}, one.detail) : null);
+        options.push(option);
+        return option.node;
+      })]));
+    input.setAttribute("aria-expanded", String(options.length > 0));
+    const same = options.findIndex((option) => option.key === chosen);
+    mark(same >= 0 ? same : options.length ? 0 : -1);
+  };
+
+  input.addEventListener("input", async () => {
+    clearTimeout(timer);
+    const mine = ++round;
+    const text = input.value.trim();
+    if (!text) {
+      close();
+      cleared?.();
+      return;
+    }
+    const buttons = actions ? await core("actions", { text }) : [];
+    if (mine !== round) return;
+    const nothing = () => list.append(el("div", { class: "group" }, t("app.empty")));
+    draw([["actions", buttons]]);
+    if (!companies || text.length < 2) {
+      if (!options.length && !companies) nothing();
+      return;
+    }
+    timer = setTimeout(async () => {
+      try {
+        const found = await core("companies", { text });
+        if (mine !== round) return;
+        draw([["actions", buttons], ["companies", found]]);
+        if (!options.length) nothing();
+      } catch (failure) {
+        if (mine === round) list.append(el("div", { class: "group" }, failure.message ?? String(failure)));
+      }
+    }, 180);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!options.length) return;
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      mark((at + step + options.length) % options.length);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (options[at]) choose(options[at]);
+    } else if (event.key === "Escape" && (input.value || list.childNodes.length)) {
+      event.preventDefault();
+      event.stopPropagation();
+      input.value = value;
+      close();
+    }
+  });
+  input.addEventListener("blur", close);
+  return el("div", { class: "search" }, input, list);
+}
+
+// -- the start page -------------------------------------------------------------
+
+async function drawHome(now) {
+  if (!home) {
+    $("main").append(el("p", { class: "soft" }, t("app.loading")));
+    const answer = await ask("home");
+    if (!answer) return;
+    if (answer.failure) {
+      $("main").replaceChildren(failed(answer.failure, show));
+      return;
+    }
+    home = answer.found;
+    drawBar("home");
+  }
+  const all = home.sections.flatMap((section) => section.buttons);
+  const favourites = home.favourites.map((name) => all.find((b) => b.name === name)).filter(Boolean);
+  const department = (name, buttons) => el("section", { class: "department" }, el("h2", {}, name),
+    el("div", { class: "tiles" }, buttons.map(tile)));
+  $("main").replaceChildren(
+    ...(favourites.length ? [department(t("app.favourites"), favourites)] : []),
+    ...home.sections.map((section) => department(section.title, section.buttons)),
+    ...(all.length ? [] : [el("p", {}, t("app.no_buttons"))]));
+  settle(now);
+  $("search")?.focus({ preventScroll: true });
+}
+
+function tile(button) {
+  const on = home.favourites.includes(button.name);
+  const label = t(on ? "app.unpin" : "app.pin");
+  return el("div", { class: "tile" },
+    el("button", { class: "push", onclick: () => open("list", { name: button.name }) }, button.title),
+    el("button", { class: "pin", title: label, "aria-label": `${label}: ${button.title}`,
+      "aria-pressed": String(on), onclick: async () => {
+        trail.at(-1).scroll = window.scrollY;
+        try {
+          home.favourites = await core("pin", { name: button.name, on: !on });
+          show();
+        } catch (failure) {
+          say(failure.message ?? String(failure));
+        }
+      } }, on ? "★" : "☆"));
+}
+
+// -- a list ---------------------------------------------------------------------
+
+const wanted = ({ name, arguments: given, sort, page, company }) =>
+  ({ name, arguments: given ?? {}, sort, page, company });
+
+async function drawList(now) {
+  const heading = title(now.title ?? t("app.loading"));
+  const exporting = el("button", { class: "plain", disabled: true, onclick: () => save(now, exporting) },
+    t("app.export"));
+  const fields = el("div", { class: "fields" });
+  const result = el("div", { "aria-live": "polite" });
+  $("main").append(el("div", { class: "head" },
+    el("div", { class: "grow" }, heading, now.about ? el("p", { class: "soft" }, now.about) : null),
+    exporting), fields, result);
+  heading.focus({ preventScroll: true });
+
+  let drawn = false, round = 0;
+  const load = async () => {
+    const mine = ++round;
+    result.classList.add("busy");
+    const answer = await ask("list", wanted(now));
+    if (!answer || mine !== round) return;
+    result.classList.remove("busy");
+    if (answer.failure) {
+      exporting.disabled = true;
+      const typed = ["app.error.number", "app.error.amount"].includes(answer.failure.code);
+      result.replaceChildren(failed(answer.failure, typed ? null : load));
+      return;
+    }
+    const { found } = answer;
+    heading.textContent = now.title = found.title;
+    // Only once, so that a field does not lose the focus while somebody uses it.
+    if (!drawn) fields.replaceChildren(...found.fields.map((field) => control(field, now, load)));
+    drawn = true;
+    exporting.disabled = Boolean(found.waits) || found.table.rows.length === 0;
+    if (found.waits) {
+      result.replaceChildren(el("p", { class: "soft" }, t("app.pick_company")));
+      return;
+    }
+    result.replaceChildren(...drawTable(found.table, {
+      sort: now.sort,
+      sorted: (sort) => { now.sort = sort; now.page = 1; load(); },
+      turned: (page) => { now.page = page; window.scrollTo(0, 0); load(); } }));
+    settle(now);
+  };
+  load();
+}
+
+/** One setting of a list. Changing it loads the list again. */
+function control(field, now, load) {
+  const set = (value) => {
+    now.arguments = { ...now.arguments, [field.name]: value };
+    now.page = 1;
+    load();
+  };
+  if (field.type === "company") {
+    const label = t(field.required ? "app.search_company" : "app.all_companies");
+    now.names ??= {};
+    return el("label", {}, field.title, searchField({
+      id: `field-${field.name}`, label, companies: true, value: now.names[field.name],
+      pick: (_, one, input) => {
+        input.value = now.names[field.name] = one.title;
+        set(one.id);
+      },
+      cleared: () => {
+        delete now.names[field.name];
+        set("");
+      } }));
+  }
+  if (field.type === "boolean") {
+    return el("label", {}, el("input", { type: "checkbox", checked: field.value === true,
+      onchange: (event) => set(event.target.checked) }), field.title);
+  }
+  if (field.choices.length) {
+    return el("label", {}, field.title, el("select", { onchange: (event) => set(event.target.value) },
+      field.choices.map((choice) => el("option", { value: choice.value,
+        selected: choice.value === field.value }, choice.title))));
+  }
+  const figure = field.type === "integer" || field.type === "decimal";
+  return el("label", {}, field.title, el("input", {
+    type: field.type === "date" ? "date" : "text", class: figure ? "number" : null,
+    inputmode: figure ? "decimal" : null, value: field.value ?? "", autocomplete: "off",
+    onchange: (event) => set(event.target.value) }));
+}
+
+/** `most`: only the first rows, on the page of a company. */
+function drawTable(table, { sort, sorted, turned, most }) {
+  const notes = table.notes.map((note) => el("p", { class: "note" }, note));
+  if (!table.rows.length) return notes.length ? notes : [el("p", { class: "soft" }, t("app.empty"))];
+  const head = table.columns.map((column) => {
+    const mine = sort?.column === column.name;
+    const next = { column: column.name, descending: mine ? !sort.descending : column.figure };
+    return el("th", { scope: "col", class: column.figure ? "figure" : null,
+      "aria-sort": mine ? (sort.descending ? "descending" : "ascending") : null },
+      sorted ? el("button", { onclick: () => sorted(next) },
+        column.title + (mine ? (sort.descending ? " ↓" : " ↑") : "")) : column.title);
+  });
+  const rows = table.rows.slice(0, most).map((row) => el("tr", {}, row.cells.map((cell, i) => {
+    const column = table.columns[i];
+    const link = column.name === "company" && row.company !== null;
+    // A date or a number of a document stays on one line.
+    return el("td", { class: column.figure ? "figure" : cell.length < 20 ? "short" : null },
+      link ? el("button", { class: "link", onclick: () => open("company", { id: row.company }) }, cell) : cell);
+  })));
+  return [...notes,
+    most && !table.totals.length ? null : el("div", { class: "summary" },
+      most ? null : el("span", {}, table.count),
+      table.totals.map((total) => el("span", {}, `${total.title} `, el("b", {}, total.value)))),
+    el("div", { class: "scroll" }, el("table", {},
+      el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows))),
+    turned && table.place ? el("nav", { class: "pages" }, el("span", { class: "soft" }, table.place),
+      el("button", { class: "plain", disabled: table.page <= 1,
+        onclick: () => turned(table.page - 1) }, t("app.previous")),
+      el("button", { class: "plain", disabled: table.page >= table.pages,
+        onclick: () => turned(table.page + 1) }, t("app.next"))) : null].filter(Boolean);
+}
+
+async function save(now, button) {
+  button.disabled = true;
+  try {
+    const said = await core("export", wanted(now));
+    if (said) say(said);
+  } catch (failure) {
+    say(failure.message ?? String(failure));
+  }
+  button.disabled = false;
+}
+
+// -- one company ----------------------------------------------------------------
+
+async function drawCompany(now) {
+  $("main").append(el("p", { class: "soft" }, t("app.loading")));
+  const answer = await ask("company", { id: now.id });
+  if (!answer) return;
+  if (answer.failure) {
+    $("main").replaceChildren(failed(answer.failure, show));
+    return;
+  }
+  const { found } = answer;
+  const heading = title(found.title);
+  const lists = found.lists.map((list) => ({ ...list, node: el("section", { class: "about" },
+    el("h2", {}, list.title), el("p", { class: "soft" }, t("app.loading"))) }));
+  const fact = (name, value) => el("div", {}, el("dt", {}, name), el("dd", {}, value));
+  $("main").replaceChildren(
+    el("div", { class: "head" }, el("div", { class: "grow" }, heading,
+      el("p", { class: "soft" }, found.kinds))),
+    ...found.notes.map((note) => el("p", { class: "note" }, note)),
+    el("dl", { class: "facts" }, found.facts.map((one) => fact(one.title, one.value)),
+      found.systems.length ? fact(found.systems_title,
+        found.systems.map((one) => `${one.name} (${one.ids})`).join(", ")) : null),
+    ...lists.map((list) => list.node));
+  heading.focus({ preventScroll: true });
+  await Promise.all(lists.map((list) => fill(list, now.id, found.title)));
+  if (trail.at(-1) === now) settle(now);
+}
+
+const FEW = 8;
+
+/** One list on the page of a company. An empty one takes one line, under the others. */
+async function fill(list, company, about) {
+  const answer = await ask("list", { name: list.name, company });
+  if (!answer) return;
+  const name = el("h2", { class: "grow" }, list.title);
+  if (answer.failure) {
+    list.node.replaceChildren(name, failed(answer.failure, () => fill(list, company, about)));
+    return;
+  }
+  const { table } = answer.found;
+  if (!table.rows.length) {
+    list.node.className = "none";
+    list.node.replaceChildren(el("b", {}, list.title), ` ${table.notes.join(" ") || t("app.empty")}`);
+    return;
+  }
+  const more = table.rows.length > FEW || table.pages > 1 || answer.found.fields.length > 0;
+  list.node.replaceChildren(el("div", { class: "head" }, name, more
+    ? el("button", { class: "link", onclick: () => open("list", { name: list.name, company, about }) },
+      `${table.count} →`) : null),
+    ...drawTable(table, { most: FEW }));
+}
+
+// -- the first start, and the settings ------------------------------------------
+
+function drawConnect(now) {
+  const first = now.screen === "connect";
+  const problem = el("div");
+  const server = el("input", { value: now.server ?? app.server, required: true, autocomplete: "off",
+    spellcheck: "false", autocapitalize: "off", oninput: () => { now.server = server.value; } });
+  // Not type=password with a name: no browser part should offer to keep it.
+  const key = el("input", { type: "password", autocomplete: "off", spellcheck: "false" });
+  const connect = el("button", { class: "plain main" }, t("app.connect"));
+  const language = el("select", { onchange: async () => {
+    const answer = await ask("language", { code: language.value });
+    if (answer?.failure) problem.replaceChildren(failed(answer.failure));
+    if (!answer?.found) return;
+    started(answer.found);
+    // The titles of the buttons are in the language too.
+    if (home) {
+      home = (await ask("home"))?.found ?? null;
+      refreshSources();
+    }
+    show();
+  } }, el("option", { value: "" }, t("app.language_system")),
+    app.languages.map((one) => el("option", { value: one.code }, one.name)));
+  language.value = app.chosen;
+  const hint = (text) => el("small", {}, text);
+
+  $("main").append(el("form", { class: first ? "connect" : null, novalidate: true,
+    onsubmit: async (event) => {
+      event.preventDefault();
+      connect.disabled = true;
+      const answer = await ask("connect", { server: server.value, key: key.value });
+      if (!answer) return;
+      connect.disabled = false;
+      if (answer.failure) {
+        problem.replaceChildren(failed(answer.failure));
+        return;
+      }
+      home = answer.found;
+      started(await core("start"));
+      open("home");
+    } },
+    title(t(first ? "app.connect_title" : "app.settings")),
+    el("label", {}, el("b", {}, t("app.server")), server, hint(t("app.server_hint"))),
+    el("label", {}, el("b", {}, t("app.key")), key,
+      hint(t(app.connected ? "app.key_keep" : "app.key_hint"))),
+    el("label", { class: "check" }, el("input", { type: "checkbox",
+      onchange: (event) => { key.type = event.target.checked ? "text" : "password"; } }),
+      t("app.key_show")),
+    problem, connect,
+    el("label", {}, el("b", {}, t("app.language")), language),
+    first ? null : el("div", { class: "field" },
+      el("button", { type: "button", class: "plain", onclick: async () => {
+        const answer = await ask("disconnect");
+        if (answer?.failure) problem.replaceChildren(failed(answer.failure));
+        if (!answer?.found) return;
+        home = null;
+        started(answer.found);
+        $("foot").replaceChildren();
+        open("connect");
+      } }, t("app.disconnect")), hint(t("app.disconnect_hint"))),
+    el("div", { class: "field" }, hint(`Mela Company Desk ${app.version}`))));
+  if (app.problem) problem.append(failed(app.problem));
+  (app.server ? key : server).focus();
+}
+
+function started(found) {
+  app = found;
+  document.documentElement.lang = app.language;
+}
+
+// -- the keyboard ---------------------------------------------------------------
+
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    $("search")?.select();
+    $("search")?.focus();
+  } else if (event.key === "Escape") {
+    back();
+  } else if (event.key.startsWith("Arrow") && event.target.classList?.contains("push")) {
+    // The buttons of the start page, as they stand on the screen.
+    const all = [...document.querySelectorAll(".push")];
+    const here = event.target.getBoundingClientRect();
+    const next = {
+      ArrowRight: () => all[all.indexOf(event.target) + 1],
+      ArrowLeft: () => all[all.indexOf(event.target) - 1],
+      ArrowDown: () => nearest(all.filter((b) => b.getBoundingClientRect().top > here.bottom - 1), here, 1),
+      ArrowUp: () => nearest(all.filter((b) => b.getBoundingClientRect().bottom < here.top + 1), here, -1),
+    }[event.key]?.();
+    if (next) {
+      event.preventDefault();
+      next.focus();
+    }
+  }
+});
+
+function nearest(buttons, here, way) {
+  const box = (button) => button.getBoundingClientRect();
+  const row = Math.min(...buttons.map((b) => way * box(b).top));
+  return buttons.filter((b) => Math.abs(way * box(b).top - row) < 2)
+    .sort((a, b) => Math.abs(box(a).left - here.left) - Math.abs(box(b).left - here.left))[0];
+}
+
+core("start").then((found) => {
+  started(found);
+  open(app.connected ? "home" : "connect");
+}, (failure) => { $("main").append(String(failure.message ?? failure)); });

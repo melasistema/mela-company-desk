@@ -1,0 +1,574 @@
+//! Everything the page can ask for. It gets texts and names, and never the key.
+
+use std::{path::PathBuf, sync::Mutex};
+
+use reqwest::Method;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    client::{Client, Failure, Server},
+    i18n::{self, LANGUAGES, Language},
+    settings::{self, Settings, Unusable, Vault},
+    table::{self, text, time},
+};
+
+/// The buttons, as `GET /desk` describes them.
+#[derive(Clone, Default, Deserialize)]
+struct Layout {
+    sections: Vec<Section>,
+    company_page: Vec<Button>,
+    companies: bool,
+}
+
+#[derive(Clone, Deserialize)]
+struct Section {
+    title: String,
+    buttons: Vec<Button>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Button {
+    name: String,
+    title: String,
+    params: Vec<Param>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Param {
+    name: String,
+    title: String,
+    #[serde(rename = "type")]
+    kind: String,
+    required: bool,
+    #[serde(default)]
+    default: Value,
+    #[serde(default)]
+    min: Value,
+    #[serde(default)]
+    max: Value,
+    #[serde(default)]
+    choices: Vec<String>,
+}
+
+impl Layout {
+    fn button(&self, name: &str) -> Option<&Button> {
+        self.sections.iter().flat_map(|s| &s.buttons).chain(&self.company_page)
+            .find(|button| button.name == name)
+    }
+}
+
+#[derive(Deserialize)]
+struct Info {
+    company: String,
+}
+
+#[derive(Deserialize)]
+struct Me {
+    roles: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Sources {
+    sources: Vec<Source>,
+    load: Load,
+}
+
+#[derive(Deserialize)]
+struct Source {
+    name: String,
+    status: String,
+    synced_at: Option<String>,
+    stale: bool,
+}
+
+#[derive(Deserialize)]
+struct Load {
+    status: String,
+    loaded_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Found {
+    companies: Vec<Hit>,
+}
+
+#[derive(Deserialize)]
+struct Hit {
+    company_id: i64,
+    company: String,
+    vat_id: Option<String>,
+    city: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Ask {
+    name: String,
+    arguments: Map<String, Value>,
+    sort: Option<Sort>,
+    page: Option<u64>,
+    /// On the page of this company.
+    company: Option<i64>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Sort {
+    column: String,
+    descending: bool,
+}
+
+struct State {
+    settings: Settings,
+    /// None: the keychain has not been read yet.
+    key: Option<Option<String>>,
+    layout: Layout,
+}
+
+pub struct Desk {
+    file: PathBuf,
+    vault: Box<dyn Vault>,
+    client: Client,
+    state: Mutex<State>,
+}
+
+type Answer = Result<Value, Failure>;
+
+impl Desk {
+    pub fn new(file: PathBuf, vault: Box<dyn Vault>) -> Self {
+        let state = State { settings: Settings::load(&file), key: None, layout: Layout::default() };
+        Self { file, vault, client: Client::new(), state: Mutex::new(state) }
+    }
+
+    /// The one entrance for the page.
+    pub async fn call(&self, command: &str, given: Value) -> Answer {
+        let word = |name: &str| given[name].as_str().unwrap_or_default().to_string();
+        match command {
+            "start" => self.start(),
+            "connect" => self.connect(&word("server"), &word("key")).await,
+            "disconnect" => self.disconnect(),
+            "language" => self.set_language(&word("code")),
+            "home" => self.home().await,
+            "pin" => self.pin(&word("name"), given["on"] == true),
+            "sources" => self.sources().await,
+            "actions" => Ok(self.actions(&word("text"))),
+            "companies" => self.companies(&word("text")).await,
+            "company" => self.company(given["id"].as_i64().unwrap_or_default()).await,
+            "list" => self.list(given).await,
+            _ => Err(self.failure("error.path", &[])),
+        }
+    }
+
+    // -- the state ------------------------------------------------------------
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        // Whatever panicked, what is remembered is still whole: each change is one assignment.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn language(&self) -> &'static Language {
+        let chosen = self.state().settings.language.clone();
+        if chosen.is_empty() { i18n::of_the_system() } else { i18n::language(&chosen) }
+    }
+
+    fn failure(&self, key: &str, values: &[(&str, &str)]) -> Failure {
+        Failure::new(self.language(), key, values)
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut Settings)) -> Result<(), Failure> {
+        let mut new = self.state().settings.clone();
+        edit(&mut new);
+        new.save(&self.file)
+            .map_err(|e| self.failure("app.error.save", &[("reason", &e.to_string())]))?;
+        self.state().settings = new;
+        Ok(())
+    }
+
+    fn key(&self) -> Result<Option<String>, Failure> {
+        if let Some(known) = self.state().key.clone() {
+            return Ok(known);
+        }
+        let found = self.vault.read()
+            .map_err(|e| self.failure("app.error.keychain", &[("reason", &e)]))?;
+        self.state().key = Some(found.clone());
+        Ok(found)
+    }
+
+    fn server(&self) -> Result<Server, Failure> {
+        let address = self.state().settings.server.clone();
+        match self.key()? {
+            // The file could have been changed by hand.
+            Some(key) if settings::address(&address).as_deref() == Ok(&address) => {
+                Ok(Server { address, key, language: self.language() })
+            }
+            _ => Err(self.failure("app.error.key_needed", &[])),
+        }
+    }
+
+    fn read<T: DeserializeOwned>(&self, found: Value) -> Result<T, Failure> {
+        serde_json::from_value(found).map_err(|_| self.too_different())
+    }
+
+    fn too_different(&self) -> Failure {
+        self.failure("app.error.version", &[("app", env!("CARGO_PKG_VERSION"))])
+    }
+
+    // -- the start and the settings -------------------------------------------
+
+    fn start(&self) -> Answer {
+        let language = self.language();
+        // A keychain that cannot be read is shown on the screen that asks for the key.
+        let (has_key, problem) = match self.key() {
+            Ok(key) => (key.is_some(), None),
+            Err(failure) => (false, Some(failure)),
+        };
+        let settings = self.state().settings.clone();
+        let languages: Vec<Value> = LANGUAGES.values()
+            .map(|l| json!({"code": l.code, "name": l.name})).collect();
+        Ok(json!({
+            "language": language.code, "texts": language.texts, "chosen": settings.language,
+            "languages": languages, "server": settings.server,
+            "connected": has_key && !settings.server.is_empty(), "problem": problem,
+            "version": env!("CARGO_PKG_VERSION")}))
+    }
+
+    async fn connect(&self, typed: &str, key: &str) -> Answer {
+        let address = settings::address(typed).map_err(|e| self.failure(match e {
+            Unusable::NotAnAddress => "app.error.address",
+            Unusable::Insecure => "app.error.insecure",
+        }, &[]))?;
+        let given = key.trim();
+        let key = if !given.is_empty() {
+            if !given.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err(self.failure("app.error.key_characters", &[]));
+            }
+            // What is easily pasted instead of a key: the line of the server's .env, or the id.
+            if given.contains(',') || given.starts_with("API_KEYS=") {
+                return Err(self.failure("app.error.key_several", &[]));
+            }
+            if given.len() == 12 && given.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(self.failure("app.error.key_id", &[]));
+            }
+            given.to_string()
+        } else if address == self.state().settings.server {
+            self.key()?.ok_or_else(|| self.failure("app.error.key_needed", &[]))?
+        } else {
+            // The key of one server is not shown to another.
+            return Err(self.failure("app.error.key_needed", &[]));
+        };
+        let server = Server { address: address.clone(), key: key.clone(), language: self.language() };
+        let (layout, home) = self.look(&server).await?;
+        if !given.is_empty() {
+            self.vault.write(&key)
+                .map_err(|e| self.failure("app.error.keychain", &[("reason", &e)]))?;
+        }
+        self.change(|settings| settings.server = address)?;
+        let mut state = self.state();
+        state.key = Some(Some(key));
+        state.layout = layout;
+        Ok(home)
+    }
+
+    fn disconnect(&self) -> Answer {
+        self.vault.erase().map_err(|e| self.failure("app.error.keychain", &[("reason", &e)]))?;
+        let mut state = self.state();
+        state.key = Some(None);
+        state.layout = Layout::default();
+        drop(state);
+        self.start()
+    }
+
+    fn set_language(&self, code: &str) -> Answer {
+        if !code.is_empty() && !LANGUAGES.contains_key(code) {
+            return Err(self.failure("error.invalid", &[]));
+        }
+        self.change(|settings| settings.language = code.into())?;
+        self.start()
+    }
+
+    // -- the start page -------------------------------------------------------
+
+    async fn home(&self) -> Answer {
+        let (layout, home) = self.look(&self.server()?).await?;
+        self.state().layout = layout;
+        Ok(home)
+    }
+
+    async fn look(&self, server: &Server) -> Result<(Layout, Value), Failure> {
+        let me: Me = self.read(self.client.get(server, "/me").await?)?;
+        let info: Info = self.read(self.client.get(server, "/info").await?)?;
+        let layout: Layout = self.read(self.client.get(server, "/desk").await?)?;
+        let sections: Vec<Value> = layout.sections.iter()
+            .map(|s| json!({"title": s.title, "buttons": s.buttons.iter().map(shown).collect::<Vec<_>>()}))
+            .collect();
+        let home = json!({
+            "company": info.company,
+            "roles": server.language.with("app.roles", &[("roles", &me.roles.join(", "))]),
+            "sections": sections, "companies": layout.companies,
+            "favourites": self.state().settings.favourites});
+        Ok((layout, home))
+    }
+
+    fn pin(&self, name: &str, on: bool) -> Answer {
+        self.change(|settings| {
+            settings.favourites.retain(|known| known != name);
+            if on {
+                settings.favourites.push(name.into());
+            }
+        })?;
+        Ok(json!(self.state().settings.favourites))
+    }
+
+    /// How fresh the data is, in words. `warn`: what somebody has to know about every list.
+    async fn sources(&self) -> Answer {
+        let server = self.server()?;
+        let found: Sources = self.read(self.client.get(&server, "/sources").await?)?;
+        Ok(freshness(&found, server.language))
+    }
+
+    // -- the search -----------------------------------------------------------
+
+    /// Buttons with every typed word in their title or in that of their department.
+    fn actions(&self, typed: &str) -> Value {
+        let wanted: Vec<String> = typed.to_lowercase().split_whitespace().map(simple).collect();
+        let layout = self.state().layout.clone();
+        let found: Vec<Value> = layout.sections.iter()
+            .flat_map(|s| s.buttons.iter().map(move |b| (s, b)))
+            .filter(|(section, button)| {
+                let title = simple(format!("{} {}", button.title, section.title).to_lowercase());
+                !wanted.is_empty() && wanted.iter().all(|word| title.contains(word.as_str()))
+            })
+            .take(6)
+            .map(|(section, button)| json!({
+                "name": button.name, "title": button.title, "detail": section.title}))
+            .collect();
+        json!(found)
+    }
+
+    async fn companies(&self, typed: &str) -> Answer {
+        let typed: String = typed.trim().chars().take(200).collect();
+        if typed.chars().count() < 2 || !self.state().layout.companies {
+            return Ok(json!([]));
+        }
+        let found: Found = self.read(self.client.post(
+            &self.server()?, "/tools/find_company/invoke",
+            &json!({"query": typed, "limit": 8})).await?)?;
+        Ok(found.companies.iter().map(|hit| json!({
+            "id": hit.company_id, "title": hit.company,
+            "detail": joined([&hit.vat_id, &hit.city].into_iter().flatten().cloned())})).collect())
+    }
+
+    // -- one company ----------------------------------------------------------
+
+    async fn company(&self, id: i64) -> Answer {
+        let server = self.server()?;
+        let found = self.client.get(&server, &format!("/companies/{id}")).await?;
+        let layout = self.state().layout.clone();
+        card(&found, server.language)
+            .map(|mut card| {
+                card["id"] = json!(id);
+                card["lists"] = layout.company_page.iter().map(shown).collect();
+                card
+            })
+            .ok_or_else(|| self.too_different())
+    }
+
+    // -- one list -------------------------------------------------------------
+
+    fn button(&self, name: &str) -> Result<Button, Failure> {
+        // On its own line: the state is locked until the end of it, and a failure reads the state.
+        let found = self.state().layout.button(name).cloned();
+        found.ok_or_else(|| self.failure("error.missing", &[]))
+    }
+
+    async fn list(&self, given: Value) -> Answer {
+        let ask: Ask = self.read(given)?;
+        let button = self.button(&ask.name)?;
+        let language = self.language();
+        let arguments = arguments(&button, &ask, language)?;
+        let fields: Vec<Value> = button.params.iter()
+            .filter(|p| !(ask.company.is_some() && p.kind == "company"))
+            .map(|p| field(p, arguments.get(&p.name), language)).collect();
+        let mut shown = json!({"name": button.name, "title": button.title, "fields": fields,
+                               "arguments": arguments});
+        if button.params.iter().any(|p| p.required && !arguments.contains_key(&p.name)) {
+            shown["waits"] = json!(true);
+            return Ok(shown);
+        }
+        let body = body(&arguments, ask.sort.as_ref(), Some(ask.page.unwrap_or(1)));
+        let found = self.client.post(&self.server()?, &path(&button), &body).await?;
+        let table = table::table(&found, language, ask.company.is_some())
+            .ok_or_else(|| self.too_different())?;
+        shown["table"] = json!(table);
+        Ok(shown)
+    }
+
+    /// A list as CSV, with the name for its file.
+    pub async fn export(&self, given: Value) -> Result<(String, Vec<u8>), Failure> {
+        let ask: Ask = self.read(given)?;
+        let button = self.button(&ask.name)?;
+        let arguments = arguments(&button, &ask, self.language())?;
+        let body = body(&arguments, ask.sort.as_ref(), None);
+        let (_, csv) = self.client.send(
+            &self.server()?, Method::POST, &format!("{}/export", path(&button)), Some(&body)).await?;
+        Ok((file_name(&button.title), csv))
+    }
+
+    pub fn saved(&self, written: std::io::Result<()>, file: &str) -> Answer {
+        match written {
+            Ok(()) => Ok(json!(self.language().with("app.saved", &[("file", file)]))),
+            Err(e) => Err(self.failure("app.error.save", &[("reason", &e.to_string())])),
+        }
+    }
+}
+
+fn shown(button: &Button) -> Value {
+    json!({"name": button.name, "title": button.title})
+}
+
+/// The names come from the server and are letters, digits and `_`. Anything else would be
+/// another path.
+fn path(button: &Button) -> String {
+    let name: String = button.name.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    format!("/desk/{name}")
+}
+
+fn body(arguments: &Map<String, Value>, sort: Option<&Sort>, page: Option<u64>) -> Value {
+    let mut body = json!({"arguments": arguments});
+    if let Some(sort) = sort {
+        body["sort"] = json!(sort);
+    }
+    if let Some(page) = page {
+        body["page"] = json!(page);
+    }
+    body
+}
+
+/// What the server is asked: what was typed, else the default. Empty means left out.
+fn arguments(button: &Button, ask: &Ask, language: &Language)
+             -> Result<Map<String, Value>, Failure> {
+    let mut found = Map::new();
+    for param in &button.params {
+        let given = match (param.kind.as_str(), ask.company) {
+            ("company", Some(id)) => json!(id),
+            _ => ask.arguments.get(&param.name).cloned().unwrap_or(param.default.clone()),
+        };
+        let value = match given {
+            Value::Null => continue,
+            Value::String(typed) if typed.trim().is_empty() => param.default.clone(),
+            Value::String(typed) => read(param, typed.trim(), language)?,
+            other => other,
+        };
+        if !value.is_null() {
+            found.insert(param.name.clone(), value);
+        }
+    }
+    Ok(found)
+}
+
+fn read(param: &Param, typed: &str, language: &Language) -> Result<Value, Failure> {
+    // A default comes back here as the server wrote it, with a point.
+    if param.default == typed {
+        return Ok(json!(typed));
+    }
+    match param.kind.as_str() {
+        "integer" => language.typed(typed).and_then(|t| t.parse::<i64>().ok())
+            .filter(|n| param.min.as_i64().is_none_or(|min| *n >= min)
+                        && param.max.as_i64().is_none_or(|max| *n <= max))
+            .map(|n| json!(n))
+            .ok_or_else(|| Failure::new(language, "app.error.number", &[
+                ("field", &param.title), ("min", &language.number(&text(&param.min))),
+                ("max", &language.number(&text(&param.max)))])),
+        "decimal" => language.typed(typed).map(Value::from)
+            .ok_or_else(|| Failure::new(language, "app.error.amount", &[("field", &param.title)])),
+        _ => Ok(json!(typed)),
+    }
+}
+
+fn field(param: &Param, value: Option<&Value>, language: &Language) -> Value {
+    let value = value.cloned().unwrap_or_default();
+    let shown = match param.kind.as_str() {
+        "integer" | "decimal" => json!(language.number(&text(&value))),
+        _ => value,
+    };
+    let choices: Vec<Value> = param.choices.iter()
+        .map(|choice| json!({"value": choice, "title": language.value(choice)})).collect();
+    json!({"name": param.name, "title": param.title, "type": param.kind,
+           "required": param.required, "value": shown, "choices": choices})
+}
+
+/// The head of a company's page. None: not the answer of a server that this app knows.
+fn card(found: &Value, language: &Language) -> Option<Value> {
+    let kinds = ["is_supplier", "is_customer"].into_iter()
+        .filter(|name| found[*name] == true).map(|name| language.column(name));
+    let facts: Vec<Value> = ["vat_id", "tax_id", "city", "country", "email", "phone", "crm_owner",
+                             "crm_status"].into_iter()
+        .filter(|name| !text(&found[*name]).is_empty())
+        // In most countries they are the same number.
+        .filter(|name| *name != "tax_id" || found["tax_id"] != found["vat_id"])
+        .map(|name| json!({"title": language.column(name), "value": text(&found[name])})).collect();
+    let mut systems = Vec::new();
+    for system in found["systems"].as_array()? {
+        let ids = system["ids"].as_array()?.iter().map(text);
+        systems.push(json!({"name": system["name"].as_str()?, "ids": ids.collect::<Vec<_>>().join(", ")}));
+    }
+    Some(json!({
+        "title": found["company"].as_str()?, "kinds": joined(kinds), "facts": facts,
+        "systems": systems, "systems_title": language.column("systems"),
+        "notes": found["notes"].as_array().cloned().unwrap_or_default()}))
+}
+
+fn freshness(found: &Sources, language: &Language) -> Value {
+    let mut lines = Vec::new();
+    let mut fine = Vec::new();
+    if found.load.status == "failed" {
+        lines.push(json!({"warn": true, "text": match &found.load.loaded_at {
+            Some(at) => language.with("app.load_failed", &[("time", &time(at))]),
+            None => language.t("app.load_failed_first").into(),
+        }}));
+    }
+    for source in &found.sources {
+        let at = source.synced_at.as_deref().map(time);
+        let name = ("source", source.name.as_str());
+        match (source.status.as_str(), at) {
+            ("failed", Some(at)) => lines.push(json!({"warn": true,
+                "text": language.with("app.sync_failed", &[name, ("time", &at)])})),
+            ("failed", None) => lines.push(json!({"warn": true,
+                "text": language.with("app.sync_failed_first", &[name])})),
+            (_, Some(at)) => fine.push(json!({
+                "source": source.name, "time": at, "stale": source.stale})),
+            (_, None) => lines.push(json!({"warn": false,
+                "text": language.with("app.never_synced", &[name])})),
+        }
+    }
+    json!({"fine": fine, "lines": lines})
+}
+
+fn joined(parts: impl Iterator<Item = String>) -> String {
+    parts.collect::<Vec<_>>().join(" · ")
+}
+
+/// So that "attivita" finds "attività".
+fn simple(text: impl AsRef<str>) -> String {
+    text.as_ref().chars().map(|c| match c {
+        'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        other => other,
+    }).collect()
+}
+
+fn file_name(title: &str) -> String {
+    let name: String = title.chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+    format!("{}.csv", name.trim_matches(['.', ' ']))
+}
+
+#[cfg(test)]
+#[path = "desk_tests.rs"]
+mod tests;

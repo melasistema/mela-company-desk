@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -24,7 +24,7 @@ from ..config.desk import Action
 from ..config.errors import format_path, suggestion
 from ..config.loader import Config
 from ..config.tools import CompanyParam, DecimalParam, IntegerParam, Param, StringParam
-from ..metrics.views import OPEN_INVOICES
+from ..metrics.views import COMPANIES, OPEN_INVOICES
 from .common import payments_known, with_notes
 from .declared import columns, only_views, whole
 from .registry import (
@@ -52,6 +52,8 @@ _WARNINGS = {
     "paid_in_other_currency": "note.other_currency",
     "may_be_double": "note.same_company",
 }
+#: Whoever may use this tool may also open the page of a company.
+_FINDER = "find_company"
 # Not a name that a query is likely to have.
 _PLACE = "$place"
 
@@ -74,8 +76,9 @@ class Desk:
         """What the app draws. A button this caller may not use is not there, nor is a section
         that has none left."""
         desk = self._config.desk
+        companies = isinstance(self._registry.button(_FINDER, caller.roles), Tool)
         if desk is None:
-            return {"sections": [], "company_page": []}
+            return {"sections": [], "company_page": [], "companies": companies}
         places: dict[int | None, list[Result]] = {}
         for _, section, action in desk.actions():
             tool = self._registry.button(action.tool, caller.roles)
@@ -85,7 +88,7 @@ class Desk:
             "sections": [
                 {"title": section.title[caller.language], "buttons": places[i]}
                 for i, section in enumerate(desk.sections) if i in places],
-            "company_page": places.get(None, [])}
+            "company_page": places.get(None, []), "companies": companies}
 
     def _described(self, action: Action, tool: Tool[Any], caller: Caller) -> Result:
         language = caller.language
@@ -131,6 +134,18 @@ class Desk:
         def work(action: Action, tool: Tool[Any], args: Args) -> str:
             return _csv(self._list(caller, tool, args, order, MOST, None), tool, caller.language)
         return self._recorded(caller, name, arguments, {"export": True}, order, work)
+
+    def company(self, caller: Caller, company_id: int) -> Outcome:
+        """Who one company is and which systems know it, for the top of its page."""
+        def work() -> str:
+            tool = self._registry.button(_FINDER, caller.roles)
+            if isinstance(tool, str):
+                raise NotThere(tool)
+            with self._registry.reading(replace(tool, views=(COMPANIES,)), caller.language) as run:
+                return as_json(_company(run, company_id))
+        return self._registry.recorded(
+            caller, _FINDER, {"$desk": {"company": company_id}}, work,
+            lambda: "there are no company pages")
 
     def _recorded(self, caller: Caller, name: str, arguments: Mapping[str, object] | None,
                   how: Result, order: Order | None, work: Any) -> Outcome:
@@ -313,6 +328,23 @@ def _known(column: str, columns: Iterable[str]) -> None:
 
 def _name(column: str) -> sql.Composable:
     return sql.Identifier(column.replace("%", "%%"))
+
+
+def _company(run: Run, company_id: int) -> Result:
+    # The largest id there can be: a longer number is an error in the database.
+    found = run.rows(
+        "SELECT company_id, company, vat_id, tax_id, country, city, email, phone, is_supplier, "
+        "is_customer, crm_owner, crm_status, may_be_double FROM core.v_companies "
+        "WHERE company_id = %(id)s", {"id": company_id}) if 0 < company_id < 2 ** 63 else []
+    if not found:
+        raise ToolError(f"there is no company with the id {company_id}", "company")
+    systems = run.rows(
+        "SELECT source AS name, array_agg(DISTINCT source_id ORDER BY source_id) AS ids "
+        "FROM core.company_source_ids WHERE company_id = %(id)s GROUP BY source ORDER BY source",
+        {"id": company_id})
+    double = found[0].pop("may_be_double")
+    return with_notes({**found[0], "systems": systems},
+                      run.text(_WARNINGS["may_be_double"]) if double else None)
 
 
 # -- texts and fields ---------------------------------------------------------

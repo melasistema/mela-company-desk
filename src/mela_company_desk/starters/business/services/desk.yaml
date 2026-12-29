@@ -29,4 +29,4 @@ company_page:
     title: { en: Latest invoices issued, it: Ultime fatture emesse }
     args: { direction: issued, limit: 10 }
   - { tool: unpaid_customer_invoices, name: unpaid_by_customer, args: { overdue_only: false } }
-  - open_orders
+  - { tool: open_orders, name: sales_orders_of_company, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales } }

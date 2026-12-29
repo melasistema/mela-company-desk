@@ -51,13 +51,14 @@ ALTER ROLE tool_reader SET default_transaction_read_only = on;
 ALTER ROLE tool_reader SET statement_timeout = '5s';
 ALTER ROLE tool_reader SET idle_in_transaction_session_timeout = '10s';
 
--- The audit: append. A run is also completed; a trigger keeps finished ones as they are.
+-- The audit: append. A run is also completed; a trigger keeps finished ones as they are. When
+-- a run ended, and whether it worked, can be read, to say how fresh the data is.
 GRANT USAGE ON SCHEMA audit TO audit_writer;
 GRANT INSERT ON audit.tool_calls, audit.questions, audit.sync_runs, audit.load_runs TO audit_writer;
-GRANT SELECT (id), UPDATE (finished_at, status, rows_read, rows_changed, rows_rejected,
-              watermark, error)
+GRANT SELECT (id, connector, status, finished_at),
+      UPDATE (finished_at, status, rows_read, rows_changed, rows_rejected, watermark, error)
     ON audit.sync_runs TO audit_writer;
-GRANT SELECT (id, status), UPDATE (finished_at, status, counts, problems, error)
+GRANT SELECT (id, status, finished_at), UPDATE (finished_at, status, counts, problems, error)
     ON audit.load_runs TO audit_writer;
 
 -- Documents. The tables and their grants come with the indexer.

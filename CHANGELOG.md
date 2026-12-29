@@ -102,6 +102,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   caller needs a key with its own roles, and the server does not start without one. Errors
   are in the language of the caller, and carry the id under which the call is on record.
   In Docker it is a container of its own, without any password that could change the data.
+- A desktop app for macOS, Windows and Linux. It has the buttons of each department, whole
+  lists with their totals, sorting and CSV export, and a page for each company with the
+  systems that know it. One field searches companies and buttons, favourites can be pinned,
+  and the time of the last sync is always in view. It works without a model, in English and
+  Italian. Its key is kept in the keychain of the computer, and is sent
+  only over an encrypted connection, except to a server on the same computer. The packages are not signed yet.
+- The HTTP API gives one company with the systems that know it, and when each source was
+  last read. `db migrate` has to run again for it.
 - `llm.yaml` is optional. Without it there is no AI model, and everything but asking
   questions works.
 - Every question is on record with the model, the time it took and the result of

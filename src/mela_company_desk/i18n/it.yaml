@@ -68,6 +68,73 @@ columns:                    # le intestazioni degli elenchi
   days_61_90: Da 61 a 90 giorni
   days_over_90: Oltre 90 giorni
 texts:
+  app.connect: "Connetti"
+  app.connect_title: "Connettiti alla tua azienda"
+  app.server: "Indirizzo del server"
+  app.server_hint: "L'indirizzo che ti è stato dato, ad esempio desk.example.com"
+  app.key: "Chiave"
+  app.key_hint: "Resta nel portachiavi di questo computer."
+  app.key_show: "Mostra la chiave"
+  app.key_keep: "Lascia vuoto per tenere la chiave attuale."
+  app.roles: "come {roles}"
+  app.search: "Cerca un'azienda o un'azione"
+  app.search_actions: "Cerca un'azione"
+  app.search_company: "Nome o partita IVA"
+  app.actions: "Azioni"
+  app.companies: "Aziende"
+  app.favourites: "Preferiti"
+  app.pin: "Aggiungi ai preferiti"
+  app.unpin: "Togli dai preferiti"
+  app.back: "Indietro"
+  app.home: "Pagina iniziale"
+  app.settings: "Impostazioni"
+  app.language: "Lingua"
+  app.language_system: "Come su questo computer"
+  app.disconnect: "Disconnetti questo computer"
+  app.disconnect_hint: >-
+    Toglie la chiave dal portachiavi. Per connetterti di nuovo ti servirà la chiave.
+  app.export: "Esporta CSV"
+  app.saved: "Salvato come {file}"
+  app.again: "Riprova"
+  app.loading: "Caricamento…"
+  app.empty: "Qui non c'è nulla."
+  app.no_buttons: >-
+    Per il tuo ruolo non ci sono ancora pulsanti. Chiedi a chi gestisce Mela Company Desk.
+  app.previous: "Precedente"
+  app.next: "Successiva"
+  app.all_companies: "Tutte le aziende"
+  app.pick_company: "Scegli un'azienda per vedere l'elenco."
+  app.clear: "Cancella"
+  app.lists: "Elenchi"
+  app.data_from: "Dati del"
+  app.never_synced: "{source}: non ancora sincronizzato"
+  app.sync_failed: >-
+    {source}: l'ultima sincronizzazione non è riuscita, quindi i dati sono del {time}
+  app.sync_failed_first: >-
+    {source}: la sincronizzazione non è riuscita, quindi non ci sono i suoi dati
+  app.load_failed: >-
+    Non è stato possibile unire i dati dell'ultima sincronizzazione, quindi questi sono del {time}
+  app.load_failed_first: "Non è stato possibile unire i dati dell'ultima sincronizzazione"
+  app.error.address: "Questo non è un indirizzo. Dovrebbe essere simile a desk.example.com."
+  app.error.insecure: >-
+    Questo indirizzo inizia con http://, quindi la chiave e i tuoi dati potrebbero essere letti
+    lungo il percorso. Usa https://.
+  app.error.unreachable: "{address} non risponde. Controlla l'indirizzo e la connessione."
+  app.error.certificate: >-
+    Il certificato di {address} non è valido, quindi non è stato inviato nulla. Chiedi a chi lo
+    gestisce.
+  app.error.timeout: "{address} ci mette troppo a rispondere. Riprova."
+  app.error.answer: "All'indirizzo {address} c'è qualcos'altro, non Mela Company Desk ({status})."
+  app.error.version: >-
+    Questa app (versione {app}) e il server non sono compatibili. Uno dei due va aggiornato.
+  app.error.key_needed: "Inserisci la chiave."
+  app.error.key_characters: "Questa non è una chiave: contiene caratteri che nessuna chiave ha."
+  app.error.key_several: "Inserisci una sola chiave, senza virgole e senza API_KEYS=."
+  app.error.key_id: "Questo è l'identificativo breve di una chiave, non la chiave. La chiave è quella più lunga."
+  app.error.keychain: "Il portachiavi di questo computer non è utilizzabile: {reason}"
+  app.error.save: "Impossibile salvare: {reason}"
+  app.error.number: "{field}: inserisci un numero intero da {min} a {max}."
+  app.error.amount: "{field}: inserisci un numero."
   ask.no_tools: "Il tuo ruolo non può usare nessuno strumento, quindi non c'è nulla da cui rispondere."
   ask.max_steps: "Nessuna risposta dopo {steps} passaggi. Prova con una domanda più precisa."
   ask.no_answer: "Il modello non ha dato una risposta utilizzabile. Riprova, o usa altre parole."
@@ -87,6 +154,7 @@ texts:
   error.key: "Questa chiave non è valida. Controllala o chiedi a chi gestisce Mela Company Desk."
   error.path: "A questo indirizzo non c'è nulla."
   error.missing: "Non esiste un pulsante o uno strumento con questo nome."
+  error.company: "Questa azienda non c'è più. Cercala di nuovo."
   error.no_model: >-
     Qui non è configurato alcun modello di IA. Gli elenchi e gli strumenti funzionano anche senza.
   error.method: "Questo indirizzo non accetta questo tipo di richiesta."
@@ -124,3 +192,9 @@ texts:
     Alcune di queste fatture sono state pagate anche in un'altra valuta. Quel pagamento
     qui non è detratto.
   note.no_payments: "Non risultano pagamenti registrati, quindi non si sa se una fattura è pagata."
+  value.invoice: "Fattura"
+  value.credit_note: "Nota di credito"
+  value.received: "Ricevuta"
+  value.issued: "Emessa"
+  value.purchase: "Acquisto"
+  value.sales: "Vendita"

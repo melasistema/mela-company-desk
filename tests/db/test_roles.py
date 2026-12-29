@@ -39,6 +39,8 @@ def rows(db):
     ("audit_writer", CALL),
     ("audit_writer", QUESTION),
     ("audit_writer", RUN),
+    ("audit_writer", "SELECT connector, status, finished_at FROM audit.sync_runs"),
+    ("audit_writer", "SELECT status, finished_at FROM audit.load_runs"),
 ])
 def test_may(db, role, statement):
     with db.connect(role) as conn:
@@ -64,6 +66,8 @@ def test_may(db, role, statement):
     ("audit_writer", "DELETE FROM audit.tool_calls"),
     ("audit_writer", "SELECT * FROM audit.questions"),
     ("tool_reader", "SELECT * FROM audit.questions"),
+    ("audit_writer", "SELECT error FROM audit.sync_runs"),
+    ("audit_writer", "SELECT problems FROM audit.load_runs"),
     ("audit_writer", "DELETE FROM audit.sync_runs"),
     ("audit_writer", "UPDATE audit.sync_runs SET connector = 'other'"),
     ("audit_writer", "SELECT * FROM core.companies"),

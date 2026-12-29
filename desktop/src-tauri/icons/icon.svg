@@ -1,0 +1,17 @@
+<!-- The source of every icon here. After a change: cargo tauri icon icons/icon.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#23683a"/>
+  <g fill="#ffffff">
+    <path d="M512 392
+             C470 352 412 340 362 356
+             C290 380 254 452 262 540
+             C272 656 344 782 426 790
+             C460 793 482 772 512 772
+             C542 772 564 793 598 790
+             C680 782 752 656 762 540
+             C770 452 734 380 662 356
+             C612 340 554 352 512 392 Z"/>
+    <path d="M548 306 C566 238 630 204 710 212 C698 282 632 324 548 306 Z"/>
+  </g>
+  <path d="M512 400 C512 340 500 282 462 236" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round"/>
+</svg>

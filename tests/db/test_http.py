@@ -156,6 +156,75 @@ def test_no_record_no_result(own, config):
     error(client_of(own, config).post("/desk/all_customers"), 503, "database")
 
 
+def test_who_a_company_is_and_where_it_is_known(client, demo):
+    [(id, name, vat)] = sql(demo, """
+        SELECT company_id, company, vat_id FROM core.v_companies
+        WHERE company_id = (SELECT company_id FROM core.company_source_ids
+                            WHERE entity = 'companies' AND source_id = 'V001')""")
+    found = client(CLERK).get(f"/companies/{id}")
+    card = found.json()
+    assert (card["company"], card["vat_id"], card["is_supplier"]) == (name, vat, True)
+    known = sql(demo, "SELECT source, array_agg(DISTINCT source_id ORDER BY source_id) "
+                      "FROM core.company_source_ids WHERE company_id = %s "
+                      "GROUP BY 1 ORDER BY 1", id)
+    assert [(s["name"], s["ids"]) for s in card["systems"]] == known
+    assert sql(demo, "SELECT tool_name, arguments, ok FROM audit.tool_calls WHERE request_id = %s",
+               found.headers["x-request-id"]) == [
+        ("find_company", {"$desk": {"company": id}}, True)]
+
+
+@pytest.mark.parametrize("id", [0, -1, 999_999, 10 ** 30])
+def test_a_company_that_is_not_there(client, id):
+    found = error(client().get(f"/companies/{id}?lang=it"), 404, "company")
+    assert found["message"].startswith("Questa azienda non c'è più.")
+
+
+def test_company_pages_are_for_whoever_may_find_a_company(demo, config):
+    tools = config.roles.tools | {"staff": ["latest_invoices"]}
+    roles = config.roles.model_copy(update={"tools": tools})
+    clerk = client_of(demo, dataclasses.replace(config, roles=roles), CLERK)
+    assert clerk.get("/desk").json()["companies"] is False
+    texts = [error(clerk.get(f"/companies/{id}"), 404, "missing")["message"] for id in (1, 999_999)]
+    assert texts[0] == texts[1]
+
+
+def test_how_fresh_the_data_is(own, config):
+    def run(connector, status, at, table="sync_runs"):
+        columns = "run_id, connector, entity, full_sync, " if connector else ""
+        values = "'r', %(connector)s, 'invoices', false, " if connector else ""
+        with own.connect() as conn:
+            conn.execute(f"INSERT INTO audit.{table} ({columns} status, finished_at) VALUES "
+                         f"({values} %(status)s, %(at)s)",
+                         {"connector": connector, "status": status, "at": at})
+
+    def sources():
+        found = client_of(own, config, CLERK).get("/sources").json()
+        return {s.pop("name"): s for s in found["sources"]}, found["load"]
+    enabled = [name for name, c in config.connectors.items() if c.enabled]
+    never = {"status": "never", "synced_at": None, "stale": False}
+    assert sources() == ({name: never for name in enabled}, {"status": "never", "loaded_at": None})
+
+    erp, sdi = enabled[:2]
+    run(erp, "ok", "2026-07-01T08:00:00Z")
+    run(erp, "failed", "2026-07-02T08:00:00Z")
+    run(erp, "running", None)
+    run(sdi, "ok", "now")
+    run(None, "ok", "2026-07-01T08:01:00Z", "load_runs")
+    run(None, "failed", "now", "load_runs")
+    found, load = sources()
+    # The time is the company's, two hours ahead of UTC in July.
+    assert found[erp] == {
+        "status": "failed", "synced_at": "2026-07-01T10:00:00+02:00", "stale": True}
+    assert (found[sdi]["status"], found[sdi]["stale"]) == ("ok", False)
+    assert load == {"status": "failed", "loaded_at": "2026-07-01T10:01:00+02:00"}
+
+
+def test_a_database_without_the_new_right_is_outdated(own, config):
+    with own.connect() as conn:
+        conn.execute("REVOKE SELECT (connector) ON audit.sync_runs FROM audit_writer")
+    error(client_of(own, config).get("/sources"), 503, "outdated")
+
+
 def test_a_question(client, demo):
     acciai = ids(demo)["V001"]
 

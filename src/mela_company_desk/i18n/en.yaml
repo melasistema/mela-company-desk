@@ -67,6 +67,68 @@ columns:                    # headings of the lists that people see
   days_61_90: 61 to 90 days
   days_over_90: Over 90 days
 texts:
+  app.connect: "Connect"
+  app.connect_title: "Connect to your company"
+  app.server: "Server address"
+  app.server_hint: "The address you were given, such as desk.example.com"
+  app.key: "Key"
+  app.key_hint: "It stays in this computer's keychain."
+  app.key_show: "Show the key"
+  app.key_keep: "Leave this empty to keep the key you have."
+  app.roles: "as {roles}"
+  app.search: "Search a company or an action"
+  app.search_actions: "Search an action"
+  app.search_company: "Name or VAT number"
+  app.actions: "Actions"
+  app.companies: "Companies"
+  app.favourites: "Favourites"
+  app.pin: "Add to favourites"
+  app.unpin: "Remove from favourites"
+  app.back: "Back"
+  app.home: "Start page"
+  app.settings: "Settings"
+  app.language: "Language"
+  app.language_system: "As on this computer"
+  app.disconnect: "Disconnect this computer"
+  app.disconnect_hint: "Removes the key from the keychain. To connect again you need the key."
+  app.export: "Export CSV"
+  app.saved: "Saved as {file}"
+  app.again: "Try again"
+  app.loading: "Loading…"
+  app.empty: "Nothing here."
+  app.no_buttons: >-
+    There are no buttons for your role yet. Ask whoever manages Mela Company Desk.
+  app.previous: "Previous"
+  app.next: "Next"
+  app.all_companies: "All companies"
+  app.pick_company: "Choose a company to see the list."
+  app.clear: "Clear"
+  app.lists: "Lists"
+  app.data_from: "Data from"
+  app.never_synced: "{source}: not synced yet"
+  app.sync_failed: "{source}: the last sync failed, so this is the data of {time}"
+  app.sync_failed_first: "{source}: the sync failed, so there is no data from it"
+  app.load_failed: "The last sync could not be put together, so this is the data of {time}"
+  app.load_failed_first: "The data of the last sync could not be put together"
+  app.error.address: "This is not an address. It should look like desk.example.com."
+  app.error.insecure: >-
+    This address starts with http://, so the key and your figures could be read on the way. Use
+    https://.
+  app.error.unreachable: "{address} does not respond. Check the address, and that you are online."
+  app.error.certificate: >-
+    The certificate of {address} is not valid, so nothing was sent. Ask whoever manages it.
+  app.error.timeout: "{address} takes too long to respond. Try again."
+  app.error.answer: "There is something else at {address}, and not Mela Company Desk ({status})."
+  app.error.version: >-
+    This app (version {app}) and the server do not fit together. One of the two needs an update.
+  app.error.key_needed: "Enter the key."
+  app.error.key_characters: "This is not a key: it has characters that no key has."
+  app.error.key_several: "Enter one key on its own, without commas and without API_KEYS=."
+  app.error.key_id: "This is the short id of a key, not the key itself. The key is the longer one."
+  app.error.keychain: "This computer's keychain cannot be used: {reason}"
+  app.error.save: "This cannot be saved: {reason}"
+  app.error.number: "{field}: enter a whole number from {min} to {max}."
+  app.error.amount: "{field}: enter a number."
   ask.no_tools: "Your role may not use any tool, so there is nothing to answer from."
   ask.max_steps: "No answer after {steps} steps. Try a narrower question."
   ask.no_answer: "The model gave no usable answer. Try again, or ask in other words."
@@ -84,6 +146,7 @@ texts:
   error.key: "This key is not valid. Check it, or ask whoever manages Mela Company Desk."
   error.path: "There is nothing at this address."
   error.missing: "There is no button or tool with this name."
+  error.company: "This company is no longer there. Search for it again."
   error.no_model: "No AI model is set up here. The lists and the tools work without one."
   error.method: "This address does not take this kind of request."
   error.too_large: "The request is too large."
@@ -116,3 +179,9 @@ texts:
     Some of these invoices were also paid in another currency. That payment is not
     deducted here.
   note.no_payments: "No payments are on record, so whether an invoice is paid is not known."
+  value.invoice: "Invoice"
+  value.credit_note: "Credit note"
+  value.received: "Received"
+  value.issued: "Issued"
+  value.purchase: "Purchase"
+  value.sales: "Sales"

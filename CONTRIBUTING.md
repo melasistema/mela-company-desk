@@ -251,6 +251,8 @@ curl -H "X-API-Key: $KEY" http://localhost:8080/desk/supplier_invoices_to_pay \
 | `GET /desk` | the buttons, by department |
 | `POST /desk/{button}` | one page of a list: `arguments`, `sort` and `page` are optional |
 | `POST /desk/{button}/export` | the whole list as CSV; the same, without `page` |
+| `GET /companies/{company_id}` | one company, the systems that know it, and the buttons of its page |
+| `GET /sources` | when each source was last read, and whether that failed |
 | `GET /tools`, `POST /tools/{name}/invoke` | the tools; one tool, with its arguments as the body |
 | `POST /chat` | the answer to `{"question": "..."}`, if there is a model |
 | `GET /openapi.json` | all this, for programs |
@@ -265,14 +267,52 @@ curl -H "X-API-Key: $KEY" http://localhost:8080/desk/supplier_invoices_to_pay \
 - `max_concurrent_chats` in `llm.yaml` says how many questions a model works on at once. The next
   one gets a 429.
 
+Whoever may use the tool `find_company` may see the page of any company. The lists on it follow the
+roles as everywhere.
+
 It listens on this machine only. For others, put a reverse proxy with TLS in front, or the key and
-the figures cross the network readable.
+the figures cross the network readable. With Caddy that is:
+
+```
+desk.example.com {
+    reverse_proxy localhost:8080
+}
+```
 
 The container gets the variables that `docker-compose.yml` names and not the rest of `.env`. The
 key of a model under another name has to be added there.
 
 **Without a model:** delete `llm.yaml`, and `provider` in `schedules.yaml`. Everything but `ask`,
 `eval` and `/chat` works.
+
+### The desktop app
+
+`desktop/` is a client of the HTTP API, in Tauri 2 with plain JavaScript. `make` lists the commands:
+
+```bash
+make desktop-dev      # runs it on this computer; needs Rust
+make desktop-test     # clippy and the tests, in Docker
+make desktop-linux    # a .deb in desktop/dist, in Docker, for the processor of this computer
+make desktop-app      # a package for this computer; needs Rust and tauri-cli
+```
+
+It asks for the address of the server, `localhost:8080` here, and one key of `API_KEYS`: the key
+itself, not its id. The key goes into the keychain of the computer. After a rebuild macOS may ask
+whether the app may read it, since an unsigned app is a new one each time.
+
+- **Rust does the work, and the page draws it.** Requests, texts and the format of figures are in
+  `src-tauri/src/`, with their tests. The page never gets the key.
+- **Figures stay text.** Only their marks change, and they never become floating-point numbers.
+- **The page uses `textContent`, never `innerHTML`,** for all it shows.
+- **The texts are those of `src/mela_company_desk/i18n/`,** built into the app. A new language file
+  is in the app at the next build.
+- **`http://` works for this computer only.** Any other address needs `https://`, with a certificate
+  that the computer trusts.
+- **The icons** come from `desktop/src-tauri/icons/icon.svg`.
+
+The Desktop workflow on GitHub packages the app for macOS, Windows and Linux when a change to it is
+pushed, and keeps the packages for two weeks. They are not signed yet, so macOS and Windows warn before the
+first start. On macOS it is allowed under System Settings, Privacy & Security.
 
 ### Starters
 
@@ -349,8 +389,9 @@ else, and CI runs the same script over a pull request. The scopes:
 
 ## Releases
 
-A release is a tag. Bump the version in `pyproject.toml` and
-`src/mela_company_desk/__init__.py`, head the CHANGELOG section with it in your
+A release is a tag. Bump the version in `pyproject.toml`,
+`src/mela_company_desk/__init__.py`, and `Cargo.toml` and `Cargo.lock` in
+`desktop/src-tauri/`, head the CHANGELOG section with it in your
 own words, then:
 
 ```bash

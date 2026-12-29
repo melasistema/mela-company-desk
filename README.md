@@ -11,6 +11,10 @@ documents, with an AI model of its choosing, local or hosted.
 
 > **Status: in development.** Nothing is released yet.
 
+![The desktop app: one button for each list a department needs, by department](docs/desk.png)
+
+![A list in the app: the unpaid customer invoices, with their total and an export](docs/list.png)
+
 ---
 
 ## What it will do
@@ -26,6 +30,10 @@ buttons: unpaid invoices, all customers, open orders, customers that only the CR
 knows. They cross the data of every system, need no AI and open in a moment, whole,
 with their totals, and go to a spreadsheet when needed. Which buttons there are, and
 for whom, is set in config files.
+
+**One window instead of three logins.** A desktop app for macOS, Windows and Linux
+shows those buttons, and a page for each company with all that your systems know about
+it. One search field finds a company or a list. It always says how old the data is.
 
 **Never make up a number.** The AI model chooses which question to ask the
 data and writes the sentence; every figure comes from fixed queries, and every
@@ -76,7 +84,8 @@ use which tool.
   sent to that provider.
 - **Documents** in pgvector with hybrid search, and roles enforced in the
   database query itself.
-- **A desktop app** in Tauri, and an HTTP API and CLI.
+- **A desktop app** in Tauri, about 3 MB to download, and an HTTP API and CLI. The app
+  keeps no company data, and its key stays in the keychain of the computer.
 - **Open to your other systems.** An intranet page or a script gets the same lists
   over HTTP, with a key of its own that says what it may see. The server behind it
   holds no password that could change the data.

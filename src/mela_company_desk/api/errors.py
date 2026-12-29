@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException
 
 from .. import i18n
 from ..config.errors import format_path
+from ..connectors.status import OutOfDate
 from ..db.settings import DatabaseError
 from ..tools.registry import Caller
 
@@ -27,6 +28,7 @@ STATUS = {
     "key": 401,
     "path": 404,
     "missing": 404,
+    "company": 404,
     "no_model": 404,
     "method": 405,
     "too_large": 413,
@@ -84,7 +86,8 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(DatabaseError)
     def database(request: Request, e: DatabaseError) -> JSONResponse:
         log.error("%s %s", request.state.caller.request_id, e)
-        return response(request.state.caller, "database")
+        return response(request.state.caller,
+                        "outdated" if isinstance(e, OutOfDate) else "database")
 
     @app.exception_handler(Exception)
     def failed(request: Request, e: Exception) -> JSONResponse:

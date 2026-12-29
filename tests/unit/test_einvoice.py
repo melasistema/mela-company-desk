@@ -47,10 +47,10 @@ def fattura(*bodies, seller=THEM, buyer=US, root="p:FatturaElettronica",
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <{root} versione="FPR12" xmlns:p="urn:x"><FatturaElettronicaHeader>
 <CedentePrestatore><DatiAnagrafici>{seller}<Anagrafica>{who}</Anagrafica></DatiAnagrafici>
-<Sede><Comune>Laives</Comune><Nazione>IT</Nazione></Sede></CedentePrestatore>
+<Sede><Comune>Cremona</Comune><Nazione>IT</Nazione></Sede></CedentePrestatore>
 <CessionarioCommittente><DatiAnagrafici>{buyer}<Anagrafica>
 <Denominazione>Test Buyer S.r.l.</Denominazione></Anagrafica></DatiAnagrafici>
-<Sede><Comune>Bolzano</Comune><Nazione>IT</Nazione></Sede></CessionarioCommittente>
+<Sede><Comune>Lodi</Comune><Nazione>IT</Nazione></Sede></CessionarioCommittente>
 </FatturaElettronicaHeader>{"".join(bodies or [body()])}</{root}>"""
 
 
@@ -77,7 +77,7 @@ def test_fatturapa(tmp_path):
     assert company.source_id == "IT00000000001"
     assert dict(company.values) == {
         "name": "Test Supply S.r.l.", "vat_id": "IT00000000001", "tax_id": None,
-        "iban": "IT00X0000000000000000000001", "country": "IT", "city": "Laives",
+        "iban": "IT00X0000000000000000000001", "country": "IT", "city": "Cremona",
         "email": None, "phone": None}
     assert invoice.source_id == "IT00000000001|1/26|2026-12-01"
     assert dict(invoice.values) == {

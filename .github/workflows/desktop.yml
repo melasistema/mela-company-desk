@@ -1,0 +1,95 @@
+name: Desktop
+
+# Tests the desktop app and packages it for the three systems. The packages are
+# kept with the run for two weeks, to try them. They are not signed yet, so
+# macOS and Windows warn before the first start.
+#
+# It only runs when something that ends up in the app has changed. The language
+# files belong to it: the app embeds them.
+
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - "src/mela_company_desk/i18n/**"
+      - ".github/workflows/desktop.yml"
+      - "Makefile"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lint and test
+        run: make desktop-test
+
+      - name: Package
+        run: make desktop-linux
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64
+          path: desktop/dist/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # One app for Apple Silicon and Intel.
+          - name: macOS
+            runs-on: macos-latest
+            artifact: macos-universal
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            build: --target universal-apple-darwin
+            path: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - name: Windows
+            runs-on: windows-latest
+            artifact: windows-x64
+            targets: x86_64-pc-windows-msvc
+            build: ""
+            path: desktop/src-tauri/target/release/bundle/nsis/*.exe
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop/src-tauri
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust
+        run: |
+          rustup toolchain install 1.100 --profile minimal
+          rustup default 1.100
+          rustup target add ${{ matrix.targets }}
+
+      - name: Test
+        run: cargo test --locked
+
+      # The npm package is the same tool, already compiled.
+      - name: Package
+        run: npx --yes @tauri-apps/cli@2.13.1 build ${{ matrix.build }} -- --locked
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 14

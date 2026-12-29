@@ -1,0 +1,354 @@
+//! The commands of the page against a small server that answers as the real one does.
+
+use std::{collections::VecDeque, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
+
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
+
+use super::*;
+
+const KEY: &str = "a-key-that-nobody-else-has-0123456789";
+
+#[derive(Default)]
+struct Memory(Mutex<Option<String>>);
+
+impl Vault for Arc<Memory> {
+    fn read(&self) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+    fn write(&self, key: &str) -> Result<(), String> {
+        *self.0.lock().unwrap() = Some(key.into());
+        Ok(())
+    }
+    fn erase(&self) -> Result<(), String> {
+        *self.0.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+/// A server with fixed answers by path, which remembers what it was asked.
+struct Fake {
+    address: String,
+    asked: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl Fake {
+    async fn new(answers: &[(&str, u16, Value)]) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(VecDeque::new()));
+        let answers: Vec<_> =
+            answers.iter().map(|(path, status, body)| (path.to_string(), *status, body.clone())).collect();
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut got = Vec::new();
+                loop {
+                    let mut part = [0; 4096];
+                    let n = socket.read(&mut part).await.unwrap_or(0);
+                    got.extend(&part[..n]);
+                    let text = String::from_utf8_lossy(&got).to_string();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                        if n == 0 { break } else { continue }
+                    };
+                    let length = head.to_lowercase().lines()
+                        .find_map(|l| l.strip_prefix("content-length: ")?.parse().ok()).unwrap_or(0);
+                    if body.len() >= length || n == 0 {
+                        break;
+                    }
+                }
+                let text = String::from_utf8_lossy(&got).to_string();
+                let Some(path) = text.split(' ').nth(1).map(String::from) else { continue };
+                seen.lock().unwrap().push_back(text);
+                let (status, body) = answers.iter().find(|(p, ..)| *p == path)
+                    .map_or((404, json!({"error": {"code": "path", "message": "Nothing."}})),
+                            |(_, status, body)| (*status, body.clone()));
+                let body = match body { Value::String(raw) => raw, other => other.to_string() };
+                let _ = socket.write_all(format!(
+                    "HTTP/1.1 {status} X\r\nlocation: /elsewhere\r\ncontent-length: {}\r\n\
+                     connection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+            }
+        });
+        Self { address, asked }
+    }
+
+    fn last(&self) -> String {
+        self.asked.lock().unwrap().back().cloned().unwrap_or_default()
+    }
+
+    fn body(&self) -> Value {
+        serde_json::from_str(self.last().split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
+    fn count(&self) -> usize {
+        self.asked.lock().unwrap().len()
+    }
+}
+
+fn company_param(required: bool) -> Value {
+    json!({"name": "company", "type": "company", "title": "Company", "required": required})
+}
+
+fn answers() -> Vec<(&'static str, u16, Value)> {
+    let list = json!({"columns": [{"name": "net", "type": "number", "title": "Net"}],
+        "rows": [{"net": "1234.50"}], "count": 1, "page": 1, "pages": 1, "totals": []});
+    vec![
+        ("/me", 200, json!({"key_id": "ab", "roles": ["finance", "management"]})),
+        ("/info", 200, json!({"company": "Officina Demo", "version": "0.1.0"})),
+        ("/desk", 200, json!({"companies": true, "sections": [{"title": "Amministrazione", "buttons": [
+            {"name": "to_pay", "title": "Da pagare", "params": [
+                company_param(false),
+                {"name": "days", "type": "integer", "title": "Days", "required": false,
+                 "default": 30, "min": 0, "max": 3650},
+                {"name": "above", "type": "decimal", "title": "Above", "required": false},
+                {"name": "late", "type": "boolean", "title": "Late", "required": false,
+                 "default": true}]},
+            {"name": "attivita", "title": "Attività", "params": []}]}],
+            "company_page": [{"name": "about", "title": "About", "params": [company_param(true)]}]})),
+        ("/desk/to_pay", 200, list.clone()),
+        ("/desk/about", 200, list),
+        ("/desk/to_pay/export", 200, json!("\u{feff}Net\r\n1234.50\r\n")),
+        ("/desk/attivita", 503, json!({"error": {"code": "database", "message": "Later.",
+                                                 "request_id": "f00"}})),
+        ("/tools/find_company/invoke", 200, json!({"companies": [
+            {"company_id": 7, "company": "Test S.r.l.", "vat_id": null, "city": "Cremona"}]})),
+        ("/companies/7", 200, json!({"company_id": 7, "company": "Test S.r.l.", "vat_id": "IT1",
+            "tax_id": "IT1", "city": null, "is_supplier": true, "is_customer": true,
+            "systems": [{"name": "erp", "ids": ["V001", "V009"]}, {"name": "crm", "ids": ["A1"]}]})),
+        ("/sources", 200, json!({"load": {"status": "ok", "loaded_at": "2026-12-29T09:15:00+01:00"},
+            "sources": [
+                {"name": "erp", "status": "ok", "synced_at": "2026-12-29T09:12:33+01:00", "stale": false},
+                {"name": "crm", "status": "failed", "synced_at": "2026-12-27T09:12:33+01:00", "stale": true},
+                {"name": "sdi", "status": "failed", "synced_at": null, "stale": false},
+                {"name": "nas", "status": "never", "synced_at": null, "stale": false}]})),
+    ]
+}
+
+struct Try {
+    desk: Desk,
+    vault: Arc<Memory>,
+    file: PathBuf,
+}
+
+impl Drop for Try {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.file);
+    }
+}
+
+fn app() -> Try {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let file = std::env::temp_dir().join(format!(
+        "mela-desk-{}-{}.json", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let settings = Settings { language: "en".into(), ..Settings::default() };
+    settings.save(&file).unwrap();
+    let vault = Arc::new(Memory::default());
+    Try { desk: Desk::new(file.clone(), Box::new(vault.clone())), vault, file }
+}
+
+async fn connected() -> (Try, Fake) {
+    let (it, fake) = (app(), Fake::new(&answers()).await);
+    it.desk.call("connect", json!({"server": fake.address, "key": KEY})).await.unwrap();
+    (it, fake)
+}
+
+#[tokio::test]
+async fn the_first_start() {
+    let (it, fake) = (app(), Fake::new(&answers()).await);
+    let start = it.desk.call("start", json!({})).await.unwrap();
+    assert_eq!((&start["connected"], &start["language"]), (&json!(false), &json!("en")));
+    let home = it.desk.call("connect", json!({"server": format!(" {}/ ", fake.address),
+                                              "key": format!(" {KEY}\n")})).await.unwrap();
+    assert_eq!(home["company"], "Officina Demo");
+    assert_eq!(home["roles"], "as finance, management");
+    assert_eq!(home["sections"][0]["buttons"][0], json!({"name": "to_pay", "title": "Da pagare"}));
+    assert!(fake.last().to_lowercase().contains("accept-language: en"));
+    assert_eq!(it.desk.call("start", json!({})).await.unwrap()["connected"], true);
+}
+
+#[tokio::test]
+async fn the_key_reaches_the_keychain_and_nothing_else() {
+    let (it, fake) = connected().await;
+    assert_eq!(it.vault.0.lock().unwrap().as_deref(), Some(KEY));
+    assert!(fake.last().contains(KEY));
+    assert!(!std::fs::read_to_string(&it.file).unwrap().contains(KEY));
+    for command in ["start", "home", "sources"] {
+        let said = it.desk.call(command, json!({})).await.unwrap();
+        assert!(!said.to_string().contains(KEY), "{command}");
+    }
+    it.desk.call("disconnect", json!({})).await.unwrap();
+    assert_eq!(*it.vault.0.lock().unwrap(), None);
+    let asked = fake.count();
+    let failure = it.desk.call("home", json!({})).await.unwrap_err();
+    assert_eq!((failure.code.as_str(), fake.count()), ("app.error.key_needed", asked));
+}
+
+#[tokio::test]
+async fn a_kept_key_is_not_shown_to_another_server() {
+    let (it, _) = connected().await;
+    let other = Fake::new(&answers()).await;
+    let failure = it.desk.call("connect", json!({"server": other.address, "key": ""})).await.unwrap_err();
+    assert_eq!((failure.code.as_str(), other.count()), ("app.error.key_needed", 0));
+}
+
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    let (it, fake) = (app(), Fake::new(&[("/me", 302, json!(""))]).await);
+    let failure = it.desk.call("connect", json!({"server": fake.address, "key": KEY})).await.unwrap_err();
+    assert_eq!((failure.code.as_str(), fake.count()), ("app.error.answer", 1));
+}
+
+#[tokio::test]
+async fn what_goes_wrong_at_the_first_start_is_said_and_nothing_is_kept() {
+    let refused = json!({"error": {"code": "key", "message": "This key is not valid."}});
+    let wrong = Fake::new(&[("/me", 401, refused)]).await;
+    let older = Fake::new(&[("/me", 200, json!({"roles": []})), ("/info", 200, json!({"company": "X"})),
+                            ("/desk", 200, json!({"sections": [], "company_page": []}))]).await;
+    let page = Fake::new(&[("/me", 200, json!("<html>Welcome</html>"))]).await;
+    // Nobody listens there any more.
+    let gone = format!("http://{}", TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap());
+    for (server, key, code) in [
+        (wrong.address.as_str(), KEY, "key"),
+        (&older.address, KEY, "app.error.version"),
+        (&page.address, KEY, "app.error.answer"),
+        (&gone, KEY, "app.error.unreachable"),
+        ("http://desk.example.com", KEY, "app.error.insecure"),
+        ("not an address", KEY, "app.error.address"),
+        (&wrong.address, "", "app.error.key_needed"),
+        (&wrong.address, "a key\u{e9}", "app.error.key_characters"),
+        (&wrong.address, "0123456789abcdef0123,fedcba98765432100123", "app.error.key_several"),
+        (&wrong.address, "API_KEYS=0123456789abcdef0123", "app.error.key_several"),
+        (&wrong.address, "0123456789ab", "app.error.key_id"),
+    ] {
+        let it = app();
+        let failure = it.desk.call("connect", json!({"server": server, "key": key})).await.unwrap_err();
+        assert_eq!(failure.code, code);
+        assert!(failure.message.len() > 10 && !failure.message.contains('{'), "{}", failure.message);
+        assert_eq!(*it.vault.0.lock().unwrap(), None);
+        assert_eq!(Settings::load(&it.file).server, "");
+    }
+}
+
+#[tokio::test]
+async fn a_list_is_asked_with_what_was_typed_or_the_default() {
+    let (it, fake) = connected().await;
+    let found = it.desk.call("list", json!({"name": "to_pay", "arguments": {}})).await.unwrap();
+    assert_eq!(fake.body(), json!({"arguments": {"days": 30, "late": true}, "page": 1}));
+    assert_eq!(found["table"]["rows"][0]["cells"][0], "1,234.50");
+    assert_eq!(found["fields"][1]["value"], "30");
+
+    it.desk.call("language", json!({"code": "it"})).await.unwrap();
+    let asked = json!({"name": "to_pay", "page": 2, "sort": {"column": "net", "descending": true},
+        "arguments": {"company": 7, "days": " 1.200 ", "above": "1.000,5", "late": false}});
+    let found = it.desk.call("list", asked.clone()).await.unwrap();
+    assert_eq!(fake.body(), json!({
+        "arguments": {"company": 7, "days": 1200, "above": "1000.5", "late": false},
+        "page": 2, "sort": {"column": "net", "descending": true}}));
+    assert!(fake.last().to_lowercase().contains("accept-language: it"));
+    assert_eq!((&found["fields"][1]["value"], &found["fields"][2]["value"]),
+               (&json!("1.200"), &json!("1.000,5")));
+
+    let (name, csv) = it.desk.export(asked).await.unwrap();
+    assert_eq!((name.as_str(), String::from_utf8(csv).unwrap().as_str()),
+               ("Da pagare.csv", "\u{feff}Net\r\n1234.50\r\n"));
+    assert_eq!(fake.body().get("page"), None);
+
+    // An emptied field is the default again.
+    it.desk.call("list", json!({"name": "to_pay", "arguments": {"days": "", "company": ""}})).await.unwrap();
+    assert_eq!(fake.body()["arguments"], json!({"days": 30, "late": true}));
+}
+
+#[tokio::test]
+async fn a_wrong_entry_is_said_before_the_server_is_asked() {
+    let (it, fake) = connected().await;
+    let asked = fake.count();
+    for (name, typed) in [("days", "many"), ("days", "9999"), ("days", "1.5"), ("above", "lots")] {
+        let given = json!({"name": "to_pay", "arguments": {name: typed}});
+        let failure = it.desk.call("list", given).await.unwrap_err();
+        assert!(failure.message.to_lowercase().starts_with(name), "{}", failure.message);
+    }
+    assert_eq!(fake.count(), asked);
+    let failure = it.desk.call("list", json!({"name": "../me"})).await.unwrap_err();
+    assert_eq!((failure.code.as_str(), fake.count()), ("error.missing", asked));
+}
+
+#[tokio::test]
+async fn a_list_about_a_company_waits_for_one() {
+    let (it, fake) = connected().await;
+    let asked = fake.count();
+    let found = it.desk.call("list", json!({"name": "about"})).await.unwrap();
+    assert_eq!((&found["waits"], fake.count()), (&json!(true), asked));
+    let found = it.desk.call("list", json!({"name": "about", "company": 7})).await.unwrap();
+    assert_eq!(fake.body()["arguments"], json!({"company": 7}));
+    assert_eq!(found["fields"], json!([]));
+}
+
+#[tokio::test]
+async fn an_error_of_the_server_is_passed_on() {
+    let (it, _) = connected().await;
+    let failure = it.desk.call("list", json!({"name": "attivita"})).await.unwrap_err();
+    assert_eq!((failure.message.as_str(), failure.request_id.as_deref()), ("Later.", Some("f00")));
+}
+
+#[tokio::test]
+async fn the_search() {
+    let (it, fake) = connected().await;
+    let titles = |found: Value| found.as_array().unwrap().iter()
+        .map(|one| text(&one["title"])).collect::<Vec<_>>();
+    for (typed, wanted) in [("ATTIVITA", vec!["Attività"]), ("pag amm", vec!["Da pagare"]),
+                            ("amministrazione", vec!["Da pagare", "Attività"]), (" ", vec![]),
+                            ("about", vec![])] {
+        assert_eq!(titles(it.desk.call("actions", json!({"text": typed})).await.unwrap()), wanted);
+    }
+    let asked = fake.count();
+    assert_eq!(it.desk.call("companies", json!({"text": "t"})).await.unwrap(), json!([]));
+    assert_eq!(fake.count(), asked);
+    assert_eq!(it.desk.call("companies", json!({"text": "test"})).await.unwrap(),
+               json!([{"id": 7, "title": "Test S.r.l.", "detail": "Cremona"}]));
+}
+
+#[tokio::test]
+async fn the_page_of_a_company() {
+    let (it, _) = connected().await;
+    let found = it.desk.call("company", json!({"id": 7})).await.unwrap();
+    assert_eq!((&found["title"], &found["kinds"]),
+               (&json!("Test S.r.l."), &json!("Supplier · Customer")));
+    // The tax code is the same number, and there is no city.
+    assert_eq!(found["facts"], json!([{"title": "VAT number", "value": "IT1"}]));
+    assert_eq!(found["systems"][0], json!({"name": "erp", "ids": "V001, V009"}));
+    assert_eq!(found["lists"], json!([{"name": "about", "title": "About"}]));
+}
+
+#[tokio::test]
+async fn old_data_is_said_to_be_old() {
+    let (it, _) = connected().await;
+    let found = it.desk.call("sources", json!({})).await.unwrap();
+    assert_eq!(found["fine"], json!([{"source": "erp", "time": "2026-12-29 09:12", "stale": false}]));
+    let lines: Vec<(bool, String)> = found["lines"].as_array().unwrap().iter()
+        .map(|line| (line["warn"] == true, text(&line["text"]))).collect();
+    assert_eq!(lines, [
+        (true, "crm: the last sync failed, so this is the data of 2026-12-27 09:12".into()),
+        (true, "sdi: the sync failed, so there is no data from it".into()),
+        (false, "nas: not synced yet".into())]);
+}
+
+#[tokio::test]
+async fn favourites_are_kept() {
+    let (it, _) = connected().await;
+    for (name, on) in [("to_pay", true), ("attivita", true), ("to_pay", true), ("attivita", false)] {
+        it.desk.call("pin", json!({"name": name, "on": on})).await.unwrap();
+    }
+    assert_eq!(it.desk.call("home", json!({})).await.unwrap()["favourites"], json!(["to_pay"]));
+    assert_eq!(Settings::load(&it.file).favourites, ["to_pay"]);
+}
+
+#[test]
+fn a_file_name_is_one_on_every_system() {
+    assert_eq!(file_name("Da pagare: 1/2 \"oggi\""), "Da pagare- 1-2 -oggi-.csv");
+    assert_eq!(file_name("../../etc"), "-..-etc.csv");
+}
+
+#[test]
+fn the_app_has_the_version_of_the_server() {
+    let project = include_str!("../../../pyproject.toml");
+    assert!(project.contains(&format!("\nversion = \"{}\"\n", env!("CARGO_PKG_VERSION"))));
+}
