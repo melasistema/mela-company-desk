@@ -1,0 +1,130 @@
+"""Runs every connector when it is due, one after the other, and then one load.
+
+It keeps no state of its own: what is due follows from the runs in the audit, those started by
+hand included. So it can be stopped and started at any time.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any, NoReturn
+
+import psycopg
+
+from .config.connectors import ConnectorBase
+from .config.loader import Config
+from .connectors.base import Setting
+from .connectors.sync import Result, sync
+from .db.settings import Database, DatabaseError
+from .identity.load import Loaded, check, load
+from .timetable import due
+
+#: What it connects as.
+ROLES = ("staging_writer", "core_writer", "audit_writer")
+#: The pause after trouble with our own database, or when somebody else syncs the same source.
+_PAUSE = timedelta(minutes=1)
+#: The longest sleep, so that a computer that was asleep notices the time again.
+_NAP = 30.0
+#: More failures in a row than the retries say nothing new.
+_TRIES = 10
+
+
+@dataclass(frozen=True)
+class Next:
+    connector: str
+    when: datetime
+    full: bool
+
+
+@dataclass
+class Scheduler:
+    db: Database
+    config: Config
+    #: Called with a finished sync, a finished load, or a message about trouble.
+    report: Callable[[Result | Loaded | str], None]
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    sleep: Callable[[float], None] = time.sleep
+    #: Connector → not before this time.
+    _paused: dict[str, datetime] = field(default_factory=dict)
+    #: Something was read that no load has seen. True at first: nobody knows how it was left.
+    _to_load: bool = True
+    _trouble: str = ""
+
+    @property
+    def connectors(self) -> list[ConnectorBase]:
+        return [c for c in self.config.connectors.values()
+                if c.enabled and (c.schedule or c.full)]
+
+    def upcoming(self, now: datetime) -> list[Next]:
+        """The next run of each connector, the earliest first."""
+        found = []
+        with self.db.connect("staging_writer") as conn:
+            for connector in self.connectors:
+                times = []
+                if connector.full:
+                    times.append((due(connector.full, _tries(conn, connector.name, full=True),
+                                      self.config.zone, now), 0))
+                if connector.schedule:
+                    times.append((due(connector.schedule, _tries(conn, connector.name),
+                                      self.config.zone, now), 1))
+                # Of two at the same time, the full one also does the work of the other.
+                when, _ = min(times)
+                full = any(at <= max(when, now) and not kind for at, kind in times)
+                when = max(when, self._paused.get(connector.name, when))
+                found.append(Next(connector.name, when, full))
+        return sorted(found, key=lambda n: (n.when, n.connector))
+
+    def forever(self) -> NoReturn:
+        while True:
+            self.sleep(self.step())
+
+    def step(self) -> float:
+        """Runs what is due. Returns the seconds until there may be something again."""
+        try:
+            now = self.clock()
+            waiting = [n for n in self.upcoming(now) if n.when <= now]
+            if waiting:
+                check(self.db)
+                self._run(waiting)
+            self._trouble = ""
+            if self._paused:
+                self._paused = {n: t for n, t in self._paused.items() if t > self.clock()}
+            now = self.clock()
+            following = self.upcoming(now)
+            left = (following[0].when - now).total_seconds() if following else _NAP
+        except (DatabaseError, psycopg.Error) as e:
+            # Such as a database that restarts. The same trouble is told once.
+            message = str(e) if isinstance(e, DatabaseError) else (
+                f"the database refused ({type(e).__name__})")
+            if message != self._trouble:
+                self.report(message)
+            self._trouble = message
+            return _PAUSE.total_seconds()
+        return min(max(left, 0), _NAP)
+
+    def _run(self, waiting: list[Next]) -> None:
+        assert self.config.company is not None
+        for item in waiting:
+            result = sync(self.db, self.config.connectors[item.connector],
+                          Setting(self.config.company, self.config.dir), item.full)
+            self.report(result)
+            if not result.recorded:
+                self._paused[item.connector] = self.clock() + _PAUSE
+            self._to_load |= any(counts.changed for counts in result.counts.values())
+        if self._to_load:
+            loaded = load(self.db, self.config)
+            self._to_load = False
+            self.report(loaded)
+
+
+def _tries(conn: psycopg.Connection[Any], connector: str,
+           full: bool = False) -> list[tuple[datetime, bool]]:
+    """The latest runs. One that says it is running counts as failed: the lock says whether it
+    really is."""
+    return [(start, ok) for start, ok in conn.execute(
+        "SELECT min(started_at), bool_and(status = 'ok') FROM audit.sync_runs "
+        "WHERE connector = %s AND (full_sync OR NOT %s) GROUP BY run_id "
+        "ORDER BY 1 DESC LIMIT %s", (connector, full, _TRIES))]

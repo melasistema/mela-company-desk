@@ -50,8 +50,10 @@ CASES = [
      "entities.companies.fields.vat_id", "has no `transform`"),
     (ERP, (*COMPANIES, "fields", "vat_id", {"from": ["a", "b"]}),
      "entities.companies.fields.vat_id", "only a reference"),
-    (ERP, (*COMPANIES, "fields", "vat_id", {"sum": "a"}),
-     "entities.companies.fields.vat_id", "only an amount"),
+    (ERP, (*COMPANIES, "fields", "vat_id", {"sum": "a"}), "entities.companies",
+     "do not go together"),
+    (ERP, ("entities", "purchase_orders", "fields", "company", {"sum": "a"}),
+     "entities.purchase_orders.fields.company", "only an amount"),
     (CSV, ("entities", "contacts", "file", "../c.csv"), "entities.contacts.file", "not a path"),
     (CSV, ("entities", "contacts", "watermark", "x"), "entities.contacts.watermark",
      "unknown key"),
@@ -98,6 +100,16 @@ CASES = [
     (CRM, ("pagination", "size", DELETE), "pagination", "go together"),
     (CRM, ("pagination", {"type": "cursor", "param": "c"}), "pagination.next", "required"),
     (CRM, ("pagination", {"type": "offset"}), "pagination", "unknown `type`"),
+    (CRM, ("entities", "accounts", "watermark", "at"), "entities.accounts", "go together"),
+    (CRM, ("entities", "accounts", "since_param", "since"), "entities.accounts", "go together"),
+    (CRM, ("entities", "accounts", "since_value", "now"), "entities.accounts", "{since} in it"),
+    (CRM, ("auth", {"type": "oauth2", "token_url": "https://a.example.com", "client_id": "x",
+                    "client_secret": "hunter2"}), "auth.client_secret", "${"),
+    (CRM, ("full", "sunday"), "full", "should look like"),
+    (ERP, ("entities", "purchase_orders", {
+        "query": "UPDATE orders SET d = d RETURNING *", "id": "no",
+        "fields": VALID[ERP]["entities"]["purchase_orders"]["fields"]}),
+     "entities.purchase_orders.query", "should be one SELECT"),
     (CRM, ("requests_per_second", 0), "requests_per_second", "greater than 0"),
     (CSV, ("format", "xls"), "format", 'did you mean "xlsx"?'),
     (CSV, ("delimiter", "-"), "delimiter", "should be"),
@@ -378,6 +390,14 @@ def test_the_same_kind_of_order_in_two_connectors_is_a_warning(folder):
         "file": "o.csv", "id": order["id"], "fields": order["fields"]})
     assert folder.errors() == []
     assert "erp has purchase_orders too" in folder.warnings()[0]
+
+
+def test_an_api_without_encryption_is_a_warning(folder):
+    folder.set(CRM, "base_url", "http://crm.example.com")
+    assert folder.errors() == []
+    assert "can be read on the way" in folder.warnings()[0]
+    folder.set(CRM, "base_url", "http://host.docker.internal:9000")
+    assert folder.warnings() == []
 
 
 def test_a_built_in_tool_can_be_switched_off_and_given_to_roles(folder):

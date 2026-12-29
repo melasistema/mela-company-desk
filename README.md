@@ -25,6 +25,11 @@ hold the documents. Connectors read each one — never write to it — into one
 model of the company, so the same questions work whatever the software
 underneath.
 
+**Always up to date, without anybody doing it.** Each system is read on its own
+schedule, such as every 15 minutes, and only for what changed. If a night's run
+fails, it is tried again, and the app says so when data is getting old. Once a
+week everything is read again, to find what was deleted.
+
 **Most answers are one click away.** Each department gets the lists it needs as
 buttons: unpaid invoices, all customers, open orders, customers that only the CRM
 knows. They cross the data of every system, need no AI and open in a moment, whole,
@@ -70,8 +75,8 @@ use which tool.
 
 ## How it is built
 
-- **Connectors, not integrations rewritten per client.** SQL databases, REST
-  APIs, CSV/XLSX exports, e-invoices (FatturaPA/SDI, Peppol UBL, XRechnung;
+- **Connectors, not integrations rewritten per client.** PostgreSQL databases, REST
+  and OData APIs, CSV/XLSX exports, e-invoices (FatturaPA/SDI, Peppol UBL, XRechnung;
   ZUGFeRD is planned) and file shares, each declared in YAML and read with read-only
   credentials.
 - **One canonical model** in PostgreSQL, with a master record per company and

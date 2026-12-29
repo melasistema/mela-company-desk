@@ -95,6 +95,43 @@ services:
       start_period: 30s
       start_interval: 2s
 
+  # Reads each source when its `schedule` says so, and loads what changed. After a change in the
+  # config folder: docker compose restart scheduler
+  #     docker compose logs -f scheduler
+  #     docker compose exec scheduler mela-company-desk schedule --list
+  scheduler:
+    image: mela-company-desk-app
+    build: .
+    restart: unless-stopped
+    init: true
+    command: ["mela-company-desk", "schedule"]
+    # The credentials of the sources can have any name, so it gets all of .env, except for what
+    # it has no use for: the owner's password, and the keys of the API.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MELA_CONFIG_DIR: /srv/config
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_PASSWORD: ""
+      API_KEYS: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - type: bind
+        source: ${MELA_CONFIG_DIR:-./config}
+        target: /srv/config
+        read_only: true
+        bind: { create_host_path: false }
+    read_only: true
+    cap_drop: [ALL]
+    # Time to take back a sync that is stopped halfway.
+    stop_grace_period: 30s
+
   # The only one that may write to the config folder. It runs once, when asked:
   #     mkdir -p config
   #     docker compose run --rm --user "$(id -u):$(id -g)" setup init --list

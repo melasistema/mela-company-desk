@@ -1,7 +1,8 @@
 """From a source's columns to the canonical fields."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -130,3 +131,22 @@ def test_rows_that_should_have_been_added_up():
     with pytest.raises(NotRead, match="disagree.*add its amounts up with `sum`"):
         mapper().row([ROW, {**ROW, "x": "11.00"}])
     assert mapper().row([ROW, ROW]).values["net"] == Decimal("10.00")
+
+
+@pytest.mark.parametrize(("cell", "transform", "expected"), [
+    # 1 February in Rome, as a program in UTC writes it, and half an hour earlier.
+    ("2026-01-31T23:00:00Z", None, "2026-02-01"), ("2026-01-31T22:30:00.000Z", None, "2026-01-31"),
+    ("2026-06-30 22:00:00+00:00", None, "2026-07-01"),
+    ("2026-01-31T23:00:00+0000", {"date": "%Y-%m-%dT%H:%M:%S%z"}, "2026-02-01"),
+    # Midnight was written for a day, wherever it was.
+    ("2026-02-01T00:00:00Z", None, "2026-02-01"), ("2026-02-01T00:00:00-08:00", None, "2026-02-01"),
+    # Without a zone, the day is the one that is there.
+    ("2026-01-31T23:00:00", None, "2026-01-31"), ("2026-01-31 23:59", None, "2026-01-31"),
+    (datetime(2026, 1, 31, 23, tzinfo=UTC), None, "2026-02-01"),
+    (datetime(2026, 1, 31, 23), None, "2026-01-31"),
+])
+def test_a_day_in_another_time_zone(cell, transform, expected):
+    source = {"from": "it", **({"transform": transform} if transform else {})}
+    reader = Mapper("invoices", EntityMapping.model_validate(
+        {"id": "id", "fields": {**NEEDED, "invoice_date": source}}), ZoneInfo("Europe/Rome"))
+    assert str(reader.row([{**ROW, "it": cell}]).values["invoice_date"]) == expected

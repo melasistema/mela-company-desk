@@ -6,18 +6,20 @@ invoices never arrive without their companies.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
+from typing import Any
 
 import psycopg
 
 from ..config.connectors import ConnectorBase
 from ..db.settings import Database, DatabaseError
 from . import staging
-from .base import Connector, NotRead, Setting, SourceError, StagingRow, Value, Watermark
+from .base import Connector, NotRead, RawRecord, Setting, SourceError, StagingRow, Watermark
 from .registry import connector as make
 from .staging import Placed, Rejected
 
@@ -37,8 +39,13 @@ class Result:
     rejected: list[Rejected] = field(default_factory=list)
     #: Why records were left out on purpose, and how many.
     skipped: Counter[str] = field(default_factory=Counter)
+    #: Entities with a rejected row that the next sync reads again, and from where. None: from
+    #: the start.
+    held: dict[str, Watermark | None] = field(default_factory=dict)
     #: Set if the run failed. Nothing was changed then.
     error: str | None = None
+    #: False if there was no run at all, because another one has the source.
+    recorded: bool = True
 
 
 def sync(db: Database, settings: ConnectorBase, setting: Setting, full: bool = False) -> Result:
@@ -76,6 +83,7 @@ class _Run:
             "SELECT pg_try_advisory_lock(hashtext('mela sync'), hashtext(%s))", (name,)).fetchone()
         if lock != (True,):
             self.result.error = "another sync of this connector is running"
+            self.result.recorded = False
             return
         self._close_crashed()
         try:
@@ -94,7 +102,7 @@ class _Run:
                     self.conn, name, self.id, self.full, rows, self.result.rejected)
             for entity, count in changed.items():
                 self.result.counts[entity].changed = count
-            self._finish(source.watermarks())
+            self._finish(self._next(source))
         except SourceError as e:
             self._fail(str(e))
         except BaseException as e:
@@ -108,22 +116,26 @@ class _Run:
 
     def _collect(self, source: Connector) -> dict[str, dict[str, Placed]]:
         rows: dict[str, dict[str, Placed]] = {entity: {} for entity in source.entities}
-        for record in source.extract(self._watermarks()):
+        since = self._watermarks(source.entities)
+        for record in source.extract(since):
             try:
                 found = source.map(record)
             except NotRead as e:
-                self._not_read(record.entity, record.origin, e)
+                self._not_read(record.entity, record.origin, e, record.mark)
                 continue
             for row in found:
                 self.result.counts[row.entity].read += 1
             # A record counts as a whole: the second version of an invoice must not leave some
             # of its lines behind on the first.
-            if not self._conflict(rows, found, record.origin):
+            if not self._conflict(rows, found, record):
                 for row in found:
-                    self._place(rows[row.entity], row, record.origin)
+                    self._place(rows[row.entity], Placed(row, record.origin, record.mark))
         self._drop_orphans(rows)
-        _credit_notes_positive(rows)
         for entity, counts in self.result.counts.items():
+            if entity in since:
+                continue  # a single new record, and that one rejected, is no reason to stop
+            if not counts.read and staging.has_rows(self.conn, self.settings.name, entity):
+                raise SourceError(f"{entity}: the source has none now, and had some before")
             if counts.rejected and not rows[entity]:
                 first = next(r for r in self.result.rejected if r.entity == entity)
                 raise SourceError(
@@ -131,30 +143,29 @@ class _Run:
         return rows
 
     def _conflict(self, rows: dict[str, dict[str, Placed]], found: Sequence[StagingRow],
-                  origin: str) -> bool:
+                  record: RawRecord) -> bool:
         for row in found:
             known = rows[row.entity].get(row.source_id)
             if known and known.row.rank == row.rank and known.row.values != row.values:
-                self._not_read(row.entity, origin, NotRead(
+                self._not_read(row.entity, record.origin, NotRead(
                     f"differs from another one with the same id ({known.origin}), "
-                    "which was kept", source_id=row.source_id), counted=True)
+                    "which was kept", source_id=row.source_id), record.mark, counted=True)
                 return True
         return False
 
-    def _place(self, rows: dict[str, Placed], row: StagingRow, origin: str) -> None:
-        known = rows.get(row.source_id)
+    def _place(self, rows: dict[str, Placed], new: Placed) -> None:
+        known = rows.get(new.row.source_id)
         if known is None:
-            rows[row.source_id] = Placed(row, origin)
+            rows[new.row.source_id] = new
             return
-        first = known.row
-        if row.values == first.values:
+        if new.row.values == known.row.values:
             return
-        newer, older = (row, first) if row.rank > first.rank else (first, row)
-        if newer.partial:
-            newer = replace(newer, values={
-                name: older.values.get(name) if value is None else value
-                for name, value in newer.values.items()})
-        rows[row.source_id] = Placed(newer, origin if newer.rank == row.rank else known.origin)
+        newer, older = (new, known) if new.row.rank > known.row.rank else (known, new)
+        if newer.row.partial:
+            newer = replace(newer, row=replace(newer.row, values={
+                name: older.row.values.get(name) if value is None else value
+                for name, value in newer.row.values.items()}))
+        rows[new.row.source_id] = newer
 
     def _drop_orphans(self, rows: dict[str, dict[str, Placed]]) -> None:
         """The lines and payments of a rejected invoice are rejected too. They would otherwise
@@ -166,9 +177,10 @@ class _Run:
                     del rows[entity][source_id]
                     self._not_read(entity, placed.origin, NotRead(
                         "its invoice was rejected", "invoice", source_id=source_id),
-                        counted=True)
+                        placed.mark, counted=True)
 
-    def _not_read(self, entity: str, origin: str, error: NotRead, counted: bool = False) -> None:
+    def _not_read(self, entity: str, origin: str, error: NotRead, mark: Any,
+                  counted: bool = False) -> None:
         counts = self.result.counts[entity]
         counts.read += not counted
         if error.skipped:
@@ -179,7 +191,7 @@ class _Run:
             if error.source_id:
                 self.refused.setdefault(entity, set()).add(error.source_id)
         # Skipped ones are kept as well, so that a full run does not take them for missing.
-        self.result.rejected.append(Rejected(entity, origin, error))
+        self.result.rejected.append(Rejected(entity, origin, error, mark))
 
     # -- the audit ------------------------------------------------------------
 
@@ -193,20 +205,36 @@ class _Run:
                 "UPDATE audit.sync_runs SET status = 'failed', finished_at = now(), "
                 "error = 'the run was interrupted' WHERE id = %s", (id,))
 
-    def _watermarks(self) -> dict[str, Watermark]:
+    def _watermarks(self, entities: Sequence[str]) -> dict[str, Watermark]:
+        """Where the last good run of each entity stopped. If its settings have changed since,
+        what was read with the old ones has to be read again, so there is no watermark."""
         if self.full:
             return {}
-        return dict(self.conn.execute(
-            "SELECT DISTINCT ON (entity) entity, watermark FROM audit.sync_runs "
-            "WHERE connector = %s AND status = 'ok' AND watermark IS NOT NULL "
-            "ORDER BY entity, id DESC", (self.settings.name,)).fetchall())
+        found = self.conn.execute(
+            "SELECT DISTINCT ON (entity) entity, watermark, settings_hash FROM audit.sync_runs "
+            "WHERE connector = %s AND status = 'ok' ORDER BY entity, id DESC",
+            (self.settings.name,)).fetchall()
+        return {entity: watermark for entity, watermark, settings in found
+                if entity in entities and watermark is not None
+                and settings == _settings_hash(self.settings, entity)}
+
+    def _next(self, source: Connector) -> Mapping[str, Watermark]:
+        held: dict[str, list[Any]] = {}
+        for rejected in self.result.rejected:
+            if not rejected.error.skipped:
+                held.setdefault(rejected.entity, []).append(rejected.mark)
+        found, free = source.watermarks(held), source.watermarks({})
+        self.result.held = {entity: found.get(entity) for entity in held
+                            if found.get(entity) != free.get(entity)}
+        return found
 
     def _start(self, entities: Sequence[str]) -> None:
         for entity in entities:
             row = self.audit.execute(
-                "INSERT INTO audit.sync_runs (run_id, connector, entity, full_sync) "
-                "VALUES (%s, %s, %s, %s) RETURNING id",
-                (self.id, self.settings.name, entity, self.full)).fetchone()
+                "INSERT INTO audit.sync_runs (run_id, connector, entity, full_sync, settings_hash) "
+                "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                (self.id, self.settings.name, entity, self.full,
+                 _settings_hash(self.settings, entity))).fetchone()
             assert row is not None
             self.rows[entity] = row[0]
 
@@ -231,35 +259,14 @@ class _Run:
                     "WHERE id = %s", (counts.read, counts.rejected, error, id))
 
 
-def _credit_notes_positive(rows: dict[str, dict[str, Placed]]) -> None:
-    """Some systems write a credit note as a negative invoice. Here its type says what it is,
-    and the metric subtracts it: a minus on top would add it."""
-    turned = set()
-    for source_id, placed in rows.get("invoices", {}).items():
-        values = placed.row.values
-        gross = values.get("gross")
-        if values.get("doc_type") == "credit_note" and isinstance(gross, Decimal) and gross < 0:
-            turned.add(source_id)
-            _negate(rows["invoices"], source_id, "net", "vat", "gross")
-    for source_id, placed in rows.get("invoice_lines", {}).items():
-        values = placed.row.values
-        if values.get("invoice") in turned:
-            quantity = values.get("quantity")
-            sign = "quantity" if isinstance(quantity, Decimal) and quantity < 0 else "unit_price"
-            _negate(rows["invoice_lines"], source_id, "net", sign)
-    for source_id, placed in rows.get("payments", {}).items():
-        if placed.row.values.get("invoice") in turned:
-            _negate(rows["payments"], source_id, "amount")
-
-
-def _negate(rows: dict[str, Placed], source_id: str, *fields: str) -> None:
-    placed = rows[source_id]
-    values: dict[str, Value] = dict(placed.row.values)
-    for name in fields:
-        value = values.get(name)
-        if isinstance(value, Decimal):
-            values[name] = -value + 0
-    rows[source_id] = Placed(replace(placed.row, values=values), placed.origin)
+def _settings_hash(settings: ConnectorBase, entity: str) -> str:
+    """Of everything that decides what a record becomes. A secret is only stars in it."""
+    given = settings.model_dump(mode="json", by_alias=True, exclude_defaults=True,
+                                exclude={"enabled", "schedule", "full", "entities"})
+    own = getattr(settings, "entities", {}).get(entity)
+    if own is not None:
+        given["entity"] = own.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+    return hashlib.sha256(json.dumps(given, sort_keys=True).encode()).hexdigest()
 
 
 def describe(rejected: Rejected) -> str:

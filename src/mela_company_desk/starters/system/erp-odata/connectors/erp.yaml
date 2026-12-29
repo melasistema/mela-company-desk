@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../.schema/connector.schema.json
+# An ERP with an OData 4 API, such as Dynamics 365 Business Central or SAP S/4HANA. The names below
+# are examples: put those of your own system. Use an application that can only read.
+name: erp
+kind: rest
+base_url: https://erp.example.com/api/v2.0
+auth:
+  type: oauth2              # or bearer, basic, header
+  token_url: https://login.example.com/oauth2/v2.0/token
+  client_id: 00000000-0000-0000-0000-000000000000
+  client_secret: ${ERP_CLIENT_SECRET}
+  scope: https://erp.example.com/.default
+pagination: { type: next_url, next: "@odata.nextLink" }
+requests_per_second: 5
+schedule: every 15m
+full: sun 03:00             # reads everything; only that finds what was deleted there
+entities:
+  companies:
+    path: /vendors
+    items: value            # where the response holds the list
+    since_param: $filter
+    since_value: lastModifiedDateTime ge {since}
+    id: id
+    watermark: lastModifiedDateTime
+    fields:
+      name: displayName
+      vat_id: { from: taxRegistrationNumber, transform: [trim, upper] }
+      city: city
+      email: email
+  invoices:
+    path: /purchaseInvoices
+    items: value
+    since_param: $filter
+    since_value: lastModifiedDateTime ge {since}
+    id: id
+    watermark: lastModifiedDateTime
+    skip: { status: [Draft, Canceled] }
+    fields:
+      company: vendorId
+      direction: { value: received }
+      doc_type: { value: invoice }
+      number: vendorInvoiceNumber
+      invoice_date: invoiceDate
+      due_date: dueDate
+      net: totalAmountExcludingTax
+      vat: totalTaxAmount
+      gross: totalAmountIncludingTax
+      currency: currencyCode

@@ -163,7 +163,7 @@ def test_only_a_full_run_notes_what_is_gone(env):
     assert env.rows(missing) == []
 
 
-def test_a_negative_credit_note_is_stored_positive(env):
+def test_a_negative_credit_note_is_loaded_positive(env):
     path = env.root / "data/erp/fatture.csv"
     (row,) = [x for x in path.read_text().splitlines() if x.startswith("V001-credit;")]
     cells = row.split(";")
@@ -174,8 +174,9 @@ def test_a_negative_credit_note_is_stored_positive(env):
              "V001-credit;1;Steel bar C45, diameter 60 mm, kg;-1.500;1,48;-")
     env.sync("erp")
     assert env.rows("SELECT i.net, i.gross, l.net, l.quantity, l.unit_price "
-                    "FROM staging.erp_invoices i JOIN staging.erp_invoice_lines l "
-                    "ON l.invoice = i.source_id WHERE i.source_id = 'V001-credit'") == [
+                    "FROM core.invoices i JOIN core.invoice_lines l "
+                    "ON l.invoice_id = i.id WHERE i.source_id = 'V001-credit'",
+                    "core_writer") == [
         tuple(map(Decimal, ("2220.00", "2708.40", "2220.00", "1500.000", "1.4800")))]
 
 
@@ -212,7 +213,7 @@ def test_the_newest_file_wins(env):
 
 class PluginSettings(ConnectorBase):
     kind: str
-    rows: int
+    colours: list[str] = []
 
 
 class Plugin:
@@ -220,9 +221,10 @@ class Plugin:
     settings = PluginSettings
     entities = ("companies",)
     asked = []
+    rows = 3
 
     def __init__(self, settings, setting):
-        self.rows = settings.rows
+        pass
 
     def discover(self):
         return SourceInfo(["fine"])
@@ -235,7 +237,7 @@ class Plugin:
     def map(self, record):
         return [StagingRow("companies", str(record.data), {"name": f"Company {record.data}"})]
 
-    def watermarks(self):
+    def watermarks(self, held):
         return {"companies": str(self.rows)}
 
 
@@ -253,17 +255,19 @@ def test_a_plugin_with_a_watermark(env, monkeypatch):
     path = env.root / "connectors/mine.yaml"
 
     def write(**more):
-        path.write_text(yaml.safe_dump({"name": "mine", "kind": "counter", "rows": 3, **more}))
+        path.write_text(yaml.safe_dump({"name": "mine", "kind": "counter", **more}))
 
     write(colour="red")
     assert "mine.yaml: colour: unknown key" in env.sync("mine", code=1).err
     write()
     assert "3 companies read, 3 changed" in env.sync("mine").out
-    write(rows=5)
+    monkeypatch.setattr(Plugin, "rows", 5)
     assert "2 companies read, 2 changed" in env.sync("mine").out
     assert "5 companies read, 0 changed" in env.sync("mine", "--full").out
     assert "0 companies read, 0 changed" in env.sync("mine").out
-    assert Plugin.asked == [{}, {"companies": "3"}, {}, {"companies": "5"}]
+    write(colours=["red"])
+    assert "5 companies read, 0 changed" in env.sync("mine").out  # with other settings, all of it
+    assert Plugin.asked == [{}, {"companies": "3"}, {}, {"companies": "5"}, {}]
 
 
 def test_a_database_that_is_not_migrated(scratch, env, monkeypatch):

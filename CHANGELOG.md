@@ -128,6 +128,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   self-invoices and integrations that would count twice are left out unless asked
   for. Signatures are not verified.
 - A starter for a flat FatturaPA export, with one CSV row per invoice line.
+- Live systems can be a source: a PostgreSQL database, and a REST API that answers with
+  JSON, with a token, a password or OAuth2, and with any of the usual ways to page. That
+  includes OData, as in SAP S/4HANA and Dynamics 365, which has a starter of its own; no such
+  system has been tried yet. A database is read in a read-only transaction, and an API only with GET.
+- A sync of such a source reads only what changed. A row that was rejected is read again
+  until it is repaired, a changed mapping reads everything once more, and `full` in a
+  connector says when to read everything anyway, since only that finds deleted records.
+- `mela-company-desk schedule` runs each connector when its `schedule` says so, makes up for
+  a missed run, and tries a failed one again. In Docker it is a container of its own,
+  `scheduler`. `schedule --list` shows the next runs. `db migrate` has to run again for it.
+- A source counts as out of date when a scheduled sync of it was missed, and no longer after
+  24 hours whatever its schedule.
+- A date that a source gives as a moment in another time zone is the day it was in the
+  company: 31 January 23:00 in UTC is 1 February in Rome.
 - Other packages can add kinds of source system.
 - `config.example/`, a fictional company that shows the settings in use.
 - `mela-company-desk config demo-files` writes that company's ERP exports and

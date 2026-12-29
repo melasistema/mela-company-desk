@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..db.canonical import ENTITIES, MEASURES, Field
 from ..demo import SOURCE as DEMO
@@ -13,6 +14,9 @@ from .connectors import (
     EntityMapping,
     FieldSource,
     MappedConnector,
+    OAuth2,
+    RestConnector,
+    SqlConnector,
     TransformStep,
 )
 from .errors import Problem, suggestion
@@ -35,6 +39,7 @@ def crosscheck(config: Config, connectors: set[str], tools: set[str]) -> list[Pr
 
     return [
         *_mappings(config),
+        *_sources(config),
         *_references(config, connectors),
         *_orders(config),
         *_metrics(config),
@@ -80,6 +85,31 @@ def _mappings(config: Config) -> Iterator[Problem]:
                        if field.must_be_mapped and f not in mapping.fields]
             if missing:
                 yield Problem(file, path, f"{entity} also needs: {', '.join(missing)}")
+
+
+#: This machine, also as a container sees it.
+_HERE = ("localhost", "127.0.0.1", "::1", "host.docker.internal")
+
+
+def _sources(config: Config) -> Iterator[Problem]:
+    """What a database or an API is asked."""
+    for name, connector in config.connectors.items():
+        file = f"connectors/{name}.yaml"
+        if isinstance(connector, SqlConnector):
+            from ..connectors.sql import problem
+
+            for entity, mapping in connector.entities.items():
+                if mapping.query and (message := problem(mapping.query, bool(mapping.watermark))):
+                    yield Problem(file, f"entities.{entity}.query", message)
+        if isinstance(connector, RestConnector):
+            urls = {"base_url": connector.base_url}
+            if isinstance(connector.auth, OAuth2):
+                urls["auth.token_url"] = connector.auth.token_url
+            for path, url in urls.items():
+                parts = urlsplit(url)
+                if parts.scheme == "http" and parts.hostname not in _HERE:
+                    yield Problem(file, path, "is http and not https, so its credentials and data "
+                                              "can be read on the way", "warning")
 
 
 #: A company is also known by its CRM account.

@@ -251,6 +251,8 @@ class _Load:
         sources = {source for source, _ in self.rows}
         self.result.unknown_sources = sorted(sources - self.config.connectors.keys())
         self._refuse_lost()
+        for source in sources:
+            self._credit_notes_positive(source)
         self._drop_gone()
 
     def _table(self, source: str, entity: str, table: str) -> dict[str, Row]:
@@ -276,6 +278,30 @@ class _Load:
             else:
                 found[key.source_id] = row
         return found
+
+    def _credit_notes_positive(self, source: str) -> None:
+        """Some systems write a credit note as a negative invoice. Here its type says what it is,
+        and the metric subtracts it: a minus on top would add it. Staging keeps what the source
+        says, because a payment may arrive days before or after its credit note."""
+        turned = set()
+        for id, row in self.rows.get((source, "invoices"), {}).items():
+            if row["doc_type"] == "credit_note" and row["gross"] < 0:
+                turned.add(id)
+                self._negate(source, "invoices", id, "net", "vat", "gross")
+        for id, row in self.rows.get((source, "invoice_lines"), {}).items():
+            if row["invoice"] in turned:
+                quantity = row["quantity"]
+                sign = "quantity" if quantity is not None and quantity < 0 else "unit_price"
+                self._negate(source, "invoice_lines", id, "net", sign)
+        for id, row in self.rows.get((source, "payments"), {}).items():
+            if row["invoice"] in turned:
+                self._negate(source, "payments", id, "amount")
+
+    def _negate(self, source: str, entity: str, id: str, *fields: str) -> None:
+        row = self.rows[source, entity][id]
+        # Adding 0 turns -0.00 into 0.00.
+        self.rows[source, entity][id] = {**row, **{
+            name: -row[name] + 0 for name in fields if row[name] is not None}}
 
     def _refuse_lost(self) -> None:
         """Staging never deletes. If all of a source is gone from it, something went wrong

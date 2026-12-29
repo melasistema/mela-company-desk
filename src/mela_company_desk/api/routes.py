@@ -146,8 +146,8 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
     @router.get("/sources")
     def sources() -> Response:
         """When each source system was last read, and whether the last try worked."""
-        names = [name for name, settings in config.connectors.items() if settings.enabled]
-        return _json(status(db, names, company.timezone))
+        enabled = [settings for settings in config.connectors.values() if settings.enabled]
+        return _json(status(db, enabled, company.timezone, config.zone))
 
     @router.post("/chat")
     def chat(body: Question, who: Who) -> Response:

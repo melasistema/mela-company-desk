@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=../.schema/connector.schema.json
-# An ERP's database. Give it a read-only user, and put your own tables and columns below.
+# An ERP's PostgreSQL database. Give it a read-only user, and put your own tables and columns below.
 name: erp
 kind: sql
 connection: ${ERP_DATABASE_URL}
 schedule: every 15m
+full: sun 03:00             # reads everything; only that finds what was deleted there
 entities:
   companies:
     query: SELECT code, name, vat_id, iban, updated_at FROM suppliers
     id: code
-    watermark: updated_at
+    watermark: updated_at   # when a row was last changed; a sync goes on from there
     fields:
       name: name
       vat_id: { from: vat_id, transform: [trim, upper] }

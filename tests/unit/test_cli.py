@@ -57,12 +57,15 @@ def test_check_looks_at_every_enabled_source(folder, monkeypatch, capsys):
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("MELA_CONFIG_DIR", str(folder.root))
     folder.set("connectors/sdi.yaml", "path", "data/inbox")
+    folder.set("connectors/crm.yaml", "base_url", "http://127.0.0.1:1")
+    monkeypatch.setenv("ERP_URL", "postgresql://u:hunter2@127.0.0.1:1/db")
     folder.write("data/c1.csv", "id,co,name\n1,2,x\n")
     assert main(["config", "check"]) == 1
     out, err = capsys.readouterr()
     assert "connectors/exports.yaml: contacts: 1 file\n" in out
     assert "connectors/sdi.yaml: the folder data/inbox does not exist" in err
-    assert "connectors/erp.yaml: this version cannot read the kind `sql` yet" in err
+    assert "connectors/erp.yaml: cannot connect (" in err and "hunter2" not in err
+    assert "connectors/crm.yaml: 127.0.0.1 cannot be reached (ConnectError)" in err
 
     folder.set("connectors/erp.yaml", "enabled", False)
     folder.set("connectors/crm.yaml", "enabled", False)

@@ -19,7 +19,7 @@ cd mela-company-desk
 cp .env.example .env               # secrets only; fill in what you use
 cp -r config.example config        # the fictional demo company, or see "Starters"
 
-docker compose up -d --build       # the database, the app container and the HTTP API
+docker compose up -d --build       # the database, the app container, the HTTP API, the scheduler
 docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files   # its source files
 docker compose exec app mela-company-desk db migrate   # its tables, roles and views
 docker compose exec app mela-company-desk sync --all   # read them, and load the demo company
@@ -94,6 +94,47 @@ docker compose exec app mela-company-desk sync erp --full     # and note what is
 Rows that could not be read are in `staging.<connector>_rejected`, and every run
 is in `audit.sync_runs`.
 
+**A live PostgreSQL database** (`kind: sql`) is read with a user of its own that can only read. On
+the source:
+
+```sql
+CREATE ROLE company_desk LOGIN PASSWORD '…';
+GRANT CONNECT ON DATABASE erp TO company_desk;
+GRANT USAGE ON SCHEMA public TO company_desk;
+GRANT SELECT ON suppliers, invoices, payments TO company_desk;
+```
+
+Its address goes into `.env`, and `config check` says if that user may also write. An API
+(`kind: rest`) gets a token that can only read. The starters `erp-sql`, `crm-rest` and `erp-odata`
+show the settings.
+
+With `watermark`, a sync asks only for what changed since the last one. Some things follow:
+
+- The column has to change with every change of the record. A time is best: a sync starts 15
+  minutes early, for transactions that end late. A row with no time is read every time from a
+  database, and is rejected from an API.
+- A rejected row is read again until it can be read, and every later row with it. `sync` says since when.
+- Another mapping in the file reads everything again. **Another database behind the same setting does
+  not:** run `sync <connector> --full` after such a move.
+- **What is deleted in the source still counts until everything is read,** at the time of `full`
+  or with `--full`. `missing` says what happens to it then.
+- If a table that had rows has none, the run fails and nothing changes.
+
+### Syncing on a schedule
+
+The container `scheduler` runs each enabled connector at its `schedule`, and loads what changed.
+
+```bash
+docker compose logs -f scheduler
+docker compose exec scheduler mela-company-desk schedule --list   # the next runs
+docker compose restart scheduler                                  # after a change in config/
+docker compose stop scheduler                                     # to sync by hand only
+```
+
+What is due follows from the runs in `audit.sync_runs`, so a missed run is made up for once after a
+restart. A failed one is tried again after 15, 30 and 60 minutes. A database with the data of
+`db seed` is left alone, and it says so in its log.
+
 ### One company, one invoice
 
 Every `sync` ends by loading `core` from all of `staging`, by the rules in
@@ -120,8 +161,10 @@ read-only. Put it in a `docker-compose.override.yml`:
 ```yaml
 services:
   app:
-    volumes:
+    volumes: &sources
       - /path/on/the/host/sdi:/mnt/sdi:ro
+  scheduler:
+    volumes: *sources
 ```
 
 Demo companies all have "Demo" in their name and demo people are numbered, so

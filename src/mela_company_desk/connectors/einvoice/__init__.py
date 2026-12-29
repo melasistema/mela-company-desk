@@ -83,7 +83,7 @@ class EinvoiceReader:
               for n, line in enumerate(document.lines, start=1)),
         ]
 
-    def watermarks(self) -> Mapping[str, Watermark]:
+    def watermarks(self, held: Mapping[str, Sequence[object]]) -> Mapping[str, Watermark]:
         return {}
 
     def _is_own(self, party: Party) -> bool:

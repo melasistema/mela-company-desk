@@ -8,6 +8,7 @@ auth: { type: bearer, token: "${CRM_API_TOKEN}" }
 pagination: { type: page, param: page, size_param: per_page, size: 100 }
 requests_per_second: 5
 schedule: every 30m
+full: sun 03:30
 entities:
   accounts:
     path: /accounts

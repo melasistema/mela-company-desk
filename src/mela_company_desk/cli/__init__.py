@@ -9,9 +9,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,8 @@ from ..identity import review
 from ..identity.load import Loaded, Total, check, load
 from ..metrics.views import definitions
 from ..providers import Provider, ProviderError, provider
+from ..scheduler import ROLES as SCHEDULER_ROLES
+from ..scheduler import Scheduler
 from ..tools import declared
 from ..tools.desk import Desk, Order
 from ..tools.registry import Caller, Registry, Tool
@@ -113,6 +116,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--full", action="store_true",
                      help="read everything again, and note which records are gone")
     run.set_defaults(run=_sync)
+
+    plan = commands.add_parser(
+        "schedule", parents=[folder],
+        help="keep running, and sync each connector when its `schedule` says so")
+    plan.add_argument("--list", action="store_true", help="show the next runs and exit")
+    plan.set_defaults(run=_schedule)
 
     identity = commands.add_parser(
         "identity", help="records that may be the same company or invoice")
@@ -427,6 +436,56 @@ def _sync(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _schedule(args: argparse.Namespace) -> int:
+    folder = config_dir(args.dir)
+    config, problems = inspect(folder, offline=True)
+    files = {"company.yaml", *(f"connectors/{n}.yaml" for n, c in config.connectors.items()
+                               if c.enabled)}
+    errors = [p for p in problems if p.level == "error" or (p.variable and p.file in files)]
+    for problem in errors:
+        print(f"error: {problem}", file=sys.stderr)
+    if errors:
+        return 1
+
+    def report(what: Result | Loaded | str) -> None:
+        print(f"-- {datetime.now(config.zone):%Y-%m-%d %H:%M}")
+        if isinstance(what, Result):
+            _report(what)
+        elif isinstance(what, Loaded):
+            _report_load(what)
+        else:
+            _error(what)
+        sys.stdout.flush()
+
+    try:
+        scheduler = Scheduler(database(only=SCHEDULER_ROLES), config, report)
+        if args.list:
+            now = datetime.now(config.zone)
+            for item in scheduler.upcoming(now):
+                when = "now" if item.when <= now else (
+                    f"{item.when.astimezone(config.zone):%a %Y-%m-%d %H:%M}")
+                print(f"{item.connector}: {when}{', everything' if item.full else ''}")
+    except DatabaseError as e:
+        _error(str(e))
+        return 1
+    if config.schedules:
+        later = [name for name in ("briefing", "alert", "documents_scan")
+                 if getattr(config.schedules, name)]
+        if later:
+            print(f"schedules.yaml: not run by this version yet: {', '.join(later)}")
+    if not scheduler.connectors:
+        print("no enabled connector has a `schedule`, so there is nothing to run")
+    if args.list:
+        return 0
+    # A sync that is stopped halfway takes back what it did, and says so in the audit.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    sys.stdout.flush()
+    try:
+        scheduler.forever()  # never returns
+    except KeyboardInterrupt:
+        return 0
+
+
 def _report(result: Result) -> None:
     name = result.connector
     if result.error is None:
@@ -436,6 +495,9 @@ def _report(result: Result) -> None:
                   + (f", {counts.skipped} left out" if counts.skipped else ""))
         for reason, count in result.skipped.items():
             print(f"{name}: left out {count}, {reason}")
+        for entity, since in result.held.items():
+            print(f"{name}: {entity}: until its rejected rows can be read, each sync starts from "
+                  f"{since or 'the beginning'}")
     rejected = [r for r in result.rejected if not r.error.skipped]
     for row in rejected[:_SHOWN]:
         print(f"warning: {name}: {row.entity}: {describe(row)}", file=sys.stderr)

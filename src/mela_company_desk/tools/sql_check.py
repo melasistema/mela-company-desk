@@ -25,19 +25,9 @@ Found = tuple[Literal["error", "warning"], str]
 def problems(sql: str, views: Collection[str] | None, amounts: Collection[str]) -> Iterator[Found]:
     """``views`` are the names that exist in ``core``, or None if they are not known, and
     ``amounts`` the columns that hold money."""
-    try:
-        statements = [s for s in sqlglot.parse(sql, read="postgres") if s is not None]
-    except sqlglot.errors.SqlglotError as e:
-        line = getattr(e, "errors", None) and e.errors[0].get("line")  # type: ignore[attr-defined]
-        yield "error", "is not SQL that can be read" + (f" (line {line})" if line else "")
-        return
-    if len(statements) != 1 or not isinstance(statements[0], exp.Query):
-        yield "error", "should be one SELECT"
-        return
-    query = statements[0]
-    # A SELECT is a statement too, and DDL to sqlglot, so only what is not a query counts.
-    if any(not isinstance(node, exp.Query) for node in query.find_all(*_FORBIDDEN)):
-        yield "error", "may only read: no INTO, no FOR UPDATE, and nothing that writes"
+    query = only_reads(sql)
+    if isinstance(query, str):
+        yield "error", query
         return
     for function in query.find_all(exp.Anonymous):
         if _FUNCTIONS.fullmatch(function.name.lower()):
@@ -56,6 +46,22 @@ def problems(sql: str, views: Collection[str] | None, amounts: Collection[str]) 
     if columns & set(amounts) and "currency" not in columns and not query.find(exp.Star):
         yield "warning", ("reads amounts and never mentions `currency`; amounts in different "
                           "currencies would be added up or look alike")
+
+
+def only_reads(sql: str) -> exp.Query | str:
+    """The query, or what is wrong with it. Also for the queries of a connector."""
+    try:
+        statements = [s for s in sqlglot.parse(sql, read="postgres") if s is not None]
+    except sqlglot.errors.SqlglotError as e:
+        line = getattr(e, "errors", None) and e.errors[0].get("line")  # type: ignore[attr-defined]
+        return "is not SQL that can be read" + (f" (line {line})" if line else "")
+    if len(statements) != 1 or not isinstance(statements[0], exp.Query):
+        return "should be one SELECT"
+    query = statements[0]
+    # A SELECT is a statement too, and DDL to sqlglot, so only what is not a query counts.
+    if any(not isinstance(node, exp.Query) for node in query.find_all(*_FORBIDDEN)):
+        return "may only read: no INTO, no FOR UPDATE, and nothing that writes"
+    return query
 
 
 def returned(sql: str) -> set[str] | None:

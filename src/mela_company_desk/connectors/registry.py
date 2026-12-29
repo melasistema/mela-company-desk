@@ -12,9 +12,12 @@ from ..config.connectors import KINDS, ConnectorBase
 from .base import Connector, Setting, SourceError
 from .einvoice import EinvoiceReader
 from .file import FileReader
+from .rest import RestReader
+from .sql import SqlReader
 
 GROUP = "mela_company_desk.connectors"
-_BUILT_IN: dict[str, type[Connector]] = {"file": FileReader, "einvoice": EinvoiceReader}
+_BUILT_IN: dict[str, type[Connector]] = {
+    "file": FileReader, "einvoice": EinvoiceReader, "sql": SqlReader, "rest": RestReader}
 
 
 def _plugin(kind: object) -> type[Connector] | None:

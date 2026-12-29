@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -74,6 +75,12 @@ class Config:
     @property
     def limits(self) -> Limits:
         return self.llm.limits if self.llm else Limits()
+
+    @property
+    def zone(self) -> ZoneInfo:
+        """Where the times of every schedule are meant."""
+        assert self.company is not None
+        return ZoneInfo((self.schedules and self.schedules.timezone) or self.company.timezone)
 
     def resolve(self, path: str) -> Path:
         """A path from a config file: a relative one starts at the config folder."""

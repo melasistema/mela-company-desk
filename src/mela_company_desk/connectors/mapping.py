@@ -8,17 +8,22 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date, datetime
+from dataclasses import dataclass
+from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal, NoReturn
+from zoneinfo import ZoneInfo
 
 from ..config.connectors import EntityMapping, FieldSource, TransformStep
 from ..db.canonical import ENTITIES, Field, FieldType
 from .base import NotRead, StagingRow, Value
 
 
+@dataclass(frozen=True)
 class CellError:
-    """A spreadsheet cell that holds an error, such as #REF!."""
+    """A value that no field can take, such as a spreadsheet's #REF!."""
+
+    reason: str = "the cell holds a spreadsheet error"
 
 
 #: What a source can hold. A spreadsheet has real dates and numbers; text files have text.
@@ -29,6 +34,8 @@ Step = Literal["trim", "upper"] | TransformStep
 #: Digits before and after the decimal point, as in ``canonical.SQL_TYPES``.
 _SIZES: Mapping[FieldType, tuple[int, int]] = {
     "money": (12, 2), "quantity": (11, 3), "unit_price": (10, 4), "rate": (3, 2)}
+#: A time that says its zone.
+_MOMENT = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d.*(Z|[+-]\d\d(:?\d\d)?)", re.IGNORECASE)
 _PLAIN = re.compile(r"[+-]?\d+(\.\d+)?")
 _GROUPED = {
     ",": re.compile(r"(\d{1,3}(\.\d{3})+|\d+)(,\d+)?"),
@@ -44,8 +51,10 @@ def join_id(parts: Iterable[str]) -> str:
 class Mapper:
     """The mapping of one entity."""
 
-    def __init__(self, entity: str, mapping: EntityMapping) -> None:
+    def __init__(self, entity: str, mapping: EntityMapping, zone: ZoneInfo | None = None) -> None:
         self.entity = entity
+        #: The company's, for a date that comes as a moment in another time zone.
+        self._zone = zone
         self._model = ENTITIES[entity]
         self._id = _as_list(mapping.id)
         self._skip = mapping.skip
@@ -54,6 +63,10 @@ class Mapper:
                         for name, source in mapping.fields.items()}
         #: Rows with the same id are one record that is added up.
         self.sums = any(source.sum for source in self._fields.values())
+
+    @property
+    def id_columns(self) -> list[str]:
+        return self._id
 
     @property
     def columns(self) -> list[str]:
@@ -101,11 +114,11 @@ class Mapper:
         try:
             if field.type == "reference" and source.value is None:
                 found = self._join(record, _as_list(source.from_), name, steps)
-                return convert(field, found)
+                return convert(field, found, self._zone)
             cell: Cell = source.value
             if source.value is None:
                 cell = record[source.sum or _as_list(source.from_)[0]]
-            return convert(field, _transform(cell, steps))
+            return convert(field, _transform(cell, steps), self._zone)
         except NotRead as e:
             e.field = e.field or name
             raise
@@ -120,14 +133,14 @@ class Mapper:
         return parts[0] if len(parts) == 1 else join_id(parts)
 
 
-def convert(field: Field, cell: Cell) -> Value:
+def convert(field: Field, cell: Cell, zone: ZoneInfo | None = None) -> Value:
     """The value as the field's type, or :class:`NotRead`."""
     if isinstance(cell, CellError):
-        _refuse("the cell holds a spreadsheet error")
+        _refuse(cell.reason)
     if cell is None or (isinstance(cell, str) and not cell.strip()):
         return _refuse("is empty") if field.must_be_mapped else None
     if field.type == "date":
-        return _date(cell)
+        return _date(cell, zone)
     if field.type == "integer":
         number = _number(cell)
         if number != number.to_integral_value() or abs(number) >= 2**31:
@@ -175,16 +188,28 @@ def _number(cell: Cell) -> Decimal:
     return number if number.is_finite() else _refuse("is not a number")
 
 
-def _date(cell: Cell) -> date:
+def _date(cell: Cell, zone: ZoneInfo | None) -> date:
     if isinstance(cell, datetime):
-        return cell.date()
+        return _day(cell, zone)
     if isinstance(cell, date):
         return cell
+    text = _text(cell).strip()
     try:
+        if _MOMENT.fullmatch(text):
+            return _day(datetime.fromisoformat(text), zone)
         # A time after the date is common in exports, and adds nothing.
-        return date.fromisoformat(re.sub(r"[T ]\d\d:\d\d.*$", "", _text(cell).strip()))
+        return date.fromisoformat(re.sub(r"[T ]\d\d:\d\d.*$", "", text))
     except ValueError:
         return _refuse("is not a date like 2026-01-31; a `date` transform reads other forms")
+
+
+def _day(moment: datetime, zone: ZoneInfo | None) -> date:
+    """The day it was in the company. Many programs write 1 February in Rome as 23:00 of 31
+    January in UTC, which would move an invoice into another month. Midnight is different: it
+    was written for a day, in whatever zone."""
+    if moment.tzinfo is None or zone is None or moment.time() == time.min:
+        return moment.date()
+    return moment.astimezone(zone).date()
 
 
 def _transform(cell: Cell, steps: Sequence[Step]) -> Cell:
@@ -211,7 +236,8 @@ def _step(cell: Cell, step: TransformStep) -> Cell:
         if isinstance(cell, date):  # a spreadsheet's own date
             return cell
         try:
-            return datetime.strptime(_text(cell).strip(), step.date).date()
+            found = datetime.strptime(_text(cell).strip(), step.date)
+            return found if found.tzinfo else found.date()
         except ValueError:
             return _refuse("is not a date in the form its transform gives")
     if step.decimal is not None and isinstance(cell, str):
@@ -240,7 +266,7 @@ def _text(cell: Cell) -> str:
     if isinstance(cell, Decimal):  # a spreadsheet holds the code 1001 as 1001.0
         return f"{cell.to_integral_value() if cell == cell.to_integral_value() else cell:f}"
     if isinstance(cell, CellError):
-        _refuse("the cell holds a spreadsheet error")
+        _refuse(cell.reason)
     return str(cell)
 
 

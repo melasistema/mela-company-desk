@@ -51,6 +51,9 @@ class RawRecord:
     #: Where it is in the source, such as a file and a line.
     origin: str
     data: Any
+    #: When it was last changed, for a source that is read from a watermark: a time, a day or a
+    #: number that only grows. A rejected record holds the watermark back to it.
+    mark: Any = None
 
 
 @dataclass(frozen=True)
@@ -93,16 +96,15 @@ class Connector(Protocol):
         ...
 
     def extract(self, since: Mapping[str, Watermark]) -> Iterator[RawRecord]:
-        """The records changed since the watermark of each entity, or all of them.
-
-        A source that is empty where that cannot be right raises :class:`SourceError`.
-        """
+        """The records changed since the watermark of each entity, or all of them for an entity
+        that has none."""
         ...
 
     def map(self, record: RawRecord) -> list[StagingRow]:
         """The rows of a record, or :class:`NotRead`."""
         ...
 
-    def watermarks(self) -> Mapping[str, Watermark]:
-        """Where the next sync continues, asked once ``extract`` is finished."""
+    def watermarks(self, held: Mapping[str, Sequence[Any]]) -> Mapping[str, Watermark]:
+        """Where the next sync continues, asked once ``extract`` is finished. ``held`` are the
+        marks of the rejected records of each entity. The next sync has to read those again."""
         ...

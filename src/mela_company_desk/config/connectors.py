@@ -102,8 +102,18 @@ class EntityMapping(Model):
 
 
 class IncrementalMapping(EntityMapping):
-    #: The column a sync continues from. Without it, every sync reads everything.
+    #: The column a sync continues from: when a record was last changed. Without it, every sync
+    #: reads everything.
     watermark: Raw | None = None
+
+    @model_validator(mode="after")
+    def _whole_sums(self) -> Self:
+        if self.watermark is not None and any(
+                isinstance(source, FieldSource) and source.sum for source in self.fields.values()):
+            fail("`sum` and `watermark` do not go together: a sync that reads only what changed "
+                 "would add up a part of the rows. Add them up in the query, or leave out "
+                 "`watermark`")
+        return self
 
 
 # -- kinds --------------------------------------------------------------------
@@ -114,6 +124,8 @@ class ConnectorBase(Model):
     #: A disabled connector is validated but never run.
     enabled: bool = True
     schedule: Schedule | None = None
+    #: When to read everything again. Only that finds what was deleted in the source.
+    full: Schedule | None = None
 
 
 class MappedConnector(ConnectorBase):
@@ -174,11 +186,29 @@ class PagePagination(Model):
         return self
 
 
+class OAuth2(Model):
+    """A token for this software itself, from an id and a secret ("client credentials")."""
+
+    type: Literal["oauth2"]
+    token_url: Url
+    client_id: Text
+    client_secret: Secret
+    scope: Text | None = None
+
+
 class CursorPagination(Model):
     type: Literal["cursor"]
     param: Raw
     #: Where the response holds the next cursor, as a dotted path.
     next: Raw
+
+
+class NextUrlPagination(Model):
+    """The response holds the address of the next page, as in OData."""
+
+    type: Literal["next_url"]
+    #: Where, as a dotted path or a name with dots in it.
+    next: Raw = "@odata.nextLink"
 
 
 class LinkPagination(Model):
@@ -191,8 +221,23 @@ class RestEntity(IncrementalMapping):
     path: Raw
     #: Where the response holds the list, as a dotted path. Unset: the response is the list.
     items: Raw | None = None
+    #: Sent with every request, such as a filter or an order.
+    params: dict[str, Raw] = {}
     #: The query parameter that asks for records changed since the watermark.
     since_param: Raw | None = None
+    #: What it is set to. ``{since}`` stands for the time.
+    since_value: Raw = "{since}"
+
+    @model_validator(mode="after")
+    def _since(self) -> Self:
+        if (self.watermark is None) != (self.since_param is None):
+            fail("`watermark` and `since_param` go together: one says where a sync continues, and "
+                 "the other asks for it")
+        if "{since}" not in self.since_value:
+            fail("`since_value` should have {since} in it, where the time goes")
+        if self.since_param in self.params:
+            fail("`since_param` is in `params` too, and only one of them can be sent")
+        return self
 
 
 class RestConnector(MappedConnector):
@@ -201,16 +246,18 @@ class RestConnector(MappedConnector):
     auth: Annotated[
         Annotated[BearerAuth, Tag("<bearer>")]
         | Annotated[HeaderAuth, Tag("<header>")]
-        | Annotated[BasicAuth, Tag("<basic>")],
+        | Annotated[BasicAuth, Tag("<basic>")]
+        | Annotated[OAuth2, Tag("<oauth2>")],
         Discriminator(tag_by("type")),
-        one_of("type", ("bearer", "header", "basic")),
+        one_of("type", ("bearer", "header", "basic", "oauth2")),
     ] | None = None
     pagination: Annotated[
         Annotated[PagePagination, Tag("<page>")]
         | Annotated[CursorPagination, Tag("<cursor>")]
-        | Annotated[LinkPagination, Tag("<link>")],
+        | Annotated[LinkPagination, Tag("<link>")]
+        | Annotated[NextUrlPagination, Tag("<next_url>")],
         Discriminator(tag_by("type")),
-        one_of("type", ("page", "cursor", "link")),
+        one_of("type", ("page", "cursor", "link", "next_url")),
     ] | None = None
     requests_per_second: float | None = Field(None, gt=0)
     entities: Annotated[dict[Entity, RestEntity], Field(min_length=1)]

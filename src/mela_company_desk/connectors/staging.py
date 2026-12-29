@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import psycopg
 from psycopg import sql
@@ -19,6 +20,8 @@ class Rejected:
     entity: str
     origin: str
     error: NotRead
+    #: The mark of its record.
+    mark: Any = None
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,8 @@ class Placed:
 
     row: StagingRow
     origin: str
+    #: The mark of its record.
+    mark: Any = None
 
 
 def write(conn: psycopg.Connection, connector: str, run_id: str, full: bool,
@@ -38,6 +43,16 @@ def write(conn: psycopg.Connection, connector: str, run_id: str, full: bool,
     return {entity: _write(conn, f"{connector}_{entity}", entity, full, found,
                            [r for r in rejected if r.entity == entity])
             for entity, found in rows.items()}
+
+
+def has_rows(conn: psycopg.Connection, connector: str, entity: str) -> bool:
+    """Whether earlier syncs found any that are still there."""
+    name = f"{connector}_{entity}"
+    if conn.execute("SELECT FROM pg_tables WHERE schemaname = 'staging' AND tablename = %s",
+                    (name,)).fetchone() is None:
+        return False
+    return conn.execute(sql.SQL("SELECT FROM {} WHERE missing_since IS NULL LIMIT 1").format(
+        sql.Identifier("staging", name))).fetchone() is not None
 
 
 def _write(conn: psycopg.Connection, name: str, entity: str, full: bool,

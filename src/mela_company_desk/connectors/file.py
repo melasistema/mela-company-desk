@@ -11,7 +11,6 @@ import warnings
 import zipfile
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -21,34 +20,22 @@ from openpyxl import load_workbook
 
 from ..config.connectors import ConnectorBase, FileConnector, FileEntity
 from ..config.errors import suggestion
-from .base import NotRead, RawRecord, Setting, SourceError, SourceInfo, StagingRow, Watermark
+from .base import NotRead, RawRecord, Setting, SourceError, SourceInfo, Watermark
+from .mapped import Line, Mapped
 from .mapping import Cell, CellError, Mapper, Record
 
 #: Unpacked. A small XLSX can be made to unpack to far more than the memory.
 _MAX_XLSX = 1024**3
 
 
-@dataclass(frozen=True)
-class _Batch:
-    """The rows of one file that share an id."""
-
-    rows: Sequence[Record]
-    rank: tuple[object, ...]
-
-
-class FileReader:
+class FileReader(Mapped):
     kind: ClassVar[str] = "file"
     settings: ClassVar[type[ConnectorBase]] = FileConnector
 
     def __init__(self, settings: FileConnector, setting: Setting) -> None:
         self._settings = settings
         self._folder = setting.folder / settings.path
-        self._mappers: dict[str, Mapper] = {entity: Mapper(entity, mapping)
-                         for entity, mapping in settings.entities.items()}
-
-    @property
-    def entities(self) -> Sequence[str]:
-        return list(self._mappers)
+        super().__init__(settings.entities, setting)
 
     def discover(self) -> SourceInfo:
         found = []
@@ -72,45 +59,13 @@ class FileReader:
             if empty:
                 raise SourceError(f"{entity}: no rows in {_names(files)}")
 
-    def map(self, record: RawRecord) -> list[StagingRow]:
-        if isinstance(record.data, NotRead):
-            raise record.data
-        batch: _Batch = record.data
-        return [self._mappers[record.entity].row(batch.rows, batch.rank)]
-
-    def watermarks(self) -> Mapping[str, Watermark]:
+    def watermarks(self, held: Mapping[str, Sequence[object]]) -> Mapping[str, Watermark]:
         return {}
 
     def _records(self, path: Path, mapping: FileEntity, mapper: Mapper) -> Iterator[RawRecord]:
-        entity = mapper.entity
-        stat = path.stat()
-        rank = (stat.st_mtime_ns, path.name)
-        # An invoice that is there twice has to be seen as a whole: half of it, or the first of
-        # two versions, would be a wrong amount.
-        together = mapper.sums or entity == "invoices"
-        batches: dict[str, tuple[str, list[Record]]] = {}
-        for line, row in self._read(path, mapping, mapper.columns):
-            origin = f"{path.name}:{line}"
-            try:
-                if isinstance(row, NotRead):
-                    raise row
-                if mapper.skips(row):
-                    raise NotRead("left out by `skip`", skipped=True)
-                key = mapper.source_id(row)
-            except NotRead as e:
-                if mapper.sums and not e.skipped:
-                    # It belongs to some invoice, and that invoice's total would be too low.
-                    raise SourceError(
-                        f"{origin}: {e.reason}, so the totals of {entity} cannot be added up"
-                    ) from None
-                yield RawRecord(entity, origin, e)
-                continue
-            if together:
-                batches.setdefault(key, (origin, []))[1].append(row)
-            else:
-                yield RawRecord(entity, origin, _Batch([row], rank))
-        for origin, rows in batches.values():
-            yield RawRecord(entity, origin, _Batch(rows, rank))
+        lines = (Line(f"{path.name}:{line}", row)
+                 for line, row in self._read(path, mapping, mapper.columns))
+        return self._group(mapper, lines, (path.stat().st_mtime_ns, path.name))
 
     # -- files ----------------------------------------------------------------
 
