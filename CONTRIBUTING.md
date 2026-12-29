@@ -397,8 +397,12 @@ desk.example.com {
 }
 ```
 
-The container gets the variables that `docker-compose.yml` names and not the rest of `.env`. The
-key of a model under another name has to be added there.
+The container gets the variables that `docker-compose.yml` names and not the rest of `.env`. For
+models these are `LOCAL_LLM_KEY`, for a server of your own, and `LLM_API_KEY`, for an external
+provider, whichever it is. The model that answers and the one of `embeddings` are chosen apart, so
+either can be local or external. To change provider, edit `llm.yaml` and the key in `.env`, then run
+`docker compose up -d`, and `docker compose restart api indexer` if only `llm.yaml` changed. A
+second external provider at the same time needs a name of its own, added there.
 
 **Without a model:** delete `llm.yaml`, and `provider` in `schedules.yaml`. Everything but `ask`,
 `eval` and `/chat` works.

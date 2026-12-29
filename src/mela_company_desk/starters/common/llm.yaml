@@ -10,7 +10,17 @@ providers:
     model: qwen3-27b
     thinking: off           # default | off | on | auto (on once it has passages to read)
     timeout: 180            # seconds for one model step
+  # external:               # any hosted OpenAI-compatible API; questions and results go there
+  #   kind: openai_compat
+  #   base_url: https://llm.example.com/v1
+  #   api_key: ${LLM_API_KEY}
+  #   model: name-of-the-model
+  #   thinking: off
+  #   thinking_param: reasoning_effort
 # What finds documents by their meaning. Without it they are found by their words only.
+# These can be local or external too, whatever answers the questions: an external one has its own
+# `base_url`, `model` and `dim`, and ${LLM_API_KEY}. The text of all documents is then sent there.
+# After a change of model, `docs scan` embeds every passage again.
 embeddings:
   base_url: http://host.docker.internal:8000/v1
   api_key: ${LOCAL_LLM_KEY}

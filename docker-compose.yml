@@ -69,10 +69,10 @@ services:
       TOOL_READER_PASSWORD: ${TOOL_READER_PASSWORD:-}
       AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-}
       DOC_READER_PASSWORD: ${DOC_READER_PASSWORD:-}
-      # The keys of the models. One with another name in llm.yaml has to be added here, or in
-      # a docker-compose.override.yml.
+      # The keys of the models: a server of your own, and any external provider. One with
+      # another name in llm.yaml has to be added here, or in a docker-compose.override.yml.
       LOCAL_LLM_KEY: ${LOCAL_LLM_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy
@@ -135,7 +135,7 @@ services:
 
   # Keeps the index of the documents in step with their folders, when `documents_scan` in
   # schedules.yaml says so. A document can come from anybody, so this container can write nothing
-  # but its temporary files, and gets three secrets. After a change in the config folder:
+  # but its temporary files, and gets four secrets. After a change in the config folder:
   # docker compose restart indexer
   #     docker compose logs -f indexer
   #     docker compose exec indexer mela-company-desk docs scan
@@ -151,8 +151,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-company}
       DOC_WRITER_PASSWORD: ${DOC_WRITER_PASSWORD:-}
       AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-}
-      # The key of `embeddings` in llm.yaml. One with another name has to be added here.
+      # The key of `embeddings` in llm.yaml, a server of your own or an external provider. One
+      # with another name has to be added here.
       LOCAL_LLM_KEY: ${LOCAL_LLM_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy

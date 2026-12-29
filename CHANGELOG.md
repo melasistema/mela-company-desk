@@ -76,7 +76,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `mela-company-desk ask` answers a question in plain language. A model, local or
   hosted, chooses the tools and writes the words, in the language of the question.
   Local models run behind any server with an OpenAI-compatible API, and Claude
-  through its official SDK. The model is told about the business from
+  through its official SDK. The key of an external provider is `LLM_API_KEY`, whichever
+  provider it is, and that of a server of your own is `LOCAL_LLM_KEY`. The model is told about the business from
   `instructions.yaml`, and never of a tool the asker may not use.
 - Every figure and date in an answer is compared with what the tools returned. If
   something does not match, the model may correct its answer once. What still does

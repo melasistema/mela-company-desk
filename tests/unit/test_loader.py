@@ -1,8 +1,11 @@
 """Files, YAML, environment variables and secrets."""
 
 import copy
+import re
+from pathlib import Path
 
 import pytest
+import yaml
 from conftest import DELETE, ENV, VALID
 
 from mela_company_desk.config import ConfigError, config_dir, load
@@ -246,6 +249,25 @@ def test_a_yaml_error_does_not_quote_the_line(folder, text):
     folder.write("llm.yaml", text)
     assert folder.errors()
     assert SECRET not in "\n".join(folder.errors())
+
+
+ROOT = Path(__file__).parents[2]
+
+
+@pytest.mark.parametrize("path", [
+    "config.example/llm.yaml", "src/mela_company_desk/starters/common/llm.yaml"])
+def test_the_keys_of_the_models_have_two_names(path):
+    names = set(re.findall(r"\$\{(\w+)\}", (ROOT / path).read_text()))
+    assert names == {"LOCAL_LLM_KEY", "LLM_API_KEY"}
+    example = (ROOT / ".env.example").read_text().splitlines()
+    assert {f"{name}=" for name in names} <= set(example)
+
+
+@pytest.mark.skipif(not (ROOT / "docker-compose.yml").exists(), reason="not in the image")
+@pytest.mark.parametrize("service", ["api", "indexer"])
+def test_compose_passes_both_keys_of_the_models(service):
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
+    assert {"LOCAL_LLM_KEY", "LLM_API_KEY"} <= set(services[service]["environment"])
 
 
 # -- SQL parameters -----------------------------------------------------------

@@ -168,7 +168,7 @@ def env(scratch, tmp_path, monkeypatch, capsys):
     migrate(db)
     monkeypatch.setenv("DATABASE_URL", make_conninfo(**db.params))
     # Another part of the config needs these, and sync does not.
-    for name in ("LOCAL_LLM_KEY", "ANTHROPIC_API_KEY", "ALERT_WEBHOOK_URL"):
+    for name in ("LOCAL_LLM_KEY", "LLM_API_KEY", "ALERT_WEBHOOK_URL"):
         monkeypatch.delenv(name, raising=False)
     # Files a developer has generated in the example have other dates.
     shutil.copytree(EXAMPLE, tmp_path / "config", ignore=shutil.ignore_patterns("data"))

@@ -292,7 +292,7 @@ def test_the_source_is_never_written_to(live, monkeypatch):
 
 
 def test_config_check(live, monkeypatch):
-    for name in ("LOCAL_LLM_KEY", "ANTHROPIC_API_KEY", "ALERT_WEBHOOK_URL"):
+    for name in ("LOCAL_LLM_KEY", "LLM_API_KEY", "ALERT_WEBHOOK_URL"):
         monkeypatch.setenv(name, "x")
     (live.root / "llm.yaml").unlink()
     (live.root / "schedules.yaml").unlink()
