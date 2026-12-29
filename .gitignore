@@ -40,3 +40,6 @@ desktop/src-tauri/gen/
 .DS_Store
 .idea/
 .vscode/
+
+# Design files
+mockups/
