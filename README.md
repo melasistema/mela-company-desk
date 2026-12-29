@@ -9,7 +9,7 @@ supplier, who owes money, what the latest invoice said or what a contract
 promises — and answers from the company's own CRM, ERP, e-invoices and
 documents, with an AI model of its choosing, local or hosted.
 
-> **Status: in development.** Nothing is released yet.
+> **Status: 0.1.0, the first release.** Still in active development.
 
 ![The desktop app: one button for each list a department needs, by department](docs/desk.png)
 
