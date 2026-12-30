@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
 ### Added
 
 - The desktop app has a rail with the departments, what there is to check, the
@@ -69,6 +71,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The favourites are now called pinned actions. Those that were set stay.
 - Lists in the desktop app say "in 4 days" for what is not due yet, where the
   column was empty before.
+
+### Commits
+
+- **desktop:** show what is behind an answer beside it (2fdbec7)
+- **desktop:** add the company page and switches for look and language (17877fc)
+- **desktop:** show briefing figures and compare duplicate invoices (453baa9)
+- **desktop:** let the assistant suggest questions to start from (325d659)
+- **desktop:** give the app a new look and a start page with figures (976402e)
 
 ## [0.1.0] - 2026-12-29
 

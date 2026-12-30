@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mela-company-desk"
-version = "0.1.0"
+version = "0.2.0"
 description = "Answer a company's business questions over its own data and documents, with every figure checked."
 readme = "README.md"
 requires-python = ">=3.12"
