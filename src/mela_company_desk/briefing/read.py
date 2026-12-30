@@ -3,6 +3,7 @@ where none was written yet, there is none."""
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import psycopg
@@ -20,13 +21,16 @@ _MISSING = (psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege,
             psycopg.errors.InvalidSchemaName)
 
 
-def exists(db: Database, registry: Registry, caller: Caller) -> bool:
+def latest(db: Database, registry: Registry, caller: Caller) -> date | None:
+    """The day of the last one that this caller may read."""
     try:
         with db.connect("tool_reader") as conn:
-            return conn.execute(f"SELECT EXISTS (SELECT FROM reports.briefings WHERE {_MAY})",
-                                _may(registry, caller)).fetchone() == (True,)
+            found = conn.execute(f"SELECT as_of FROM reports.briefings WHERE {_MAY} "
+                                 "ORDER BY run_id DESC, id LIMIT 1",
+                                 _may(registry, caller)).fetchone()
+            return found[0] if found else None
     except (*_MISSING, DatabaseError):
-        return False  # what is wrong is said by whatever needs the database, and not by the desk
+        return None  # what is wrong is said by whatever needs the database, and not by the desk
 
 
 def read(db: Database, config: Config, registry: Registry, caller: Caller,

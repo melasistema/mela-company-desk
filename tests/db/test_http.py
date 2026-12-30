@@ -78,11 +78,52 @@ def test_a_tool_is_the_one_of_the_command_line(client, command, demo):
 def test_the_buttons_are_those_of_the_command_line(client, command):
     found = client().get("/desk?lang=it").json()
     assert found.pop("alerts") is True and found.pop("briefing") is False  # for the app only
+    assert found.pop("briefing_of") is None
     assert found == command("desk", "--json", "--lang", "it")
     found = client().post("/desk/all_customers", json={
         "sort": {"column": "city", "descending": True}})
     assert found.json() == command("desk", "all_customers", "--json", "--sort", "city", "--desc")
     assert client().post("/desk/all_customers").json()["count"] == found.json()["count"]
+
+
+def test_a_figure_is_the_total_of_its_list(client, demo):
+    ask = {"arguments": {"days": 60}}
+    whole = client().post("/desk/supplier_invoices_to_pay", json=ask).json()
+    found = client().post("/desk/supplier_invoices_to_pay", json={**ask, "summary": True}).json()
+    assert "rows" not in found and found == {
+        key: whole[key] for key in ("name", "title", "arguments", "columns", "count", "totals")}
+    assert sql(demo, "SELECT arguments FROM audit.tool_calls ORDER BY id DESC LIMIT 1")[0][0] == {
+        "days": 60, "$desk": {"button": "supplier_invoices_to_pay", "summary": True}}
+
+
+def test_the_large_panel(client, demo):
+    found = client().get("/desk/lead").json()
+    calls = sql(demo, "SELECT tool_name, arguments -> '$desk', request_id FROM audit.tool_calls "
+                      "ORDER BY id DESC LIMIT 2")
+    assert [call[:2] for call in calls] == [
+        ("spend_by_whole_month", {"lead": True}), ("spend_trend", {"lead": True})]
+    assert calls[0][2] == calls[1][2]
+    now = found["trend"]["all_suppliers"][0]
+    assert now["currency"] == "EUR" and len([
+        s for s in found["trend"]["suppliers"] if s["currency"] == "EUR"]) == 5
+    # Its amount is that of the list that a click opens.
+    spent = client().post("/desk/spend_by_supplier", json={
+        "arguments": {"months_back": found["window_months"]}, "summary": True}).json()
+    assert spent["totals"][0]["sums"]["net"] == now["periods"][0]["net"]
+    assert len({m["month"] for m in found["months"]}) == 6
+    # The assistant and whoever calls a tool by its name do not have the one of the chart.
+    assert "spend_by_whole_month" not in client().get("/tools").text
+    error(client().post("/tools/spend_by_whole_month/invoke", json={}), 404, "missing")
+    error(client(CLERK).get("/desk/lead"), 404, "missing")
+
+
+def test_a_role_that_may_compare_and_not_more(demo, config):
+    changed = dataclasses.replace(config, roles=Roles(tools={"staff": ["spend_trend"]}))
+    clerk = client_of(demo, changed, CLERK)
+    assert clerk.get("/desk").json()["home"] == {
+        "figures": [], "lead": "supplier_spend", "lead_list": None}
+    found = clerk.get("/desk/lead").json()
+    assert found["trend"]["all_suppliers"] and found["months"] == []
 
 
 def test_an_amount_never_becomes_a_float(client, demo):
@@ -115,6 +156,11 @@ def test_what_there_is_to_check(client, demo):
     found = client().get("/alerts?lang=it")
     checks = {check["event"]: check for check in found.json()["checks"]}
     assert checks["duplicate_invoice"]["findings"] and checks["shared_iban"]["findings"]
+    twice = checks["duplicate_invoice"]["findings"][0]
+    assert twice["title"] == "Possibile fattura doppia"
+    # Beside the line that has everything: whom it is about and how much, for a narrow place.
+    company, amount = twice["about"].split(", ", 1)
+    assert twice["text"].startswith(f"{company}: ") and amount in twice["text"]
     assert client().get("/desk").json()["alerts"] is True
     # Whoever may not use a check does not hear that there is one.
     clerk = client(CLERK)

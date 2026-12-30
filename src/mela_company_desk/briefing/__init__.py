@@ -6,7 +6,7 @@ figures it is about. `run` puts it together, keeps it and sends it, and `read` g
 may use every tool it is made of.
 """
 
-from .read import exists, read
+from .read import latest, read
 from .run import Report, run
 
-__all__ = ["Report", "exists", "read", "run"]
+__all__ = ["Report", "latest", "read", "run"]

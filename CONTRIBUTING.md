@@ -353,6 +353,28 @@ docker compose exec app mela-company-desk desk all_customers --sort city --page 
 docker compose exec app mela-company-desk desk --as staff --lang it  # what a role sees
 ```
 
+A department has a `title`, and can have a `short` name in each language, of up to 12
+characters, for the narrow places of the desktop app, and an `icon`: `bank`, `box`, `cart`,
+`chart`, `file`, `invoice`, `people`, `sales`, `tools` or `truck`.
+
+`home` puts figures above the buttons on the start page of the desktop app:
+
+```yaml
+home:
+  figures: [unpaid_customer_invoices, supplier_invoices_to_pay]   # at most 6
+  lead: supplier_spend
+  lead_list: spend_by_supplier
+```
+
+- A figure is the total of a button of `sections`, with the arguments it starts with, so
+  it equals the list that it opens. Its tool needs `totals`: the first one is the amount
+  shown. If the list has `days_overdue`, the figure also says how much of it is late.
+- `lead` is the large panel, with the last three months against the three before, the
+  last six months and the top suppliers. `supplier_spend` is the only one so far.
+- `lead_list` is the button that its amount opens.
+
+All of it is optional. Whoever may not use a tool does not see its figure.
+
 `--csv FILE` writes the whole list to a new file, inside the container, and refuses one
 of more than 50,000 rows. In a language with a decimal comma its columns are separated
 by semicolons, as spreadsheets there expect.
@@ -485,7 +507,14 @@ whether the app may read it, since an unsigned app is a new one each time.
 - **In the background:** closing the window leaves the app in the tray, and it goes on checking. What it has
   shown is in `settings.seen.json`, beside its settings, as ids. Notifications need the packaged app: with
   `make desktop-dev`, macOS shows them as from the Terminal.
-- **The icons** come from `desktop/src-tauri/icons/icon.svg`.
+- **The icon of the app** comes from `desktop/src-tauri/icons/icon.svg`. The icons in the window are
+  the paths in `ui/icons.js`. One that `desk.yaml` may name is also in `config/desk.py`.
+- **Colours** have a name at the top of `ui/style.css`, for light and for dark, and are written nowhere
+  else. A test reads that file, and works out the contrast of each text on each ground.
+- **The window can be 380 pixels wide.** Below 600 it has a bar at the bottom instead of the rail. Look at
+  a change in both widths, in light and in dark, and in the language with the longest words.
+- **The fonts** in `ui/fonts/` are Inter 4.1 and Sora SemiBold, cut down to the Latin letters, each with
+  its licence. The app loads nothing from the network but the answers of its server.
 
 The Desktop workflow on GitHub tests and packages the app for macOS, Windows and Linux, and keeps the
 packages for two weeks. It takes minutes that may have to be paid for, so it only runs when somebody

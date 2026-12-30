@@ -27,6 +27,9 @@ pub struct Check {
 struct Finding {
     /// Made of ids, such as `invoices:12-34`.
     finding: String,
+    /// "Possible duplicate invoice", and whom it is about. An older server gives neither.
+    title: Option<String>,
+    about: Option<String>,
     text: String,
     to_do: Option<String>,
     company_id: Option<i64>,
@@ -82,7 +85,31 @@ impl Seen {
     }
 }
 
+/// Of one kind on the start page. More than these become one line with their number.
+const FEW: usize = 2;
+
 impl Found {
+    /// For the start page: a line for each, and the rest is on the page of its own.
+    pub fn brief(&self, language: &Language) -> Value {
+        let mut lines = Vec::new();
+        for check in &self.checks {
+            let about = |one: &Finding| one.about.clone().unwrap_or_else(|| one.text.clone());
+            let mut line = |title: &str, about: String| lines.push(json!({
+                "event": check.event, "title": title, "about": about, "failed": !check.ok}));
+            match check.findings.as_slice() {
+                _ if !check.ok => line(&check.title, language.t("app.check_failed").into()),
+                [first, rest @ ..] if rest.len() >= FEW => line(&check.title, format!(
+                    "{}, {}", about(first), language.with("alert.more", &[
+                        ("count", &language.number(&rest.len().to_string()))]))),
+                few => for one in few {
+                    line(one.title.as_ref().unwrap_or(&check.title), about(one));
+                },
+            }
+        }
+        json!({"lines": lines, "count": self.count(),
+               "all": language.with("app.all_actions", &[("count", &language.number(&self.count().to_string()))])})
+    }
+
     pub fn count(&self) -> usize {
         self.checks.iter().map(|check| check.findings.len()).sum()
     }
@@ -103,7 +130,7 @@ impl Found {
             } else {
                 None
             };
-            json!({"title": check.title, "findings": findings, "note": note, "failed": !check.ok})
+            json!({"event": check.event, "title": check.title, "findings": findings, "note": note, "failed": !check.ok})
         }).collect();
         json!({"checks": checks, "count": self.count()})
     }
@@ -164,6 +191,22 @@ mod tests {
         fs::write(&path, "{ not json").unwrap();
         assert_eq!(told(&mut Seen::load(&path), &found(true, true, &["invoices:1-2"])).len(), 1);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn on_the_start_page_many_of_a_kind_are_one_line() {
+        let brief = |ok, names: &[&str]| found(ok, true, names).brief(language("en"));
+        let two = brief(true, &["a", "b"]);
+        assert_eq!(two["lines"].as_array().unwrap().len(), 2);
+        // As an older server says it.
+        assert_eq!((&two["lines"][0]["title"], &two["lines"][0]["about"]),
+                   (&json!("Possible duplicate invoices"), &json!("Test Supply S.r.l.: 100.00 EUR")));
+        let many = brief(true, &["a", "b", "c", "d"]);
+        assert_eq!((many["lines"].as_array().unwrap().len(), &many["all"]), (1, &json!("All 4")));
+        assert_eq!(many["lines"][0]["about"], "Test Supply S.r.l.: 100.00 EUR, and 3 more");
+        // A check that failed does not look like one that found nothing.
+        assert_eq!(brief(false, &[])["lines"][0]["failed"], true);
+        assert_eq!(brief(true, &[])["lines"], json!([]));
     }
 
     #[test]

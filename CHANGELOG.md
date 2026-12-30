@@ -6,6 +6,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The desktop app has a rail with the departments, what there is to check, the
+  briefing and the settings, always one click away. Its window can now be as
+  narrow as a phone; the rail then becomes a bar at the bottom, and the pinned
+  buttons come first.
+- In `desk.yaml` a department can have a `short` name of up to 12 characters
+  for that rail, and an `icon`. Both are optional: without them the app uses
+  the title and a general icon.
+- The start page of the desktop app shows figures above the buttons: what
+  customers owe, what is to be paid, the open orders, the spend with suppliers
+  by month against the months before, and what needs attention. A company
+  chooses them under `home` in `desk.yaml`. A figure is the total of a list that
+  has a button, so it always equals the list it opens, and nobody sees a figure
+  of a list that is not for them. Without `home` there are only the buttons.
+- A list says how much of its total is how late, and how many companies it is
+  about. If it is empty only because of a box that is ticked, it says what there
+  is without it. On a phone each row has two lines and opens to the rest, and
+  the order is chosen above the list.
+- `POST /desk/{button}` takes `summary: true`, for the totals of a list without
+  its rows. `GET /desk/lead` gives the figures of the large panel, and
+  `GET /desk` the settings of the start page and the date of the latest
+  briefing. Findings in `GET /alerts` have a `title` and an `about`.
+
+### Changed
+
+- The desktop app has a new look, light or dark as the system is, with its own
+  typefaces (Inter and Sora, both under the SIL Open Font License) and a new
+  icon. A test checks that every text can be read on its ground.
+- The favourites are now called pinned actions. Those that were set stay.
+- Lists in the desktop app say "in 4 days" for what is not due yet, where the
+  column was empty before.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

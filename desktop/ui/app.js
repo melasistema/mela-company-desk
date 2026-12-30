@@ -14,6 +14,7 @@ let app = {};        // what "start" said: texts, languages, the address
 let home = null;     // the company, its buttons and the favourites
 let trail = [];      // the screens on the way here; the last one is shown
 let talk = fresh();  // the conversation with the assistant; it is kept nowhere else
+let waiting = 0;       // the findings there are to check, as last heard
 let turn = 0;        // counts up with each screen, so that an answer that comes too late is dropped
 
 const t = (key, values = {}) =>
@@ -33,15 +34,18 @@ function el(tag, given = {}, ...children) {
 
 // -- from one screen to another -------------------------------------------------
 
-const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, list: drawList,
+const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, actions: drawActions, list: drawList,
                   company: drawCompany, document: drawDocument, assistant: drawAssistant, alerts: drawAlerts,
                   briefing: drawBriefing };
 
 function show() {
   turn += 1;
   const now = trail.at(-1);
+  document.body.dataset.screen = now.screen;
+  drawWays(now);
   drawBar(now.screen);
   $("main").replaceChildren();
+  $("main").className = "";
   screens[now.screen](now);
   if (!["connect", "settings"].includes(now.screen)) refreshSources();
   refreshCount();
@@ -84,11 +88,12 @@ function failed(failure, again) {
   // With the request id, whoever manages the server finds it in the log. A wrong key needs none.
   const more = [detail, code === "key" ? null : id].filter(Boolean).join(" · ");
   const key = code === "key" || code === "app.error.key_needed" || code === "app.error.keychain";
-  return el("div", { class: "failure", role: "alert" }, el("p", {}, message),
+  return el("div", { class: "failure", role: "alert" }, icon("warn"), el("div", {}, el("p", {}, message),
     more ? el("small", {}, more) : null,
-    again ? el("button", { class: "plain", onclick: again }, t("app.again")) : null,
-    again && (key || trail.at(-1).screen === "home")
-      ? el("button", { class: "plain", onclick: () => open("settings") }, t("app.settings")) : null);
+    el("div", { class: "do" },
+      again ? el("button", { class: "plain", onclick: again }, t("app.again")) : null,
+      again && (key || trail.at(-1).screen === "home")
+        ? el("button", { class: "plain", onclick: () => open("settings") }, t("app.settings")) : null)));
 }
 
 let saying;
@@ -99,20 +104,82 @@ function say(text) {
 }
 
 const title = (text) => el("h1", { tabindex: "-1" }, text);
+/** Something drawn. `attributes` has numbers and names of classes: the page may set no style. */
+function shape(tag, attributes = {}, ...children) {
+  const made = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
+  made.append(...children);
+  return made;
+}
+
+/** How long a part is, of 100. What is there is never too short to be seen. */
+const bar = (share) => shape("svg", { class: "bar", "aria-hidden": "true" },
+  shape("rect", { class: "track", width: "100%", height: "100%", rx: 2 }),
+  shape("rect", { class: "filled", width: `${share > 0 ? Math.max(share, 1) : 0}%`, height: "100%", rx: 2 }));
+
+const loading = () => el("p", { class: "soft" }, t("app.loading"));
+
+/** The name of a screen. `back`: it is reached from another one, and not from the side. */
+const head = (heading, { back: way, beside = [], under, right } = {}) => el("div", { class: "head" },
+  way && trail.length > 1 ? el("button", { class: "quiet", title: t("app.back"), "aria-label": t("app.back"),
+    onclick: back }, icon("back", 20)) : null,
+  el("div", { class: "grow" }, el("div", { class: "named" }, heading, beside),
+    under ? el("p", { class: "soft" }, under) : null),
+  right);
+
+const note = (text, warns) => el("div", { class: warns ? "note warning" : "note" },
+  icon(warns ? "warn" : "info"), el("p", {}, text));
+
+// -- the way around: at the side, or at the bottom of a phone -------------------
+
+/** What is marked as the current place. A list belongs to the department of its button. */
+function placeOf({ screen, section, name }) {
+  if (screen === "list") section = home.sections.findIndex((one) => one.buttons.some((b) => b.name === name));
+  else if (screen !== "actions") return screen;
+  return section >= 0 ? `section ${section}` : "actions";
+}
+
+function drawWays(now) {
+  if (now.screen === "connect") {
+    $("rail").replaceChildren();
+    $("tabs").replaceChildren();
+    return;
+  }
+  const here = home ? placeOf(now) : now.screen;
+  const place = (name, drawn, text, to, count) => el("button", { class: "place", title: text,
+    "aria-current": here === name || (name === "actions" && here.startsWith("section")) ? "page" : null,
+    onclick: to ?? (() => { if (here !== name || now.id) open(name); }) },
+    icon(drawn, 20), el("span", {}, text), count ? counted() : null);
+  const start = () => place("home", "home", t("app.home"));
+  const settings = () => place("settings", "settings", t("app.settings"));
+  $("rail").replaceChildren(el("div", { class: "mark", "aria-hidden": "true" }, "CD"), start(),
+    ...(home?.sections ?? []).map((one, i) => place(`section ${i}`, one.icon, one.short,
+      () => open("actions", { section: i }))),
+    el("span", { class: "space" }),
+    ...(home?.alerts ? [place("alerts", "warn", t("app.to_check"), null, true)] : []),
+    ...(home?.briefing ? [place("briefing", "news", t("app.briefing"))] : []), settings());
+  $("tabs").replaceChildren(start(),
+    ...(home ? [place("actions", "grid", t("app.actions"))] : []),
+    ...(home?.assistant ? [place("assistant", "chat", t("app.ask"))] : []),
+    ...(home?.briefing ? [place("briefing", "news", t("app.briefing"))] : []), settings());
+}
+
+/** The number of open findings. All of them are filled in together. */
+const counted = () => el("span", { class: "count", hidden: !waiting }, String(waiting));
 
 // -- the bar and the foot -------------------------------------------------------
 
 function drawBar(screen) {
   if (screen === "connect" || !home) {
-    $("bar").replaceChildren(...(trail.length > 1 ? [backButton()] : []));
+    $("bar").replaceChildren();
     return;
   }
   $("bar").replaceChildren(
-    ...(trail.length > 1 ? [backButton()] : []),
-    el("button", { class: "who", title: t("app.home"), onclick: () => open("home") },
-      el("b", {}, home.company), el("span", {}, home.roles)),
+    el("div", { class: "mark", "aria-hidden": "true" }, "CD"),
+    el("div", { class: "who" }, el("b", { title: home.company }, home.company), el("span", {}, home.roles)),
     searchField({
-      id: "search", label: t(home.companies ? "app.search" : "app.search_actions"),
+      id: "search",
+      label: t(home.search ? "app.search_all" : home.companies ? "app.search" : "app.search_actions"),
       actions: true, companies: home.companies, documents: home.search, assistant: home.assistant,
       pick: (kind, one) => {
         if (kind === "companies") open("company", { id: one.id });
@@ -123,23 +190,19 @@ function drawBar(screen) {
           if (!talk.working) question();
         }
       } }),
-    home.assistant ? el("button", { class: "icon", onclick: () => {
-      if (screen !== "assistant") open("assistant");
-    } }, t("app.assistant")) : "",
-    home.alerts ? el("button", { class: "icon", id: "to-check", onclick: () => {
-      if (screen !== "alerts") open("alerts");
-    } }, t("app.to_check")) : "",
-    el("button", { class: "icon", onclick: () => { if (screen !== "settings") open("settings"); } },
-      t("app.settings")));
+    home.assistant && screen !== "assistant" ? el("button", { class: "main", onclick: () => open("assistant") },
+      icon("chat"), el("span", { class: "long" }, t("app.assistant")),
+      el("span", { class: "brief" }, t("app.ask"))) : "");
 }
-
-const backButton = () =>
-  el("button", { class: "icon", title: t("app.back"), "aria-label": t("app.back"), onclick: back }, "←");
 
 /** What the app found on its own in the background, so nothing is asked here. */
 async function refreshCount() {
   const count = await core("open_findings").catch(() => null);
-  $("to-check")?.replaceChildren(t("app.to_check"), ...(count ? [" ", el("b", {}, String(count))] : []));
+  waiting = count ?? 0;
+  for (const node of document.querySelectorAll(".count")) {
+    node.textContent = String(waiting);
+    node.hidden = !waiting;
+  }
 }
 setInterval(refreshCount, 30000);
 
@@ -155,9 +218,14 @@ async function refreshSources() {
   $("foot").replaceChildren(
     ...found.lines.filter((line) => line.warn).map((line) => el("span", { class: "warn" }, line.text)),
     ...(found.fine.length ? [el("span", {}, t("app.data_from"))] : []),
-    ...found.fine.map((one) => el("span", { class: one.stale ? "old" : null }, `${one.source} ${one.time}`)),
+    ...found.fine.map((one) => el("span", { class: one.stale ? "old" : null }, el("span", { class: "dot" }),
+      el("span", { class: "code" }, one.source), one.stale ? t("app.late", { time: one.time }) : one.time)),
     ...found.lines.filter((line) => !line.warn).map((line) => el("span", {}, line.text)));
 }
+
+// What sticks to the bottom of the page stands above it.
+new ResizeObserver(() => document.documentElement.style.setProperty("--foot", `${$("foot").offsetHeight}px`))
+  .observe($("foot"));
 
 // -- the search -----------------------------------------------------------------
 
@@ -263,14 +331,14 @@ function searchField({ id, label, actions, companies, documents, assistant, valu
     }
   });
   input.addEventListener("blur", close);
-  return el("div", { class: "search" }, input, list);
+  return el("div", { class: "search" }, icon("search"), input, list);
 }
 
-// -- the start page -------------------------------------------------------------
+// -- the start page, and all actions --------------------------------------------
 
 async function drawHome(now) {
   if (!home) {
-    $("main").append(el("p", { class: "soft" }, t("app.loading")));
+    $("main").append(loading());
     const answer = await ask("home");
     if (!answer) return;
     if (answer.failure) {
@@ -278,37 +346,175 @@ async function drawHome(now) {
       return;
     }
     home = answer.found;
+    drawWays(now);
     drawBar("home");
   }
   const all = home.sections.flatMap((section) => section.buttons);
-  const favourites = home.favourites.map((name) => all.find((b) => b.name === name)).filter(Boolean);
-  const department = (name, buttons) => el("section", { class: "department" }, el("h2", {}, name),
-    el("div", { class: "tiles" }, buttons.map(tile)));
+  const pinned = home.favourites.map((name) => all.find((b) => b.name === name)).filter(Boolean);
+  // On a phone these are enough, with the way to all of them.
+  $("main").className = pinned.length ? "has-pinned" : "";
+  const parts = [
+    home.lead ? part(now, "section", "panel lead", "lead", {}, drawLead) : null,
+    home.alerts ? part(now, "section", "panel attention", "attention", {}, drawAttention)
+      : home.briefing ? el("section", { class: "panel attention" }, drawAttention({ lines: [] })) : null,
+    home.figures.length ? el("div", { class: "figures" }, home.figures.map((button) =>
+      part(now, "div", "", "figure", { name: button.name }, (found) => drawFigure(button, found)))) : null,
+  ].filter(Boolean);
+  now.drawn = true;
   $("main").replaceChildren(
-    ...(home.briefing ? [el("button", { class: "plain briefing", onclick: () => open("briefing") },
-      t("app.briefing"))] : []),
-    ...(favourites.length ? [department(t("app.favourites"), favourites)] : []),
-    ...home.sections.map((section) => department(section.title, section.buttons)),
-    ...(all.length ? [] : [el("p", {}, t("app.no_buttons"))]));
+    ...(parts.length ? [el("div", { class: "today" }, parts)] : []),
+    ...(pinned.length ? [el("section", { class: "department pinned" },
+      el("div", { class: "top" }, icon("pin"), el("h2", {}, t("app.favourites")),
+        el("button", { class: "link only-phone", onclick: () => open("actions") },
+          t("app.all_actions", { count: all.length }))),
+      el("div", { class: "tiles" }, pinned.map(tile)))] : []),
+    departments());
   settle(now);
-  $("search")?.focus({ preventScroll: true });
+  // On a phone that would open the keyboard.
+  if (window.matchMedia("(min-width: 600px)").matches) $("search")?.focus({ preventScroll: true });
 }
 
-function tile(button) {
+/** One panel of the start page. Each asks for itself, so that a slow one holds up no other. What was
+    there the last time stays until the new answer has come. */
+function part(now, tag, look, command, given, draw) {
+  const node = el(tag, { class: look || null }, loading());
+  const key = `${command} ${given.name ?? ""}`;
+  const known = (home.shown ??= {})[key];
+  if (known) node.replaceChildren(...draw(known));
+  const load = async () => {
+    const answer = await ask(command, given);
+    if (!answer) return;
+    if (answer.found) {
+      home.shown[key] = answer.found;
+      node.replaceChildren(...draw(answer.found));
+      if (command === "attention") refreshCount();
+    } else if (answer.failure.code === "missing") node.remove();
+    else {
+      delete home.shown[key];
+      node.classList.add("panel");
+      node.replaceChildren(failed(answer.failure, load));
+    }
+    settle(now);
+  };
+  // A pin was pushed: only the buttons change.
+  if (!(known && now.drawn)) load();
+  return node;
+}
+
+const amount = (value, currency) => [value, " ", el("small", {}, currency)];
+
+/** The total of a list, and the way to it. */
+const drawFigure = (button, found) => [el("button", { class: "panel key",
+  onclick: () => open("list", { name: button.name }) },
+  el("span", { class: "label" }, button.title),
+  el("span", { class: "value" }, amount(found.value, found.currency ?? "")),
+  el("span", { class: found.late ? "means late" : "means" }, found.late ? icon("warn", 14) : null,
+    el("span", {}, [found.line, ...found.others].join(", "))),
+  found.notes.map((text) => el("span", { class: "means" }, text)))];
+
+function drawLead(found) {
+  if (found.empty) return [el("h2", { class: "label" }, found.title), el("p", { class: "soft" }, found.empty)];
+  const value = amount(found.value, found.currency);
+  return [el("h2", { class: "label" }, found.title),
+    el("p", { class: "display" }, found.opens
+      ? el("button", { onclick: () => open("list", { ...found.opens }) }, value) : value),
+    el("p", { class: "against" }, found.change ? el("span", { class: "badge" }, found.change) : null,
+      el("span", {}, [found.before, ...found.others].join(", "))),
+    ...found.notes.map((text) => el("p", { class: "soft small" }, text)),
+    el("div", { class: "halves" },
+      found.chart ? el("div", {}, el("h3", { class: "label" }, found.chart.title), drawChart(found.chart)) : null,
+      found.suppliers.length ? el("div", {}, el("h3", { class: "label" }, found.suppliers_title),
+        el("ul", { class: "ranks" }, found.suppliers.map((one) => el("li", {}, el("div", {},
+          one.company === null ? el("span", {}, one.title)
+            : el("button", { class: "link", onclick: () => open("company", { id: one.company }) }, one.title),
+          el("b", {}, one.value)), bar(one.share))))) : null)];
+}
+
+/** Bars from zero. Places are in percent, so it fits any width without being drawn again. */
+function drawChart({ ticks, bars }) {
+  const wide = 100 / bars.length;
+  const lines = ticks.map(({ at }) => shape("line", { x1: 0, x2: "100%", y1: `${at}%`, y2: `${at}%` }));
+  const drawn = bars.flatMap((one, i) => {
+    const place = { x: `${wide * (i + 0.28)}%`, width: `${wide * 0.44}%` };
+    const [top, tall] = [one.from, one.to - one.from];
+    // Round only at the end that says how much: the other one reaches past the frame, which cuts it.
+    const made = shape("g", {}, shape("title", {}, `${one.title}: ${one.value}`),
+      shape("svg", { ...place, y: `${top}%`, height: `${tall}%`, class: one.below ? "column below" : "column" },
+        shape("rect", { width: "100%", rx: 4 })),
+      // All of its height answers to the pointer.
+      shape("rect", { class: "touch", x: `${wide * i}%`, width: `${wide}%`, y: 0, height: "100%" }));
+    if (!one.label) return [made];
+    const said = shape("text", { x: `${wide * (i + 0.5)}%`, y: `${top}%`, dy: -8 });
+    said.append(one.label);
+    return [made, said];
+  });
+  const axis = shape("svg", { class: "axis", "aria-hidden": "true" }, ...ticks.map(({ at, title: text }) => {
+    const said = shape("text", { x: "100%", y: `${at}%`, dy: 4 });
+    said.append(text);
+    return said;
+  }));
+  return el("div", { class: "chart", role: "img",
+    "aria-label": bars.map((one) => `${one.title} ${one.value}`).join(", ") },
+    axis, shape("svg", { class: "plot" }, ...lines, ...drawn),
+    el("div", { class: "months", "aria-hidden": "true" }, bars.map((one) => el("span", {}, one.title))));
+}
+
+/** What waits for somebody, and the latest briefing. */
+function drawAttention(found) {
+  const line = (drawn, look, name, about, to) => el("li", {}, el("button", { onclick: () => open(to) },
+    el("span", { class: `kind ${look}` }, icon(drawn)),
+    el("span", { class: "grow" }, el("b", {}, name), el("span", { class: "soft" }, about)), icon("right")));
+  const lines = found.lines.map((one) => {
+    const [drawn, look] = KINDS[one.event] ?? ["warn", "warning"];
+    return line(drawn, one.failed ? "warning" : look, one.title, one.about, "alerts");
+  });
+  if (home.briefing) {
+    lines.push(line("news", "", home.briefing_of ?? t("app.briefing"), t("app.briefing_ready"), "briefing"));
+  }
+  return [el("div", { class: "top" }, el("h2", {}, t("app.attention")),
+    found.count ? el("button", { class: "link", onclick: () => open("alerts") }, found.all) : null),
+    home.alerts && !found.lines.length
+      ? el("p", { class: "fine" }, icon("check"), t("app.nothing_waits")) : null,
+    el("ul", { class: "waits" }, lines)].filter(Boolean);
+}
+
+const departments = () => home.sections.length
+  ? el("div", { class: "departments" }, home.sections.map((one) => el("section", { class: "department" },
+    el("div", { class: "top" }, icon(one.icon), el("h2", { tabindex: "-1" }, one.title)),
+    el("div", { class: "tiles" }, one.buttons.map(tile)))))
+  : el("p", {}, t("app.no_buttons"));
+
+/** `now.section`: the department that somebody chose at the side. */
+function drawActions(now) {
+  const heading = title(t("app.actions"));
+  $("main").replaceChildren(head(heading), departments());
+  const chosen = document.querySelectorAll(".department")[now.section];
+  (chosen?.querySelector("h2") ?? heading).focus({ preventScroll: true });
+  if (now.scroll) settle(now);
+  else chosen?.querySelector(".top").scrollIntoView();
+}
+
+const tile = (button) => el("div", { class: "tile" },
+  el("button", { class: "push", onclick: () => open("list", { name: button.name }) }, button.title),
+  pin(button, "pin", () => {
+    trail.at(-1).scroll = window.scrollY;
+    show();
+  }));
+
+/** `done`: what to do once it is pinned, or not any more. */
+function pin(button, look, done) {
   const on = home.favourites.includes(button.name);
   const label = t(on ? "app.unpin" : "app.pin");
-  return el("div", { class: "tile" },
-    el("button", { class: "push", onclick: () => open("list", { name: button.name }) }, button.title),
-    el("button", { class: "pin", title: label, "aria-label": `${label}: ${button.title}`,
-      "aria-pressed": String(on), onclick: async () => {
-        trail.at(-1).scroll = window.scrollY;
-        try {
-          home.favourites = await core("pin", { name: button.name, on: !on });
-          show();
-        } catch (failure) {
-          say(failure.message ?? String(failure));
-        }
-      } }, on ? "★" : "☆"));
+  return el("button", { class: look, title: label, "aria-label": `${label}: ${button.title}`,
+    "aria-pressed": String(on), onclick: async (event) => {
+      const pushed = event.currentTarget;
+      try {
+        home.favourites = await core("pin", { name: button.name, on: !on });
+        done(pushed);
+      } catch (failure) {
+        say(failure.message ?? String(failure));
+      }
+    } }, icon("pin"));
 }
 
 // -- a list ---------------------------------------------------------------------
@@ -319,12 +525,22 @@ const wanted = ({ name, arguments: given, sort, page, company }) =>
 async function drawList(now) {
   const heading = title(now.title ?? t("app.loading"));
   const exporting = el("button", { class: "plain", disabled: true, onclick: () => save(now, exporting) },
-    t("app.export"));
+    icon("download"), el("span", {}, t("app.export")));
+  // What is on the page of a company only cannot be pinned.
+  const button = home.sections.flatMap((section) => section.buttons).find((one) => one.name === now.name);
+  const pinning = () => pin(button, "quiet", (old) => {
+    const next = pinning();
+    old.replaceWith(next);
+    next.focus();
+  });
+  const summed = el("div", { class: "sums" });
+  const sorting = el("div", { class: "sorting only-phone" });
+  const rows = el("p", { class: "soft" });
   const fields = el("div", { class: "fields" });
   const result = el("div", { "aria-live": "polite" });
-  $("main").append(el("div", { class: "head" },
-    el("div", { class: "grow" }, heading, now.about ? el("p", { class: "soft" }, now.about) : null),
-    exporting), fields, result);
+  $("main").append(head(heading, { back: true, beside: button ? [pinning()] : [], under: now.about,
+    right: exporting }), summed,
+    el("div", { class: "filters" }, fields, rows), sorting, result);
   heading.focus({ preventScroll: true });
 
   let drawn = false, round = 0;
@@ -336,6 +552,8 @@ async function drawList(now) {
     result.classList.remove("busy");
     if (answer.failure) {
       exporting.disabled = true;
+      summed.replaceChildren();
+      rows.textContent = "";
       const typed = ["app.error.number", "app.error.amount"].includes(answer.failure.code);
       result.replaceChildren(failed(answer.failure, typed ? null : load));
       return;
@@ -345,24 +563,55 @@ async function drawList(now) {
     // Only once, so that a field does not lose the focus while somebody uses it.
     if (!drawn) {
       fields.replaceChildren(...found.fields.map((field) => control(field, now, load)));
+      if (found.table?.rows.length) sorting.replaceChildren(...sorter(found.table, now, load));
       if (found.waits) fields.querySelector("input")?.focus();
     }
-    drawn = true;
+    drawn ||= Boolean(found.waits || found.table.rows.length);
     exporting.disabled = Boolean(found.waits) || found.table.rows.length === 0;
+    summed.replaceChildren(...(found.waits ? [] : drawTotals(found.table, true)));
+    rows.textContent = found.waits || !found.table.rows.length ? "" : found.table.count;
     if (found.waits) {
       result.replaceChildren(el("p", { class: "soft" }, found.waits));
+      return;
+    }
+    if (found.hint) {
+      const wider = () => {
+        now.arguments = { ...now.arguments, [found.hint.field]: false };
+        drawn = false;  // the box has to follow
+        load();
+      };
+      result.replaceChildren(el("div", { class: "panel nothing" }, icon("info", 20), el("p", {}, found.hint.text),
+        el("button", { class: "plain", onclick: wider }, t("app.filter_off"))));
       return;
     }
     const turned = (page) => { now.page = page; window.scrollTo(0, 0); load(); };
     // What a search found is read, in the order of how well it fits. A list is compared.
     const hits = found.table.columns.some((column) => column.name === "excerpt");
-    result.replaceChildren(...(hits ? drawHits(found.table, turned) : drawTable(found.table, {
+    result.replaceChildren(...(hits ? drawHits(found.table, turned) : drawRows(found.table, {
       sort: now.sort, sorted: (sort) => { now.sort = sort; now.page = 1; load(); }, turned })),
-    ...(found.see_also?.length ? [el("p", { class: "also" }, `${t("app.see_also")}: `,
-      found.see_also.map((one, i) => [i ? ", " : null, documentLink(one.title, one.id)]).flat())] : []));
+    ...(found.see_also?.length ? [el("div", { class: "also" }, el("span", { class: "soft" }, t("app.see_also")),
+      found.see_also.map((one) => documentLink([icon("file"), " ", one.title], one.id)))] : []));
     settle(now);
   };
   load();
+}
+
+/** On a phone there are no headings to push. */
+function sorter(table, now, load) {
+  if (table.columns.some((column) => column.name === "excerpt")) return [];
+  const turn = el("button", { class: "quiet", title: t("app.sort_turn"), "aria-label": t("app.sort_turn"),
+    onclick: () => sorted({ ...now.sort, descending: !now.sort.descending }) });
+  const mark = () => {
+    turn.disabled = !now.sort;
+    turn.replaceChildren(icon(now.sort?.descending ? "down" : "up", 20));
+  };
+  const sorted = (sort) => { now.sort = sort; now.page = 1; mark(); load(); };
+  mark();
+  return [el("label", {}, el("span", {}, t("app.sort")), el("select", { onchange: ({ target }) => {
+    const column = table.columns.find((one) => one.name === target.value);
+    sorted(column && { column: column.name, descending: column.figure });
+  } }, el("option", { value: "" }, t("app.sort_usual")), table.columns.map((column) =>
+    el("option", { value: column.name, selected: now.sort?.column === column.name }, column.title)))), turn];
 }
 
 /** One setting of a list. Changing it loads the list again. */
@@ -375,7 +624,7 @@ function control(field, now, load) {
   if (field.type === "company") {
     const label = t(field.required ? "app.search_company" : "app.all_companies");
     now.names ??= {};
-    return el("label", {}, field.title, searchField({
+    return el("label", {}, el("span", {}, field.title), searchField({
       id: `field-${field.name}`, label, companies: true, value: now.names[field.name],
       pick: (_, one, input) => {
         input.value = now.names[field.name] = one.title;
@@ -387,17 +636,17 @@ function control(field, now, load) {
       } }));
   }
   if (field.type === "boolean") {
-    return el("label", {}, el("input", { type: "checkbox", checked: field.value === true,
-      onchange: (event) => set(event.target.checked) }), field.title);
+    return el("label", { class: "check" }, el("input", { type: "checkbox", checked: field.value === true,
+      onchange: (event) => set(event.target.checked) }), el("span", {}, field.title));
   }
   if (field.choices.length) {
-    return el("label", {}, field.title, el("select", { onchange: (event) => set(event.target.value) },
+    return el("label", {}, el("span", {}, field.title), el("select", { onchange: (event) => set(event.target.value) },
       field.choices.map((choice) => el("option", { value: choice.value,
         selected: choice.value === field.value }, choice.title))));
   }
   const figure = field.type === "integer" || field.type === "decimal";
   const words = field.type === "string";
-  return el("label", {}, field.title, el("input", {
+  return el("label", {}, el("span", {}, field.title), el("input", {
     type: field.type === "date" ? "date" : words ? "search" : "text",
     class: figure ? "number" : words ? "words" : null, maxlength: field.max_length,
     inputmode: figure ? "decimal" : null, value: field.value ?? "", autocomplete: "off",
@@ -417,48 +666,83 @@ function drawPages(table, turned) {
 
 /** What a search in the documents found: the title, where it is, and the words around it. */
 function drawHits(table, turned) {
-  const notes = table.notes.map((note) => el("p", { class: "note" }, note));
+  const notes = table.notes.map((text) => note(text));
   if (!table.rows.length) return notes.length ? notes : [el("p", { class: "soft" }, t("app.empty"))];
-  return [...notes, ...table.rows.map((row) => {
+  return [...notes, el("div", { class: "panel items" }, table.rows.map((row) => {
     const said = Object.fromEntries(table.columns.map((column, i) => [column.name, row.cells[i]]));
     const about = table.columns.filter(({ name }) => said[name] && !["title", "excerpt"].includes(name))
       .map(({ name, title }) => name === "page" ? t("app.document_page", { page: said.page })
         : name === "modified" ? `${title} ${said.modified}` : said[name]);
-    return el("article", { class: "hit" },
+    return el("article", {}, icon("file"), el("div", { class: "grow" },
       el("h2", {}, row.document === null ? said.title
         : documentLink(said.title, row.document, row.document_page)),
-      el("p", { class: "soft" }, about.join(" · ")), el("p", {}, said.excerpt));
-  }), drawPages(table, turned)].filter(Boolean);
+      el("p", { class: "soft" }, about.join(" · ")), el("p", {}, said.excerpt)));
+  })), drawPages(table, turned)].filter(Boolean);
 }
 
+/** The totals of the whole list, which the server worked out: one panel for each currency. `whole`: at
+    the top of its own page, with how late it is. */
+const drawTotals = (table, whole) => table.rows.length ? table.totals.map((total, i) =>
+  el("div", { class: whole ? "panel sum" : "sum" },
+    el("div", {}, el("p", { class: "label" }, total.title),
+      el("p", { class: whole && !i ? "display" : "value" }, amount(total.value, total.currency)),
+      el("p", { class: "soft" }, [total.about, ...total.more.map(([name, value]) => `${name} ${value}`)].join(", "))),
+    whole && total.ages.length ? el("ul", { class: "ages" }, total.ages.map((age) => el("li", {},
+      el("span", { class: "label" }, age.title), el("b", {}, age.value), bar(age.share),
+      el("span", { class: "soft number" }, age.count)))) : null)) : [];
+
 /** `most`: only the first rows, on the page of a company. */
-function drawTable(table, { sort, sorted, turned, most }) {
-  const notes = table.notes.map((note) => el("p", { class: "note" }, note));
+function drawRows(table, { sort, sorted, turned, most }) {
+  const notes = table.notes.map((text) => note(text));
   if (!table.rows.length) return notes.length ? notes : [el("p", { class: "soft" }, t("app.empty"))];
-  const head = table.columns.map((column) => {
+  const heads = table.columns.map((column) => {
     const mine = sort?.column === column.name;
     const next = { column: column.name, descending: mine ? !sort.descending : column.figure };
-    return el("th", { scope: "col", class: column.figure ? "figure" : null,
+    return el("th", { scope: "col", class: [column.figure ? "figure" : "", column.spare ? "spare" : ""].join(" "),
       "aria-sort": mine ? (sort.descending ? "descending" : "ascending") : null },
       sorted ? el("button", { onclick: () => sorted(next) },
-        column.title + (mine ? (sort.descending ? " ↓" : " ↑") : "")) : column.title);
+        mine ? icon(sort.descending ? "down" : "up", 14) : null, column.title) : column.title);
   });
   const rows = table.rows.slice(0, most).map((row) => el("tr", {}, row.cells.map((cell, i) => {
     const column = table.columns[i];
     const shown = column.name === "company" && row.company !== null
       ? el("button", { class: "link", onclick: () => open("company", { id: row.company }) }, cell)
       : column.name === "title" && row.document !== null
-        ? documentLink(cell, row.document, row.document_page) : cell;
+        ? documentLink(cell, row.document, row.document_page)
+        : column.place === "late" && row.late ? el("span", { class: "badge critical" }, cell) : cell;
     // A date or a number of a document stays on one line.
-    return el("td", { class: column.figure ? "figure" : cell.length < 20 ? "short" : null }, shown);
+    return el("td", { class: [column.figure ? "figure" : cell.length < 20 ? "short" : "", `at-${column.place}`,
+      column.spare ? "spare" : ""].join(" ") }, shown);
   })));
-  return [...notes,
-    most && !table.totals.length ? null : el("div", { class: "summary" },
-      most ? null : el("span", {}, table.count),
-      table.totals.map((total) => el("span", {}, `${total.title} `, el("b", {}, total.value)))),
-    el("div", { class: "scroll" }, el("table", {},
-      el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows))),
+  const cards = el("ul", { class: "cards only-phone" }, table.rows.slice(0, most).map((row) => card(table, row)));
+  return [...notes, cards, el("div", { class: "scroll" }, el("table", {},
+      el("thead", {}, el("tr", {}, heads)), el("tbody", {}, rows))),
     drawPages(table, turned)].filter(Boolean);
+}
+
+/** A row on a phone: two lines, and a push opens the rest in place. */
+function card(table, row) {
+  const at = (place) => table.columns.map((column, i) => ({ ...column, cell: row.cells[i] }))
+    .filter((one) => one.place === place && one.cell);
+  const [head] = at("head"), [sum] = at("amount"), [currency] = at("currency"), [late] = at("late");
+  const [line, rest] = [at("line"), at("rest")];
+  const said = [el("b", { class: "name" }, head?.cell ?? "–"),
+    sum ? el("span", { class: "value" }, amount(sum.cell, currency?.cell ?? "")) : null,
+    // A date alone does not say which it is.
+    line.length || late ? el("span", { class: "soft line" }, line.flatMap((one, i) => [i ? " · " : "",
+      el("span", { class: "short" }, /^\d{4}-\d\d-\d\d$/.test(one.cell) ? `${one.title} ${one.cell}` : one.cell)])) : null,
+    late ? el("span", { class: row.late ? "badge critical" : "soft" }, late.cell) : null];
+  const ways = [row.company === null ? null : [t("app.open_company"), "company", { id: row.company }],
+    row.document === null ? null : [t("app.open_document"), "document", { id: row.document, page: row.document_page }],
+  ].filter(Boolean).map(([text, screen, given]) => el("button", { class: "link", onclick: () => open(screen, given) },
+    el("span", {}, text), icon("right")));
+  if (!rest.length && !ways.length) return el("li", {}, el("div", { class: "row" }, said));
+  const more = el("div", { class: "more", hidden: true }, rest.length ? el("dl", {}, rest.map((one) =>
+    el("div", {}, el("dt", {}, one.title), el("dd", {}, one.cell)))) : null, ways);
+  return el("li", {}, el("button", { class: "row", "aria-expanded": "false", onclick: ({ currentTarget }) => {
+    more.hidden = !more.hidden;
+    currentTarget.setAttribute("aria-expanded", String(!more.hidden));
+  } }, said), more);
 }
 
 async function save(now, button) {
@@ -474,8 +758,13 @@ async function save(now, button) {
 
 // -- one company ----------------------------------------------------------------
 
+/** What is known about a company or a document, beside the rest. */
+const drawFacts = (facts) => el("section", { class: "panel first" }, el("h2", {}, t("app.details")),
+  el("dl", { class: "facts" }, facts.map(([name, value]) => el("div", {}, el("dt", {}, name),
+    el("dd", {}, value)))));
+
 async function drawCompany(now) {
-  $("main").append(el("p", { class: "soft" }, t("app.loading")));
+  $("main").append(loading());
   const answer = await ask("company", { id: now.id });
   if (!answer) return;
   if (answer.failure) {
@@ -484,17 +773,18 @@ async function drawCompany(now) {
   }
   const { found } = answer;
   const heading = title(found.title);
-  const lists = found.lists.map((list) => ({ ...list, node: el("section", { class: "about" },
-    el("h2", {}, list.title), el("p", { class: "soft" }, t("app.loading"))) }));
-  const fact = (name, value) => el("div", {}, el("dt", {}, name), el("dd", {}, value));
+  const lists = found.lists.map((list) => ({ ...list, node: el("section", { class: "panel about" },
+    el("h2", {}, list.title), loading()) }));
+  const facts = found.facts.map((one) => [one.title, one.value]);
+  if (found.systems.length) {
+    facts.push([found.systems_title, found.systems.map((one) => el("span", {}, one.name, " ",
+      el("span", { class: "code" }, one.ids)))]);
+  }
   $("main").replaceChildren(
-    el("div", { class: "head" }, el("div", { class: "grow" }, heading,
-      el("p", { class: "soft" }, found.kinds))),
-    ...found.notes.map((note) => el("p", { class: "note" }, note)),
-    el("dl", { class: "facts" }, found.facts.map((one) => fact(one.title, one.value)),
-      found.systems.length ? fact(found.systems_title,
-        found.systems.map((one) => `${one.name} (${one.ids})`).join(", ")) : null),
-    ...lists.map((list) => list.node));
+    head(heading, { back: true, beside: found.kinds.map((kind) => el("span", { class: "badge" }, kind)) }),
+    ...found.notes.map((text) => note(text, true)),
+    el("div", { class: "sides" }, el("div", { class: "stack" }, lists.map((list) => list.node)),
+      drawFacts(facts)));
   heading.focus({ preventScroll: true });
   await Promise.all(lists.map((list) => fill(list, now.id, found.title)));
   if (trail.at(-1) === now) settle(now);
@@ -504,7 +794,7 @@ async function drawCompany(now) {
 
 /** Its text, as the search reads it. The file itself stays where the company keeps it. */
 async function drawDocument(now) {
-  $("main").append(el("p", { class: "soft" }, t("app.loading")));
+  $("main").append(loading());
   const answer = await ask("document", { id: now.id, part: now.part, page: now.page });
   if (!answer) return;
   if (answer.failure) {
@@ -513,27 +803,25 @@ async function drawDocument(now) {
   }
   const { found } = answer;
   const heading = title(found.title);
-  const fact = (name, value) => el("div", {}, el("dt", {}, name), el("dd", {}, value));
   let there = null;
   const text = found.passages.flatMap((passage) => {
-    const place = passage.place ? el("p", { class: "place" }, passage.place) : null;
+    const place = passage.place ? el("p", { class: "place-in" }, passage.place) : null;
     if (passage.page === now.page) there ??= place;
     return [place, passage.heading ? el("h2", {}, passage.heading) : null,
       el("p", { class: "text" }, passage.text)];
   });
   const turned = (part) => { now.part = part; now.page = undefined; window.scrollTo(0, 0); show(); };
   const pages = () => drawPages({ place: found.place, page: found.part, pages: found.parts }, turned);
-  $("main").replaceChildren(...[
-    el("div", { class: "head" }, el("div", { class: "grow" }, heading,
-      found.description ? el("p", { class: "soft" }, found.description) : null)),
-    ...found.notes.map((note) => el("p", { class: "note" }, note)),
-    el("dl", { class: "facts" }, found.facts.map((one) => fact(one.title, one.value)),
-      found.companies.length ? fact(t("app.document_companies"), el("span", {},
-        found.companies.map((one, i) => [i ? ", " : null, home.companies ? el("button", { class: "link",
-          onclick: () => open("company", { id: one.id }) }, one.title) : one.title]).flat()
-          .filter(Boolean))) : null),
-    pages(), found.passages.length ? el("article", { class: "paper" }, text) : null, pages(),
-  ].filter(Boolean));
+  const facts = found.facts.map((one) => [one.title, one.value]);
+  if (found.companies.length) {
+    facts.push([t("app.document_companies"), found.companies.map((one) => el("span", {}, home.companies
+      ? el("button", { class: "link", onclick: () => open("company", { id: one.id }) }, one.title) : one.title))]);
+  }
+  $("main").replaceChildren(head(heading, { back: true, under: found.description }),
+    ...found.notes.map((text) => note(text, true)),
+    el("div", { class: "sides" }, el("div", {},
+      found.passages.length ? el("article", { class: "panel paper" }, text) : null, pages()),
+      drawFacts(facts)));
   heading.focus({ preventScroll: true });
   if (now.scroll) settle(now);
   // The first page is where it opens anyway, with what the document is above it.
@@ -542,11 +830,14 @@ async function drawDocument(now) {
 
 // -- what there is to check -----------------------------------------------------
 
+/** How each kind looks. One of a newer server is a warning. */
+const KINDS = { duplicate_invoice: ["copy", "critical"], shared_iban: ["bank", "critical"],
+                knowledge_overdue: ["file", "warning"] };
+
 async function drawAlerts(now) {
   const heading = title(t("app.to_check"));
-  const result = el("div", {}, el("p", { class: "soft" }, t("app.loading")));
-  $("main").append(el("div", { class: "head" }, el("div", { class: "grow" }, heading,
-    el("p", { class: "soft" }, t("app.to_check_hint")))), result);
+  const result = el("div", {}, loading());
+  $("main").append(head(heading, { under: t("app.to_check_hint") }), result);
   heading.focus({ preventScroll: true });
   const answer = await ask("alerts");
   if (!answer) return;
@@ -555,17 +846,28 @@ async function drawAlerts(now) {
     return;
   }
   refreshCount();
-  const one = (found) => el("li", { class: "hit" },
+  const one = (found) => el("li", {}, el("div", { class: "grow" },
     el("p", {}, found.document
       ? el("button", { class: "link", onclick: () => open("document", { id: found.document }) }, found.text)
       : found.company
         ? el("button", { class: "link", onclick: () => open("company", { id: found.company }) }, found.text)
-        : found.text),
-    found.to_do ? el("p", { class: "soft" }, found.to_do) : null);
-  result.replaceChildren(...answer.found.checks.map((check) => el("section", { class: "department" },
-    el("h2", {}, check.title),
-    check.findings.length ? el("ul", { class: "findings" }, check.findings.map(one)) : null,
-    check.note ? el("p", { class: check.failed ? "note" : "soft" }, check.note) : null)));
+        : el("b", {}, found.text)),
+    found.to_do ? el("p", { class: "soft" }, found.to_do) : null));
+  const panel = (check) => {
+    const [drawn, look] = KINDS[check.event] ?? ["warn", "warning"];
+    return el("section", { class: "panel" }, el("div", { class: "top" },
+      el("span", { class: `kind ${check.findings.length ? look : ""}` }, icon(drawn)), el("h2", {}, check.title),
+      check.findings.length ? el("span", { class: look === "critical" ? "badge critical" : "badge high" },
+        String(check.findings.length)) : null),
+      check.findings.length ? el("ul", { class: "items" }, check.findings.map(one)) : null,
+      check.note ? check.failed ? note(check.note, true) : el("p", { class: "soft" }, check.note) : null);
+  };
+  const { checks } = answer.found;
+  const documents = checks.filter((check) => check.event === "knowledge_overdue");
+  const rest = checks.filter((check) => !documents.includes(check));
+  const sides = documents.length > 0 && rest.length > 0;
+  result.replaceChildren(el("div", { class: sides ? "sides" : "stack" },
+    sides ? [rest, documents].map((some) => el("div", { class: "stack" }, some.map(panel))) : checks.map(panel)));
   settle(now);
 }
 
@@ -573,7 +875,7 @@ async function drawAlerts(now) {
 
 /** `now.id`: an earlier one. */
 async function drawBriefing(now) {
-  $("main").append(el("p", { class: "soft" }, t("app.loading")));
+  $("main").append(loading());
   const answer = await ask("briefing", { id: now.id });
   if (!answer) return;
   if (answer.failure) {
@@ -582,25 +884,29 @@ async function drawBriefing(now) {
   }
   const { found } = answer;
   const heading = title(found.title);
-  const action = (one) => el("li", { class: "hit" },
-    el("p", {}, el("span", { class: `severity ${one.severity}` }, one.label), " ",
-      one.company ? el("button", { class: "link", onclick: () => open("company", { id: one.company }) }, one.title)
+  const action = (one) => el("li", {}, el("span", { class: `badge ${one.severity}` }, one.label),
+    el("div", { class: "grow" },
+      el("p", {}, one.company
+        ? el("button", { class: "link", onclick: () => open("company", { id: one.company }) }, one.title)
         : el("b", {}, one.title)),
-    el("p", {}, one.text), one.to_do ? el("p", { class: "soft" }, one.to_do) : null);
+      el("p", {}, one.text), one.to_do ? el("p", { class: "soft" }, one.to_do) : null));
+  const lists = found.sections.filter((one) => one.table);
   $("main").replaceChildren(...[
-    el("div", { class: "head" }, el("div", { class: "grow" }, heading, el("p", { class: "soft" }, found.by))),
-    ...found.notes.map((note) => el("p", { class: "note" }, note)),
-    el("div", { class: "paper summed" }, found.sections.map((one) =>
-      el("p", { class: "text" }, el("b", {}, one.title), ` ${one.text}`))),
-    el("section", { class: "about" }, el("h2", {}, t("briefing.to_do")),
-      found.actions.length ? el("ul", { class: "findings" }, found.actions.map(action))
-        : el("p", { class: "soft" }, t("briefing.no_actions")),
-      found.more ? el("p", { class: "soft" }, found.more) : null),
-    ...found.sections.filter((one) => one.table).map((one) =>
-      el("section", { class: "about" }, el("h2", {}, one.title), drawTable(one.table, { most: one.table.rows.length }))),
-    found.earlier.length ? el("p", { class: "also" }, `${t("app.briefing_earlier")}: `,
-      found.earlier.map((one, i) => [i ? ", " : null, el("button", { class: "link",
-        onclick: () => open("briefing", { id: one.id }) }, one.title)]).flat()) : null,
+    head(heading, { back: Boolean(now.id), under: found.by }),
+    ...found.notes.map((text) => note(text, true)),
+    el("div", { class: "stack" },
+      el("div", { class: "sides" },
+        el("section", { class: "panel" }, el("h2", {}, t("briefing.to_do")),
+          found.actions.length ? el("ul", { class: "items" }, found.actions.map(action))
+            : el("p", { class: "soft" }, t("briefing.no_actions")),
+          found.more ? el("p", { class: "soft" }, found.more) : null),
+        el("section", { class: "panel words" }, el("h2", {}, t("app.briefing_words")),
+          found.sections.flatMap((one) => [el("h3", {}, one.title), el("p", {}, one.text)]))),
+      lists.map((one) => el("section", { class: "panel about" }, el("h2", {}, one.title),
+        drawRows(one.table, { most: one.table.rows.length })))),
+    found.earlier.length ? el("div", { class: "also" }, el("span", { class: "soft" }, t("app.briefing_earlier")),
+      found.earlier.map((one) => el("button", { class: "link",
+        onclick: () => open("briefing", { id: one.id }) }, one.title))) : null,
   ].filter(Boolean));
   heading.focus({ preventScroll: true });
   settle(now);
@@ -612,22 +918,22 @@ const FEW = 8;
 async function fill(list, company, about) {
   const answer = await ask("list", { name: list.name, company });
   if (!answer) return;
-  const name = el("h2", { class: "grow" }, list.title);
+  const name = el("h2", {}, list.title);
   if (answer.failure) {
     list.node.replaceChildren(name, failed(answer.failure, () => fill(list, company, about)));
     return;
   }
   const { table } = answer.found;
   if (!table.rows.length) {
-    list.node.className = "none";
+    list.node.className = "none soft";
     list.node.replaceChildren(el("b", {}, list.title), ` ${table.notes.join(" ") || t("app.empty")}`);
     return;
   }
   const more = table.rows.length > FEW || table.pages > 1 || answer.found.fields.length > 0;
-  list.node.replaceChildren(el("div", { class: "head" }, name, more
+  list.node.replaceChildren(el("div", { class: "top" }, name, more
     ? el("button", { class: "link", onclick: () => open("list", { name: list.name, company, about }) },
-      `${table.count} →`) : null),
-    ...drawTable(table, { most: FEW }));
+      table.count, icon("right")) : null),
+    ...drawTotals(table), ...drawRows(table, { most: FEW }));
 }
 
 // -- the assistant --------------------------------------------------------------
@@ -691,12 +997,12 @@ function tick(item) {
 const waited = (item) => t("app.waited", { seconds: Math.round((Date.now() - item.since) / 1000) });
 
 function drawAssistant(now) {
-  const heading = title(t("app.assistant"));
-  const again = el("button", { class: "plain", id: "again", onclick: () => { forget(); show(); } },
-    t("app.new_talk"));
-  const fitting = el("p", { class: "fitting" });
+  const heading = title(t("app.assistant_title"));
+  const again = el("button", { class: "plain words-stay", id: "again", onclick: () => { forget(); show(); } },
+    el("span", {}, t("app.new_talk")));
+  const fitting = el("div", { class: "fitting" });
   let round = 0;
-  const field = el("textarea", { id: "question", rows: 2, maxlength: 4000, "aria-label": t("app.question"),
+  const field = el("textarea", { id: "question", rows: 1, maxlength: 4000, "aria-label": t("app.question"),
     oninput: async () => {
       talk.draft = field.value;
       const mine = ++round;
@@ -709,15 +1015,15 @@ function drawAssistant(now) {
       if (!talk.working) send();
     } });
   // A list is there at once and costs nothing, so it is offered before the question is asked.
-  const offer = (found) => fitting.replaceChildren(...(found.length ? [`${t("app.fitting")} `,
-    ...found.flatMap((one, i) => [i ? ", " : "", el("button", { type: "button", class: "link",
-      onclick: () => open("list", { name: one.name }) }, one.title)])] : []));
+  const offer = (found) => fitting.replaceChildren(...(found.length ? [t("app.fitting"),
+    ...found.map((one) => el("button", { type: "button", class: "push",
+      onclick: () => open("list", { name: one.name }) }, one.title))] : []));
   const send = () => { round += 1; offer([]); question(); };
   $("main").replaceChildren(
-    el("div", { class: "head" }, el("div", { class: "grow" }, heading), again),
+    head(heading, { right: again }),
     el("div", { id: "talk" }),
     el("form", { class: "ask", onsubmit: (event) => { event.preventDefault(); send(); } }, fitting,
-      el("div", {}, field, el("button", { class: "plain main", id: "send" }, t("app.ask")),
+      el("div", { class: "box" }, field, el("button", { class: "main", id: "send" }, icon("chat"), t("app.ask")),
         el("button", { type: "button", class: "plain", id: "stop",
           onclick: () => core("stop").catch(() => {}) }, t("app.stop")))));
   drawTalk();
@@ -755,29 +1061,32 @@ function drawItem(item) {
 
 const drawSteps = (item) => el("div", { class: "steps", role: "status" },
   item.steps.map((step, i) => el("p", { class: "soft" },
-    `${i === item.steps.length - 1 && item.now === "tool" ? "…" : "✓"} ${step}`)),
+    i === item.steps.length - 1 && item.now === "tool"
+      ? el("span", { class: "now" }, "…") : icon("check"), step)),
   el("p", {}, item.now === "tool" ? null : `${t(`progress.${item.now}`)} `,
     // Not read aloud each second.
     el("span", { class: "soft waited", "aria-hidden": "true" }, waited(item))));
 
 function drawAnswer(answer) {
   return [
-    el("div", { class: answer.ok ? "answer" : "note" }, answer.nodes.map(drawNode)),
-    answer.check ? el("p", { class: answer.check.warn ? "note" : "fine" },
-      `${answer.check.warn ? "" : "✓ "}${answer.check.text}`) : null,
+    answer.ok ? el("div", { class: "answer" }, answer.nodes.map(drawNode))
+      : el("div", { class: "note warning" }, icon("warn"), el("div", {}, answer.nodes.map(drawNode))),
+    !answer.check ? null : answer.check.warn ? note(answer.check.text, true)
+      : el("p", { class: "fine" }, icon("check"), answer.check.text),
     answer.sources.length ? el("p", {}, `${t("ask.documents")} `, answer.sources.flatMap((one, i) => [
       i ? "; " : "", named(one), one.place ? `, ${one.place}` : ""])) : null,
     answer.used.length ? el("section", { class: "behind" }, el("h3", {}, t("app.behind")),
       answer.used.map((one) => el("details", { open: one.table?.rows.length <= FEW },
         el("summary", {}, one.title, one.about ? el("span", { class: "soft" }, ` ${one.about}`) : null),
-        one.table ? drawTable(one.table, {}) : one.passages.map(drawPassage)))) : null,
+        one.table ? drawRows(one.table, { most: one.table.rows.length })
+          : el("div", { class: "items" }, one.passages.map(drawPassage))))) : null,
     el("p", { class: "soft by" }, answer.by)].filter(Boolean);
 }
 
 const named = (one) => one.id ? documentLink(one.title, one.id, one.page ?? undefined) : one.title;
 
-const drawPassage = (one) => el("div", { class: "hit" }, el("p", {}, named(one),
-  one.place ? el("span", { class: "soft" }, ` ${one.place}`) : null), el("p", { class: "text" }, one.text));
+const drawPassage = (one) => el("article", {}, icon("file"), el("div", { class: "grow" }, el("p", {}, named(one),
+  one.place ? el("span", { class: "soft" }, ` ${one.place}`) : null), el("p", { class: "text" }, one.text)));
 
 /** What the assistant wrote. The app's core has made elements of a few kinds of it, or text. */
 function drawNode(node) {
@@ -795,7 +1104,7 @@ function drawConnect(now) {
     spellcheck: "false", autocapitalize: "off", oninput: () => { now.server = server.value; } });
   // Not type=password with a name: no browser part should offer to keep it.
   const key = el("input", { type: "password", autocomplete: "off", spellcheck: "false" });
-  const connect = el("button", { class: "plain main" }, t("app.connect"));
+  const connect = el("button", { class: first ? "main" : "plain" }, t("app.connect"));
   const language = el("select", { onchange: async () => {
     const answer = await ask("language", { code: language.value });
     if (answer?.failure) problem.replaceChildren(failed(answer.failure));
@@ -825,7 +1134,7 @@ function drawConnect(now) {
   };
   if (!first) drawBackground();
 
-  $("main").append(el("form", { class: first ? "connect" : null, novalidate: true,
+  const form = el("form", { class: "panel", novalidate: true,
     onsubmit: async (event) => {
       event.preventDefault();
       connect.disabled = true;
@@ -841,17 +1150,21 @@ function drawConnect(now) {
       started(await core("start"));
       open("home");
     } },
-    title(t(first ? "app.connect_title" : "app.settings")),
     el("label", {}, el("b", {}, t("app.server")), server, hint(t("app.server_hint"))),
     el("label", {}, el("b", {}, t("app.key")), key,
       hint(t(app.connected ? "app.key_keep" : "app.key_hint"))),
     el("label", { class: "check" }, el("input", { type: "checkbox",
       onchange: (event) => { key.type = event.target.checked ? "text" : "password"; } }),
       t("app.key_show")),
-    problem, connect,
-    el("label", {}, el("b", {}, t("app.language")), language),
-    first ? null : background,
-    first ? null : el("div", { class: "field" },
+    problem, connect);
+  const languages = el("section", { class: "panel" }, el("label", {}, el("b", {}, t("app.language")), language),
+    first ? null : background);
+  const heading = title(t(first ? "app.connect_title" : "app.settings"));
+  $("main").append(el("div", { class: "settings stack" },
+    first ? el("div", { class: "welcome" }, el("div", { class: "mark", "aria-hidden": "true" }, "CD"), heading)
+      : head(heading),
+    form, languages,
+    first ? null : el("section", { class: "panel" },
       el("button", { type: "button", class: "plain", onclick: async () => {
         const answer = await ask("disconnect");
         if (answer?.failure) problem.replaceChildren(failed(answer.failure));
@@ -862,9 +1175,10 @@ function drawConnect(now) {
         $("foot").replaceChildren();
         open("connect");
       } }, t("app.disconnect")), hint(t("app.disconnect_hint"))),
-    el("div", { class: "field" }, hint(`Mela Company Desk ${app.version}`))));
+    hint(`Mela Company Desk ${app.version}`)));
   if (app.problem) problem.append(failed(app.problem));
-  (app.server ? key : server).focus();
+  if (first) (app.server ? key : server).focus();
+  else heading.focus({ preventScroll: true });
 }
 
 function started(found) {
@@ -882,15 +1196,7 @@ document.addEventListener("keydown", (event) => {
   } else if (event.key === "Escape") {
     back();
   } else if (event.key.startsWith("Arrow") && event.target.classList?.contains("push")) {
-    // The buttons of the start page, as they stand on the screen.
-    const all = [...document.querySelectorAll(".push")];
-    const here = event.target.getBoundingClientRect();
-    const next = {
-      ArrowRight: () => all[all.indexOf(event.target) + 1],
-      ArrowLeft: () => all[all.indexOf(event.target) - 1],
-      ArrowDown: () => nearest(all.filter((b) => b.getBoundingClientRect().top > here.bottom - 1), here, 1),
-      ArrowUp: () => nearest(all.filter((b) => b.getBoundingClientRect().bottom < here.top + 1), here, -1),
-    }[event.key]?.();
+    const next = nearest([...document.querySelectorAll(".push")].filter((one) => one.offsetParent), event.target, event.key);
     if (next) {
       event.preventDefault();
       next.focus();
@@ -898,11 +1204,22 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-function nearest(buttons, here, way) {
-  const box = (button) => button.getBoundingClientRect();
-  const row = Math.min(...buttons.map((b) => way * box(b).top));
-  return buttons.filter((b) => Math.abs(way * box(b).top - row) < 2)
-    .sort((a, b) => Math.abs(box(a).left - here.left) - Math.abs(box(b).left - here.left))[0];
+/** The next action in the direction of an arrow, as they stand on the screen. */
+function nearest(buttons, from, key) {
+  const here = from.getBoundingClientRect();
+  const far = (button) => {
+    const box = button.getBoundingClientRect();
+    const [ahead, aside] = {
+      ArrowRight: [box.left - here.right, box.top - here.top],
+      ArrowLeft: [here.left - box.right, box.top - here.top],
+      ArrowDown: [box.top - here.bottom, box.left - here.left],
+      ArrowUp: [here.top - box.bottom, box.left - here.left],
+    }[key];
+    // What is straight ahead comes before what is closer, but in another column.
+    return ahead < -1 ? Infinity : ahead + 4 * Math.abs(aside);
+  };
+  const found = buttons.map((button) => [far(button), button]).sort((a, b) => a[0] - b[0])[0];
+  return found && found[0] < Infinity ? found[1] : undefined;
 }
 
 core("start").then((found) => {

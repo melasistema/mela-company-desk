@@ -104,6 +104,62 @@ def test_unpaid_invoices(demo, push, button, args, direction, which):
                      for t in found["totals"]] == sums
 
 
+@pytest.mark.parametrize(("button", "direction", "args"), [
+    ("unpaid_customer_invoices", "issued", {"overdue_only": False}),
+    ("supplier_invoices_to_pay", "received", {"days": 365})])
+def test_how_late_a_list_is(own, config, button, direction, args):
+    with own.connect() as conn:  # one without a due date, and two at an edge
+        conn.execute("SET TIME ZONE 'Europe/Rome'")
+        some = [id for (id,) in conn.execute(
+            f"SELECT id FROM ({OPEN}) o WHERE currency = 'EUR' ORDER BY id LIMIT 3", (direction,))]
+        for id, days in zip(some, (None, 30, 31), strict=True):
+            conn.execute("UPDATE core.invoices SET due_date = current_date - %s::integer "
+                         "WHERE id = %s", (days, id))
+    push = pusher(own, config)
+    late = "current_date - due_date"
+    parts = [(None, 0, f"{late} <= 0"), (1, 30, f"{late} BETWEEN 1 AND 30"),
+             (31, 60, f"{late} BETWEEN 31 AND 60"), (61, None, f"{late} > 60"),
+             (None, None, "due_date IS NULL")]
+    totals = push(button, **args)["totals"]
+    assert [t["currency"] for t in totals][0] == "EUR"
+    for total in totals:
+        open_ = f"({OPEN} AND i.currency = %s) o"
+        companies, oldest = sql(own, f"""
+            SELECT count(DISTINCT i.company_id), max(current_date - o.due_date)
+            FROM {open_} JOIN core.invoices i USING (id)""", direction, total["currency"])[0]
+        assert (total["companies"], total["oldest"]) == (companies, oldest)
+        wanted = [{"from": first, "to": last, "count": n, "sum": amount}
+                  for first, last, when in parts
+                  for n, amount in sql(own, "SELECT count(*), coalesce(sum(outstanding), 0)::text "
+                                            f"FROM {open_} WHERE {when}",
+                                       direction, total["currency"])
+                  if n or (first, last) != (None, None)]
+        assert [{**age, "sum": f"{Decimal(age['sum']):f}"} for age in total["by_age"]] == wanted
+        assert sum(Decimal(age["sum"]) for age in total["by_age"]) == Decimal(
+            total["sums"]["outstanding"])
+
+
+def test_a_list_without_such_columns_says_no_more(demo, config, push):
+    assert set(push("spend_by_month")["totals"][0]) == {
+        "currency", "count", "amount", "sums"}
+    assert set(push("open_sales_orders")["totals"][0]) == {
+        "currency", "count", "amount", "sums", "companies"}
+
+
+def test_what_is_above_the_buttons(demo, config, push):
+    desk = push.desk
+    assert desk.layout(ALL)["home"] == {
+        "figures": ["unpaid_customer_invoices", "supplier_invoices_to_pay", "open_sales_orders"],
+        "lead": "supplier_spend", "lead_list": "spend_by_supplier"}
+    staff = Caller("k", frozenset({"staff"}))
+    assert desk.layout(staff)["home"] == {
+        "figures": ["open_sales_orders"], "lead": None, "lead_list": None}
+    plain = dataclasses.replace(config, desk=config.desk.model_copy(update={"home": None}))
+    without = Desk(plain, Registry(plain, demo))
+    assert without.layout(ALL)["home"] is None
+    assert not without.lead(ALL).ok and audit(demo)[3] == "no `lead` in desk.yaml"
+
+
 def test_unpaid_invoices_of_one_company(demo, push):
     all_of_them = push("unpaid_by_customer")["rows"]
     company = all_of_them[0]["company_id"]
@@ -168,7 +224,8 @@ def test_every_button_works_in_every_language(demo, config):
             assert found["title"] == button["title"]
             assert [c["name"] for c in found["columns"]] == list(
                 found["rows"][0] if found["rows"] else map(lambda c: c["name"], found["columns"]))
-    assert layout["sections"][0]["title"] == "Amministrazione"
+    assert [(s["title"], s["short"], s["icon"]) for s in layout["sections"]][:2] == [
+        ("Amministrazione", "Ammin.", "invoice"), ("Acquisti", "Acquisti", "cart")]
     assert layout["sections"][0]["buttons"][1]["params"][1] == {
         "name": "days", "type": "integer", "title": "In scadenza entro (giorni)",
         "required": False, "default": 30, "min": 0, "max": 365}
@@ -315,8 +372,9 @@ def test_buttons_per_role(demo, config):
     assert push("spend_by_suppliers", ok=False) == withheld.replace("by_supplier", "by_suppliers")
     nobody = Caller("k", frozenset())
     assert pusher(demo, config, nobody).desk.layout(nobody) == {
-        "sections": [], "company_page": [], "companies": False, "documents": False,
-        "assistant": False}
+        "sections": [], "company_page": [],
+        "home": {"figures": [], "lead": None, "lead_list": None},
+        "companies": False, "documents": False, "assistant": False}
     changed = dataclasses.replace(config, roles=Roles(tools={"staff": ["open_orders"]}))
     assert "there is no button" in pusher(demo, changed, staff)("all_suppliers", ok=False)
 

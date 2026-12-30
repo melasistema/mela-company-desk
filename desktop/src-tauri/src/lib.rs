@@ -10,7 +10,10 @@ mod briefing;
 mod chat;
 mod client;
 pub mod desk;
+mod home;
 mod i18n;
+#[cfg(test)]
+mod look_tests;
 mod markdown;
 pub mod settings;
 mod table;
@@ -36,7 +39,7 @@ async fn call(app: AppHandle, desk: State<'_, Desk>, command: String, given: Val
         _ => desk.call(&command, given).await,
     };
     // The language, the key or the number may be another one now.
-    if ["connect", "disconnect", "language", "alerts"].contains(&command.as_str()) {
+    if ["connect", "disconnect", "language", "alerts", "attention"].contains(&command.as_str()) {
         tray::refresh(&app);
     }
     if command == "connect" && answer.is_ok() {

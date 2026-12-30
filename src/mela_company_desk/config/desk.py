@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Discriminator, Field, Tag, WithJsonSchema
 
@@ -51,15 +51,45 @@ type Button = Annotated[
 ]
 
 
+#: What the desktop app can draw next to a department. `desktop/ui/icons.js` has the same names.
+type Icon = Literal[
+    "bank", "box", "cart", "chart", "file", "invoice", "people", "sales", "tools", "truck"]
+
+#: As many letters as fit under an icon.
+SHORT = 12
+
+
+def _fits(titles: dict[str, str]) -> dict[str, str]:
+    for language, title in titles.items():
+        if len(title) > SHORT:
+            fail(f"{language}: should have at most {SHORT} characters, it has {len(title)}")
+    return titles
+
+
 class Section(Model):
     title: Titles
+    #: For the narrow bar at the side of the desktop app. Without it, the title.
+    short: Annotated[Titles, AfterValidator(_fits)] | None = None
+    icon: Icon | None = None
     actions: Annotated[list[Button], Field(min_length=1)]
+
+
+class Home(Model):
+    """What the start page shows above the buttons. Without it there are only buttons."""
+
+    #: Buttons of the sections whose tool has `totals`. Each shows the total of its list.
+    figures: Annotated[list[Name], Field(max_length=6)] = []
+    #: The large panel: what was spent in the last months, against those before.
+    lead: Literal["supplier_spend"] | None = None
+    #: The button that a click on its amount opens, with the same months if it asks for them.
+    lead_list: Name | None = None
 
 
 class Desk(Model):
     sections: Annotated[list[Section], Field(min_length=1)]
     #: Queries that take a company, shown on its page with that company filled in.
     company_page: list[Button] = []
+    home: Home | None = None
 
     def actions(self) -> Iterator[tuple[str, int | None, Action]]:
         """Each with its place in the file, and its section (None: the page of a company)."""

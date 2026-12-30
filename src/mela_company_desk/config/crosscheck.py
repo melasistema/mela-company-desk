@@ -23,6 +23,7 @@ from .errors import Problem, suggestion
 from .loader import Config
 from .metrics import Metric
 from .notify import CHECKS
+from .tools import CompanyParam
 
 #: The metrics that built-in tools read: the direction of their invoices, and those tools.
 BUILT_ON = {
@@ -490,6 +491,8 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
 
     for i, section in enumerate(config.desk.sections):
         yield from _titles(config, "desk.yaml", f"sections[{i}].title", section.title)
+        if section.short:
+            yield from _titles(config, "desk.yaml", f"sections[{i}].short", section.short)
 
     built_in = {tool.name: tool for tool in BUILT_IN_TOOLS}
     disabled = config.instructions.tools.disabled if config.instructions else []
@@ -545,6 +548,42 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
                           f'"{name}" does not ask for a company, so it cannot be on its page')
         for arg, message in wrong_args(action, tool):
             yield Problem("desk.yaml", f"{path}.args" + (f".{arg}" if arg else ""), message)
+    yield from _home(config, metrics)
+
+
+def _home(config: Config, metrics: Collection[str] | None) -> Iterator[Problem]:
+    """The figures of the start page: each has to be there without anybody filling in a field."""
+    assert config.desk
+    home = config.desk.home
+    if home is None:
+        return
+    buttons = {action.id: action for _, place, action in config.desk.actions()
+               if place is not None}
+    for i, name in enumerate(home.figures):
+        path = f"home.figures[{i}]"
+        if name not in buttons:
+            yield Problem("desk.yaml", path, _unknown("button in the sections", name, set(buttons)))
+            continue
+        action = buttons[name]
+        tool = config.tools.get(action.tool)
+        if tool is None or not tool.totals:
+            yield Problem("desk.yaml", path, f'the tool "{action.tool}" has no `totals`, so there '
+                                             "is no figure to show")
+            continue
+        for param, settings in tool.params.items():
+            optional = settings.optional if isinstance(settings, CompanyParam) else (
+                settings.default is not None)
+            if not optional and param not in action.args:
+                yield Problem("desk.yaml", path, f'"{name}" asks for {param} first; give it a '
+                                                 "`default`, or put it in the `args` of the button")
+    if home.lead and metrics is not None and home.lead not in metrics:
+        yield Problem("desk.yaml", "home.lead",
+                      f"it needs the metric {home.lead}, which is not declared")
+    if home.lead_list and home.lead is None:
+        yield Problem("desk.yaml", "home.lead_list", "it goes with `lead`")
+    if home.lead_list and home.lead_list not in buttons:
+        yield Problem("desk.yaml", "home.lead_list",
+                      _unknown("button in the sections", home.lead_list, set(buttons)))
 
 
 def _readable(sql: str) -> bool:

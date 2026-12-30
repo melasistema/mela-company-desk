@@ -376,7 +376,7 @@ def test_one_tool_less_is_enough_to_hide_it(desk):
         (desk.root / "roles.yaml").write_text(yaml.safe_dump(roles))
         config = desk.config
         registry, caller = Registry(config, desk.db), Caller("key:test", frozenset({"hr"}))
-        assert briefing.exists(desk.db, registry, caller) is there
+        assert (briefing.latest(desk.db, registry, caller) is not None) is there
         assert briefing.read(desk.db, config, registry, caller).ok is there
 
 

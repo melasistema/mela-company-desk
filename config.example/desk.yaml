@@ -1,8 +1,19 @@
 # yaml-language-server: $schema=.schema/desk.schema.json
 # The buttons people have, by department. Each runs a query of tools/, or a built-in tool. Who may
-# use which is in roles.yaml: a button somebody may not use is not shown.
+# use which is in roles.yaml: a button somebody may not use is not shown. `short` (at most 12
+# letters) and `icon` are for the bar at the side of the desktop app.
+# Above the buttons on the start page. A figure is a button below whose tool has `totals`, so it
+# always equals the list that it opens. `lead` is the large panel, and `lead_list` the button that
+# its amount opens. Without `home` there are only the buttons.
+home:
+  figures: [unpaid_customer_invoices, supplier_invoices_to_pay, open_sales_orders]
+  lead: supplier_spend
+  lead_list: spend_by_supplier
+
 sections:
   - title: { en: Administration, it: Amministrazione }
+    short: { en: Admin, it: Ammin. }
+    icon: invoice
     actions:
       - unpaid_customer_invoices
       - supplier_invoices_to_pay
@@ -10,18 +21,21 @@ sections:
       - { tool: invoice_checks, title: { en: Invoices to check, it: Fatture da controllare } }
       - { tool: company_checks, title: { en: Companies to check, it: Aziende da controllare } }
   - title: { en: Purchasing, it: Acquisti }
+    icon: cart
     actions:
       - { tool: open_orders, name: open_purchase_orders, title: { en: Open purchase orders, it: Ordini di acquisto aperti }, args: { direction: purchase } }
       - spend_by_supplier
       - { tool: top_suppliers, title: { en: "Top suppliers, 12 months", it: "Fornitori principali, 12 mesi" }, args: { months_back: 12, limit: 20 } }
       - spend_by_month
   - title: { en: Sales, it: Commerciale }
+    icon: sales
     actions:
       - all_customers
       - crm_only_customers
       - { tool: open_orders, name: open_sales_orders, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales } }
       - { tool: top_customers, title: { en: "Top customers, 12 months", it: "Clienti principali, 12 mesi" }, args: { months_back: 12, limit: 20 } }
   - title: { en: Documents, it: Documenti }
+    icon: file
     actions:
       - { tool: search_documents, title: { en: Search the documents, it: Cerca nei documenti } }
       - { tool: list_documents, name: templates, title: { en: Templates, it: Modelli }, args: { type: template } }

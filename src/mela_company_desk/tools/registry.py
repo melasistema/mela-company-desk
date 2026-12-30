@@ -126,12 +126,14 @@ class Tool[A: Args]:
     needs: Callable[[Config], bool] | None = None
     #: The fields of its button, besides the company: from the config, the language and the folders.
     fields: Callable[[Config, str, Sequence[str]], list[Result]] | None = None
+    #: Only for people: what a list or a panel needs, and no question does.
+    for_people: bool = False
     #: What it was made from, if a company declared it.
     declared: DeclaredTool | None = None
 
     @property
     def only_a_button(self) -> bool:
-        return self.declared is not None and self.declared.for_ == "desk"
+        return self.for_people or (self.declared is not None and self.declared.for_ == "desk")
 
     def title(self, language: str) -> str:
         """For a person who waits for it, or sees what it returned."""

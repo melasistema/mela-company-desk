@@ -12,6 +12,7 @@ use crate::{
     briefing,
     chat::{self, May},
     client::{Client, Failure, Server, worded},
+    home,
     i18n::{self, LANGUAGES, Language},
     settings::{self, Settings, Unusable, Vault},
     table::{self, text, time},
@@ -35,11 +36,30 @@ struct Layout {
     /// Whether there is a briefing that this caller may read. Not there on an older server.
     #[serde(default)]
     briefing: bool,
+    /// The day of the latest.
+    #[serde(default)]
+    briefing_of: Option<String>,
+    /// What is above the buttons. Not there if the company has not set it, or on an older server.
+    #[serde(default)]
+    home: Option<Home>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+struct Home {
+    /// The names of buttons.
+    figures: Vec<String>,
+    lead: Option<String>,
+    lead_list: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
 struct Section {
     title: String,
+    /// For the bar at the side. An older server gives neither this nor an icon.
+    #[serde(default)]
+    short: Option<String>,
+    #[serde(default)]
+    icon: Option<String>,
     buttons: Vec<Button>,
 }
 
@@ -182,6 +202,9 @@ impl Desk {
             "language" => self.set_language(&word("code")),
             "home" => self.home().await,
             "pin" => self.pin(&word("name"), given["on"] == true),
+            "figure" => self.figure(&word("name")).await,
+            "lead" => self.lead().await,
+            "attention" => self.attention().await,
             "sources" => self.sources().await,
             "alerts" => self.alerts().await,
             "briefing" => self.briefing(&given["id"]).await,
@@ -356,13 +379,20 @@ impl Desk {
         let info: Info = self.read(self.client.get(server, "/info").await?)?;
         let layout: Layout = self.read(self.client.get(server, "/desk").await?)?;
         let sections: Vec<Value> = layout.sections.iter()
-            .map(|s| json!({"title": s.title, "buttons": s.buttons.iter().map(shown).collect::<Vec<_>>()}))
+            .map(|s| json!({
+                "title": s.title, "short": s.short.as_ref().unwrap_or(&s.title), "icon": s.icon,
+                "buttons": s.buttons.iter().map(shown).collect::<Vec<_>>()}))
             .collect();
         let home = json!({
             "company": info.company,
             "roles": server.language.with("app.roles", &[("roles", &me.roles.join(", "))]),
             "sections": sections, "companies": layout.companies, "assistant": layout.assistant,
             "alerts": layout.alerts, "briefing": layout.briefing,
+            "briefing_of": layout.briefing_of.as_ref().map(|date|
+                server.language.with("app.briefing_of", &[("date", date)])),
+            "figures": layout.home.iter().flat_map(|home| &home.figures)
+                .filter_map(|name| layout.button(name)).map(shown).collect::<Vec<_>>(),
+            "lead": layout.home.as_ref().and_then(|home| home.lead.as_ref()),
             "search": layout.search().map(|button| &button.name),
             "favourites": self.state().settings.favourites});
         Ok((layout, home))
@@ -376,6 +406,38 @@ impl Desk {
             }
         })?;
         Ok(json!(self.state().settings.favourites))
+    }
+
+    /// One figure: the total of the list that its button opens.
+    async fn figure(&self, name: &str) -> Answer {
+        let button = self.button(name)?;
+        let server = self.server()?;
+        let found = self.client.post(&server, &path(&button), &summary(&Map::new())).await?;
+        home::figure(&found, server.language).ok_or_else(|| self.too_different())
+    }
+
+    async fn lead(&self) -> Answer {
+        let server = self.server()?;
+        let found = self.client.get(&server, "/desk/lead").await?;
+        let layout = self.state().layout.clone();
+        let (lead, list) = layout.home.as_ref().map(|home| (home.lead.clone(), home.lead_list.clone()))
+            .unwrap_or_default();
+        // Another list would have another total.
+        let opens = list.as_ref().and_then(|name| layout.button(name))
+            .filter(|button| button.params.iter().any(|p| p.name == "months_back"));
+        home::lead(&found, &lead.unwrap_or_default(), server.language, self.may())
+            .map(|mut panel| {
+                panel["opens"] = json!(opens.map(|button| json!({
+                    "name": button.name, "arguments": {"months_back": found["window_months"]}})));
+                panel
+            })
+            .ok_or_else(|| self.too_different())
+    }
+
+    /// What there is to check, in a few lines. Whoever sees it here needs no notification of it.
+    async fn attention(&self) -> Answer {
+        let (found, _) = self.found(&self.server()?).await?;
+        Ok(found.brief(self.language()))
     }
 
     /// How fresh the data is, in words. `warn`: what somebody has to know about every list.
@@ -588,8 +650,33 @@ impl Desk {
             shown["see_also"] = about.iter().map(|one| json!({
                 "id": one["document_id"], "title": text(&one["title"])})).collect();
         }
+        if table.rows.is_empty() {
+            shown["hint"] = self.without_filter(&button, &arguments).await;
+        }
         shown["table"] = json!(table);
         Ok(shown)
+    }
+
+    /// Of an empty list: what is there without the box that somebody ticked, or that was ticked
+    /// from the start. Null if that is empty too.
+    async fn without_filter(&self, button: &Button, arguments: &Map<String, Value>) -> Value {
+        let Some(box_) = button.params.iter()
+            .find(|p| p.kind == "boolean" && arguments.get(&p.name) == Some(&Value::Bool(true))) else {
+            return Value::Null;
+        };
+        let mut wider = arguments.clone();
+        wider.insert(box_.name.clone(), json!(false));
+        let Ok(server) = self.server() else { return Value::Null };
+        // A hint is worth no error.
+        let Ok(found) = self.client.post(&server, &path(button), &summary(&wider)).await else {
+            return Value::Null;
+        };
+        match found["count"].as_u64() {
+            None | Some(0) => Value::Null,
+            Some(count) => json!({"field": box_.name, "text": server.language.with("app.filter_empty", &[
+                ("field", &box_.title),
+                ("count", &server.language.count(count, home::noun(&found)))])}),
+        }
     }
 
     /// A list as CSV, with the name for its file.
@@ -637,6 +724,11 @@ fn body(arguments: &Map<String, Value>, sort: Option<&Sort>, page: Option<u64>) 
         body["page"] = json!(page);
     }
     body
+}
+
+/// Only the count and the totals.
+fn summary(arguments: &Map<String, Value>) -> Value {
+    json!({"arguments": arguments, "summary": true})
 }
 
 /// What the server is asked: what was typed, else the default. Empty means left out.
@@ -699,8 +791,8 @@ fn field(param: &Param, value: Option<&Value>, language: &Language) -> Value {
 
 /// The head of a company's page. None: not the answer of a server that this app knows.
 fn card(found: &Value, language: &Language) -> Option<Value> {
-    let kinds = ["is_supplier", "is_customer"].into_iter()
-        .filter(|name| found[*name] == true).map(|name| language.column(name));
+    let kinds: Vec<String> = ["is_supplier", "is_customer"].into_iter()
+        .filter(|name| found[*name] == true).map(|name| language.column(name)).collect();
     let facts: Vec<Value> = ["vat_id", "tax_id", "city", "country", "email", "phone", "crm_owner",
                              "crm_status"].into_iter()
         .filter(|name| !text(&found[*name]).is_empty())
@@ -713,7 +805,7 @@ fn card(found: &Value, language: &Language) -> Option<Value> {
         systems.push(json!({"name": system["name"].as_str()?, "ids": ids.collect::<Vec<_>>().join(", ")}));
     }
     Some(json!({
-        "title": found["company"].as_str()?, "kinds": joined(kinds), "facts": facts,
+        "title": found["company"].as_str()?, "kinds": kinds, "facts": facts,
         "systems": systems, "systems_title": language.column("systems"),
         "notes": found["notes"].as_array().cloned().unwrap_or_default()}))
 }

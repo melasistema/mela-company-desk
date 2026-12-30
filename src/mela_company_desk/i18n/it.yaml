@@ -34,6 +34,8 @@ nouns:
   customer: [cliente, clienti]
   day: [giorno, giorni]
   row: [riga, righe]
+  company: [azienda, aziende]
+  order: [ordine, ordini]
 columns:                    # le intestazioni degli elenchi
   company_id: Numero azienda
   company: Azienda
@@ -123,15 +125,17 @@ texts:
   app.key_keep: "Lascia vuoto per tenere la chiave attuale."
   app.roles: "come {roles}"
   app.search: "Cerca un'azienda o un'azione"
+  app.search_all: "Cerca un'azienda, un'azione o un documento"
   app.search_actions: "Cerca un'azione"
   app.search_company: "Nome o partita IVA"
   app.actions: "Azioni"
+  app.all_actions: "Tutte ({count})"
   app.companies: "Aziende"
-  app.favourites: "Preferiti"
-  app.pin: "Aggiungi ai preferiti"
-  app.unpin: "Togli dai preferiti"
+  app.favourites: "Azioni fissate"
+  app.pin: "Fissa"
+  app.unpin: "Non fissare più"
   app.back: "Indietro"
-  app.home: "Pagina iniziale"
+  app.home: "Home"
   app.settings: "Impostazioni"
   app.language: "Lingua"
   app.language_system: "Come su questo computer"
@@ -152,6 +156,7 @@ texts:
   app.clear: "Cancella"
   app.lists: "Elenchi"
   app.data_from: "Dati del"
+  app.late: "{time}, in ritardo"
   app.never_synced: "{source}: non ancora sincronizzato"
   app.sync_failed: >-
     {source}: l'ultima sincronizzazione non è riuscita, quindi i dati sono del {time}
@@ -165,10 +170,12 @@ texts:
   app.any: "Qualsiasi"
   app.fill_in: "Inserire che cosa cercare."
   app.see_also: "Vedi anche"
+  app.details: "Dettagli"
   app.document_companies: "Aziende citate"
   app.document_part: "Parte {part} di {parts}"
   app.document_page: "Pagina {page}"
   app.assistant: "Chiedi all'assistente"
+  app.assistant_title: "Assistente"
   app.assistant_hint: >-
     Per ciò a cui nessun elenco risponde. Cerca nei tuoi dati e nei tuoi documenti, e ogni cifra viene
     controllata prima che tu la veda. Può volerci un minuto.
@@ -193,6 +200,7 @@ texts:
   app.briefing_of: "Briefing del {date}"
   app.briefing_plain: "Scritto da interrogazioni fisse, senza un modello di IA."
   app.briefing_model: "{model} ha scritto il riassunto. Le cifre e le date sono state controllate con i dati."
+  app.briefing_words: "In parole"
   app.briefing_earlier: "Precedenti"
   app.notice: "Novità: {count}. Aprite Mela Company Desk per vederle."
   app.notifications: "Avvisami delle novità da controllare"
@@ -204,6 +212,32 @@ texts:
   app.tray_quit: "Esci"
   app.tray_title: "Mela Company Desk è ancora attivo"
   app.tray_told: "Avvisa delle novità da controllare. Per chiuderlo del tutto, usate la sua icona."
+  app.months: "gen feb mar apr mag giu lug ago set ott nov dic"   # sotto un grafico; dodici, separati da uno spazio
+  app.thousands: "{number}k"
+  app.millions: "{number} Mln"
+  app.attention: "Da guardare"
+  app.nothing_waits: "Non c'è nulla in attesa."
+  app.briefing_ready: "Scritto e pronto da leggere"
+  app.all_late: "{count}, ritardo massimo {days}"
+  app.some_late: "{count}, di cui {late} in ritardo"
+  app.other_currency: "e {amount} {currency}"
+  app.lead.supplier_spend: "Spesa fornitori, ultimi {months} mesi"
+  app.against_before: "rispetto ai {months} mesi precedenti, {amount}"
+  app.by_month: "Per mese, imponibile"
+  app.overdue: "Ritardo"
+  app.in_days: "tra {days}"
+  app.due_today: "oggi"
+  app.not_due: "Non ancora scadute"
+  app.age: "Da {from} a {to} giorni di ritardo"
+  app.age_over: "Oltre {from} giorni di ritardo"
+  app.no_due_date: "Senza scadenza"
+  app.filter_empty: "Con “{field}” non c'è nulla. Senza: {count}."
+  app.filter_off: "Mostra"
+  app.sort: "Ordina per"
+  app.sort_usual: "Ordine consueto"
+  app.sort_turn: "Inverti l'ordine"
+  app.open_company: "Apri l'azienda"
+  app.open_document: "Apri il documento"
   app.error.address: "Questo non è un indirizzo. Dovrebbe essere simile a desk.example.com."
   app.error.insecure: >-
     Questo indirizzo inizia con http://, quindi la chiave e i tuoi dati potrebbero essere letti
@@ -248,6 +282,7 @@ texts:
   tool.customer_revenue: "Fatturato di un cliente"
   tool.top_customers: "Clienti principali"
   tool.spend_trend: "Andamento della spesa"
+  tool.spend_by_whole_month: "Spesa per mese di calendario"
   tool.search_documents: "Ricerca nei documenti"
   tool.get_document: "Lettura di un documento"
   tool.list_documents: "Elenco dei documenti"
@@ -334,6 +369,9 @@ texts:
   alert.duplicate_invoice: "Possibili fatture doppie"
   alert.shared_iban: "Aziende con lo stesso conto bancario"
   alert.knowledge_overdue: "Documenti da rivedere"
+  alert.one.duplicate_invoice: "Possibile fattura doppia"
+  alert.one.shared_iban: "Un conto bancario, più aziende"
+  alert.one.knowledge_overdue: "Documento da rivedere"
   alert.new: "nuova"
   alert.again: "ancora aperta"
   alert.duplicate_line: "{company}: {number} del {date} e {other} del {other_date}, {gross} {currency} lordi ciascuna"

@@ -57,6 +57,8 @@ class Export(_Body):
 
 class Push(Export):
     page: int = Field(1, ge=1)
+    #: Only the count and the totals, for a figure. `page` and `sort` then mean nothing.
+    summary: bool = False
 
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -134,15 +136,23 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
     def layout(who: Who) -> Response:
         """The buttons this caller may use, by department. `companies`: whether it may look up a
         company. `alerts`: whether there is something for it in /alerts. `briefing`: whether it
-        has one to read."""
+        has one to read, and `briefing_of` the day of the latest. `home`: what is above the
+        buttons."""
+        latest = briefing.latest(db, registry, who)
         return _json({**desk.layout(who), "alerts": bool(alerts.events(config, registry, who)),
-                      "briefing": briefing.exists(db, registry, who)})
+                      "briefing": latest is not None, "briefing_of": latest})
+
+    @router.get("/desk/lead")
+    def lead(who: Who) -> Response:
+        """The large panel of the start page, if desk.yaml has one and this caller may see it."""
+        return _content(desk.lead(who))
 
     @router.post("/desk/{button}")
     def push(button: str, who: Who, body: Push | None = None) -> Response:
         """One page of the list, with the count and the totals of all of it."""
         body = body or Push()
-        return _content(desk.run(who, button, body.arguments, body.page, body.order))
+        return _content(desk.run(who, button, body.arguments, body.page, body.order,
+                                 body.summary))
 
     @router.post("/desk/{button}/export")
     def export(button: str, who: Who, body: Export | None = None) -> Response:

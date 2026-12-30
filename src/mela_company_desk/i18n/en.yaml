@@ -33,6 +33,8 @@ nouns:                      # one, many
   customer: [customer, customers]
   day: [day, days]
   row: [row, rows]
+  company: [company, companies]
+  order: [order, orders]
 columns:                    # headings of the lists that people see
   company_id: Company number
   company: Company
@@ -122,15 +124,17 @@ texts:
   app.key_keep: "Leave this empty to keep the key you have."
   app.roles: "as {roles}"
   app.search: "Search a company or an action"
+  app.search_all: "Search a company, an action or a document"
   app.search_actions: "Search an action"
   app.search_company: "Name or VAT number"
   app.actions: "Actions"
+  app.all_actions: "All {count}"
   app.companies: "Companies"
-  app.favourites: "Favourites"
-  app.pin: "Add to favourites"
-  app.unpin: "Remove from favourites"
+  app.favourites: "Pinned actions"
+  app.pin: "Pin"
+  app.unpin: "Unpin"
   app.back: "Back"
-  app.home: "Start page"
+  app.home: "Home"
   app.settings: "Settings"
   app.language: "Language"
   app.language_system: "As on this computer"
@@ -150,6 +154,7 @@ texts:
   app.clear: "Clear"
   app.lists: "Lists"
   app.data_from: "Data from"
+  app.late: "{time}, late"
   app.never_synced: "{source}: not synced yet"
   app.sync_failed: "{source}: the last sync failed, so this is the data of {time}"
   app.sync_failed_first: "{source}: the sync failed, so there is no data from it"
@@ -160,10 +165,12 @@ texts:
   app.any: "Any"
   app.fill_in: "Enter what to look for."
   app.see_also: "See also"
+  app.details: "Details"
   app.document_companies: "Companies named"
   app.document_part: "Part {part} of {parts}"
   app.document_page: "Page {page}"
   app.assistant: "Ask the assistant"
+  app.assistant_title: "Assistant"
   app.assistant_hint: >-
     For what no list answers. It looks things up in your data and your documents, and every figure is
     checked before you see it. That can take a minute.
@@ -188,6 +195,7 @@ texts:
   app.briefing_of: "Briefing of {date}"
   app.briefing_plain: "Written from fixed queries, without an AI model."
   app.briefing_model: "{model} wrote the summary. Its figures and dates were checked against the data."
+  app.briefing_words: "In words"
   app.briefing_earlier: "Earlier ones"
   app.notice: "New: {count}. Open Mela Company Desk to see them."
   app.notifications: "Notify me of what is new to check"
@@ -199,6 +207,32 @@ texts:
   app.tray_quit: "Quit"
   app.tray_title: "Mela Company Desk is still running"
   app.tray_told: "It notifies you of what is new to check. To quit, use its icon."
+  app.months: "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"   # under a chart; twelve, with a space between
+  app.thousands: "{number}K"
+  app.millions: "{number}M"
+  app.attention: "Needs attention"
+  app.nothing_waits: "Nothing waits for you."
+  app.briefing_ready: "Written and ready to read"
+  app.all_late: "{count}, the oldest {days} late"
+  app.some_late: "{count}, {late} of them late"
+  app.other_currency: "and {amount} {currency}"
+  app.lead.supplier_spend: "Supplier spend, last {months} months"
+  app.against_before: "against the {months} months before, {amount}"
+  app.by_month: "By month, net"
+  app.overdue: "Overdue"
+  app.in_days: "in {days}"
+  app.due_today: "today"
+  app.not_due: "Not due yet"
+  app.age: "{from} to {to} days late"
+  app.age_over: "Over {from} days late"
+  app.no_due_date: "No due date"
+  app.filter_empty: "There is nothing with “{field}”. Without it: {count}."
+  app.filter_off: "Show them"
+  app.sort: "Sort by"
+  app.sort_usual: "As usual"
+  app.sort_turn: "Turn the order around"
+  app.open_company: "Open the company"
+  app.open_document: "Open the document"
   app.error.address: "This is not an address. It should look like desk.example.com."
   app.error.insecure: >-
     This address starts with http://, so the key and your figures could be read on the way. Use
@@ -240,6 +274,7 @@ texts:
   tool.customer_revenue: "Revenue from a customer"
   tool.top_customers: "Top customers"
   tool.spend_trend: "Spend compared over time"
+  tool.spend_by_whole_month: "Spend by calendar month"
   tool.search_documents: "Search in the documents"
   tool.get_document: "Read a document"
   tool.list_documents: "List of documents"
@@ -324,6 +359,9 @@ texts:
   alert.duplicate_invoice: "Possible duplicate invoices"
   alert.shared_iban: "Companies that share a bank account"
   alert.knowledge_overdue: "Documents to review"
+  alert.one.duplicate_invoice: "Possible duplicate invoice"
+  alert.one.shared_iban: "One bank account, several companies"
+  alert.one.knowledge_overdue: "Document to review"
   alert.new: "new"
   alert.again: "still open"
   alert.duplicate_line: "{company}: {number} of {date} and {other} of {other_date}, {gross} {currency} gross each"

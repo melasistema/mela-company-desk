@@ -99,7 +99,8 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
     vec![
         ("/me", 200, json!({"key_id": "ab", "roles": ["finance", "management"]})),
         ("/info", 200, json!({"company": "Officina Demo", "version": "0.1.0"})),
-        ("/desk", 200, json!({"companies": true, "sections": [{"title": "Amministrazione", "buttons": [
+        ("/desk", 200, json!({"companies": true, "sections": [{"title": "Amministrazione", "short": "Ammin.",
+            "icon": "invoice", "buttons": [
             {"name": "to_pay", "title": "Da pagare", "params": [
                 company_param(false),
                 {"name": "days", "type": "integer", "title": "Days", "required": false,
@@ -139,6 +140,8 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
         ("/companies/7", 200, json!({"company_id": 7, "company": "Test S.r.l.", "vat_id": "IT1",
             "tax_id": "IT1", "city": null, "is_supplier": true, "is_customer": true,
             "systems": [{"name": "erp", "ids": ["V001", "V009"]}, {"name": "crm", "ids": ["A1"]}]})),
+        ("/desk/lead", 200, json!({"window_months": 3, "months": [], "trend": {"suppliers": [], "all_suppliers": [
+            {"currency": "EUR", "periods": [{"period": "current", "net": "1000.00"}]}]}})),
         ("/briefing", 200, briefing(5)),
         ("/briefing/3", 200, briefing(3)),
         ("/alerts", 200, json!({"checks": [
@@ -194,6 +197,9 @@ async fn the_first_start() {
                                               "key": format!(" {KEY}\n")})).await.unwrap();
     assert_eq!(home["company"], "Officina Demo");
     assert_eq!(home["roles"], "as finance, management");
+    let looks = |i: usize| (home["sections"][i]["short"].clone(), home["sections"][i]["icon"].clone());
+    // The second is as an older server gives it.
+    assert_eq!((looks(0), looks(1)), ((json!("Ammin."), json!("invoice")), (json!("Documenti"), Value::Null)));
     assert_eq!(home["sections"][0]["buttons"][0], json!({"name": "to_pay", "title": "Da pagare"}));
     assert!(fake.last().to_lowercase().contains("accept-language: en"));
     assert_eq!(it.desk.call("start", json!({})).await.unwrap()["connected"], true);
@@ -302,6 +308,59 @@ async fn a_list_is_asked_with_what_was_typed_or_the_default() {
     // An emptied field is the default again.
     it.desk.call("list", json!({"name": "to_pay", "arguments": {"days": "", "company": ""}})).await.unwrap();
     assert_eq!(fake.body()["arguments"], json!({"days": 30, "late": true}));
+}
+
+/// With the answer for one path changed.
+async fn connected_to(path: &str, edit: impl FnOnce(&mut Value)) -> (Try, Fake) {
+    let mut answers = answers();
+    edit(&mut answers.iter_mut().find(|(known, ..)| *known == path).unwrap().2);
+    let (it, fake) = (app(), Fake::new(&answers).await);
+    it.desk.call("connect", json!({"server": fake.address, "key": KEY})).await.unwrap();
+    (it, fake)
+}
+
+#[tokio::test]
+async fn an_empty_list_says_what_there_is_without_its_filter() {
+    let (it, fake) = connected_to("/desk/to_pay", |list| {
+        list["rows"] = json!([]);
+        list["count"] = json!(4);  // what the second question gets
+    }).await;
+    let found = it.desk.call("list", json!({"name": "to_pay", "arguments": {"company": 7}})).await.unwrap();
+    assert_eq!(found["hint"], json!({"field": "late", "text": "There is nothing with “Late”. Without it: 4 rows."}));
+    assert_eq!(fake.body(), json!({"arguments": {"company": 7, "days": 30, "late": false}, "summary": true}));
+    // Without a filter there is nothing to say, and nothing to ask.
+    let asked = fake.count();
+    let found = it.desk.call("list", json!({"name": "to_pay", "arguments": {"late": false}})).await.unwrap();
+    assert_eq!((&found["hint"], fake.count()), (&Value::Null, asked + 1));
+}
+
+#[tokio::test]
+async fn the_figures_of_the_start_page() {
+    let (it, fake) = connected_to("/desk", |desk| {
+        desk["home"] = json!({"figures": ["to_pay", "gone"], "lead": "supplier_spend", "lead_list": "to_pay"});
+        desk["briefing_of"] = json!("2026-12-28");
+        desk["sections"][0]["buttons"][0]["params"][1]["name"] = json!("months_back");
+    }).await;
+    let home = it.desk.call("home", json!({})).await.unwrap();
+    assert_eq!(home["figures"], json!([{"name": "to_pay", "title": "Da pagare"}]));
+    assert_eq!((&home["lead"], &home["briefing_of"]), (&json!("supplier_spend"), &json!("Briefing of 2026-12-28")));
+    // Without arguments, so that the list it opens has the same total.
+    let failed = it.desk.call("figure", json!({"name": "to_pay"})).await.unwrap_err();
+    assert_eq!(fake.body(), json!({"arguments": {}, "summary": true}));
+    assert_eq!(failed.code, "app.error.version");  // the list of the test has no title
+    let lead = it.desk.call("lead", json!({})).await.unwrap();
+    assert_eq!(lead["value"], "1,000.00");
+    assert_eq!(lead["opens"], json!({"name": "to_pay", "arguments": {"months_back": 3}}));
+    let lines = it.desk.call("attention", json!({})).await.unwrap();
+    assert_eq!((&lines["count"], lines["lines"].as_array().unwrap().len()), (&json!(1), 2));
+    assert!(it.desk.check().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_company_that_has_not_set_a_start_page() {
+    let (it, _fake) = connected().await;
+    let home = it.desk.call("home", json!({})).await.unwrap();
+    assert_eq!((&home["figures"], &home["lead"], &home["briefing_of"]), (&json!([]), &Value::Null, &Value::Null));
 }
 
 #[tokio::test]
@@ -481,7 +540,7 @@ async fn the_page_of_a_company() {
     let (it, _) = connected().await;
     let found = it.desk.call("company", json!({"id": 7})).await.unwrap();
     assert_eq!((&found["title"], &found["kinds"]),
-               (&json!("Test S.r.l."), &json!("Supplier · Customer")));
+               (&json!("Test S.r.l."), &json!(["Supplier", "Customer"])));
     // The tax code is the same number, and there is no city.
     assert_eq!(found["facts"], json!([{"title": "VAT number", "value": "IT1"}]));
     assert_eq!(found["systems"][0], json!({"name": "erp", "ids": "V001, V009"}));

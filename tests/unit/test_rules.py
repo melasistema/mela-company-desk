@@ -218,6 +218,10 @@ CASES = [
     (DESK, ("sections", []), "sections", "at least 1 entry"),
     (DESK, ("sections", 0, "actions", []), "sections[0].actions", "at least 1 entry"),
     (DESK, ("sections", 0, "title", {"en": "Purchasing"}), "sections[0].title", "missing in: it"),
+    (DESK, ("sections", 0, "short", {"en": "Buying"}), "sections[0].short", "missing in: it"),
+    (DESK, ("sections", 0, "short", {"it": "Amministrazione"}), "sections[0].short",
+     "it: should have at most 12 characters, it has 15"),
+    (DESK, ("sections", 0, "icon", "apple"), "sections[0].icon", "should be"),
     (DESK, ("sections", 0, "actions", 0, "by_mont"), "sections[0].actions[0]",
      'no tool "by_mont"; did you mean "by_month"?'),
     (DESK, ("sections", 0, "actions", 2, {"tool": "by_month", "args": {"months": 6}}),
@@ -352,6 +356,36 @@ def test_totals_of_amounts_need_the_currency(folder):
     folder.set(TOOL, "sql", "SELECT sum(net) AS net FROM core.v_supplier_spend "
                             "WHERE currency = 'EUR' AND id > :months")
     assert ["totals: the SQL should also return `currency`" in e for e in folder.errors()] == [True]
+
+
+@pytest.mark.parametrize(("home", "path", "message"), [
+    ({"figures": ["by_mont"]}, "figures[0]", 'button in the sections "by_mont"; did you mean'),
+    ({"figures": ["by_month", "top_suppliers"]}, "figures[1]", "has no `totals`"),
+    # It has a company to be chosen first, and nobody is there to do it.
+    ({"figures": ["supplier_spend"]}, "figures[0]", "no button in the sections"),
+    ({"lead": "customer_revenue"}, "lead", "supplier_spend"),
+    ({"lead_list": "by_month"}, "lead_list", "it goes with `lead`"),
+    ({"lead": "supplier_spend", "lead_list": "by_moon"}, "lead_list", "no button"),
+])
+def test_what_the_start_page_shows(folder, home, path, message):
+    folder.set(TOOL, "totals", ["net"])
+    folder.set("desk.yaml", "home", {
+        "figures": ["by_month"], "lead": "supplier_spend", "lead_list": "by_month"})
+    assert folder.errors() == []
+    folder.set("desk.yaml", "home", home)
+    error, = folder.errors()
+    assert error.startswith(f"desk.yaml: home.{path}: ") and message in error
+
+
+def test_a_figure_needs_nobody_to_fill_in_a_field(folder):
+    folder.set(TOOL, "totals", ["net"])
+    folder.set(TOOL, "params", "months", "default", DELETE)
+    folder.set("desk.yaml", "home", {"figures": ["by_month"]})
+    assert folder.errors() == ['desk.yaml: home.figures[0]: "by_month" asks for months first; '
+                               "give it a `default`, or put it in the `args` of the button"]
+    folder.set("desk.yaml", "sections", 0, "actions", 0,
+               {"tool": "by_month", "args": {"months": 6}})
+    assert folder.errors() == []
 
 
 def test_a_field_that_the_button_fills_in_needs_no_title(folder):

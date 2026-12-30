@@ -64,6 +64,17 @@ def line(event: Event, row: Mapping[str, Any], language: str) -> str:
     return f"{row['folder']}: {row['title']}{owner}. {row['to_do']}"
 
 
+def about(event: Event, row: Mapping[str, Any], language: str) -> str:
+    """Whom it is about, and how much: what stands under its title in the desktop app."""
+    match event:
+        case "duplicate_invoice":
+            return (f"{row['company']}, {i18n.money(Decimal(row['gross']), language)} "
+                    f"{row['currency']}")
+        case "shared_iban":
+            return f"{row['company']}, {row['other_companies']}"
+    return str(row["title"])
+
+
 def plain(text: str) -> str:
     """A name from the data as it is, but on one line and without what a chat acts on: a mention
     such as <!channel> or @all, a link, or a picture."""

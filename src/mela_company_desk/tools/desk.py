@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -49,8 +50,13 @@ MOST = 50_000
 
 #: Whoever may use this tool may also open the page of a company.
 _FINDER = "find_company"
+_TREND, _MONTHS = "spend_trend", "spend_by_whole_month"
+#: What the large panel of the start page compares, and how many months its chart has.
+WINDOW, CHART = 3, 6
 # Not a name that a query is likely to have.
 _PLACE = "$place"
+#: How late what a list has is, in days: from and to. None is without a limit.
+_AGES = ((None, 0), (1, 30), (31, 60), (61, None))
 
 
 @dataclass(frozen=True)
@@ -77,7 +83,7 @@ class Desk:
                "assistant": self._config.llm is not None
                and bool(self._registry.tools(caller.roles))}
         if desk is None:
-            return {"sections": [], "company_page": [], **may}
+            return {"sections": [], "company_page": [], "home": None, **may}
         places: dict[int | None, list[Result]] = {}
         for _, section, action in desk.actions():
             tool = self._registry.button(action.tool, caller.roles)
@@ -85,9 +91,28 @@ class Desk:
                 places.setdefault(section, []).append(self._described(action, tool, caller))
         return {
             "sections": [
-                {"title": section.title[caller.language], "buttons": places[i]}
+                {"title": section.title[caller.language],
+                 "short": (section.short or section.title)[caller.language],
+                 "icon": section.icon, "buttons": places[i]}
                 for i, section in enumerate(desk.sections) if i in places],
-            "company_page": places.get(None, []), **may}
+            "company_page": places.get(None, []),
+            "home": self._home(caller, {button["name"] for i in places if i is not None
+                                        for button in places[i]}), **may}
+
+    def _home(self, caller: Caller, buttons: Collection[str]) -> Result | None:
+        """What is above the buttons, as far as this caller may see it. The app asks for each
+        figure and for the large panel on its own."""
+        home = self._config.desk.home if self._config.desk else None
+        if home is None:
+            return None
+        return {"figures": [name for name in home.figures if name in buttons],
+                "lead": home.lead if isinstance(self._lead(caller), Tool) else None,
+                "lead_list": home.lead_list if home.lead_list in buttons else None}
+
+    def _lead(self, caller: Caller) -> Tool[Any] | str:
+        if not (self._config.desk and self._config.desk.home and self._config.desk.home.lead):
+            return "no `lead` in desk.yaml"
+        return self._registry.button(_TREND, caller.roles)
 
     def _described(self, action: Action, tool: Tool[Any], caller: Caller) -> Result:
         language = caller.language
@@ -108,8 +133,17 @@ class Desk:
     # -- running one ----------------------------------------------------------
 
     def run(self, caller: Caller, name: str, arguments: Mapping[str, object] | None = None,
-            page: int = 1, order: Order | None = None) -> Outcome:
-        """One page of the list as JSON, with the totals of the whole list."""
+            page: int = 1, order: Order | None = None, summary: bool = False) -> Outcome:
+        """One page of the list as JSON, with the totals of the whole list. ``summary``: only
+        its count and totals, for a figure of the start page."""
+        def only_totals(action: Action, tool: Tool[Any], args: Args, shown: Result) -> str:
+            found = self._list(caller, tool, args, None, 0, 0, shown)
+            return as_json(with_notes({
+                "name": action.id, "title": _title(action, tool, caller.language),
+                "arguments": args.model_dump(by_alias=True, exclude_none=True),
+                "columns": found.headings(tool, caller.language),
+                "count": found.count, "totals": found.totals}, *found.notes))
+
         def work(action: Action, tool: Tool[Any], args: Args, shown: Result) -> str:
             if page < 1:
                 raise ToolError("the first page is 1")
@@ -129,7 +163,36 @@ class Desk:
             if about := self._registry.references(caller, action.id, action.tool):
                 result["reference_documents"] = about
             return as_json(with_notes(result, *found.notes))
+        if summary:
+            return self._recorded(caller, name, arguments, {"summary": True}, None, only_totals)
         return self._recorded(caller, name, arguments, {"page": page}, order, work)
+
+    def lead(self, caller: Caller) -> Outcome:
+        """The large panel of the start page: spend now and before, the top suppliers, and the
+        months of the chart. Two tools, each with its row in the audit."""
+        def asked(name: str, arguments: Result) -> Outcome:
+            def work() -> str:
+                tool = self._lead(caller)
+                if isinstance(tool, Tool):
+                    tool = self._registry.button(name, caller.roles)
+                if isinstance(tool, str):
+                    raise NotThere(tool)
+                args = arguments_of(tool, arguments)
+                with self._registry.reading(tool, caller, args, person=True) as run:
+                    return as_json(tool.run(run, args))
+            return self._registry.recorded(caller, name, {**arguments, "$desk": {"lead": True}},
+                                           work, lambda: "there is no such panel")
+
+        trend = asked(_TREND, {"window_months": WINDOW, "windows": 2, "limit": 5})
+        if not trend.ok:
+            return trend
+        months = asked(_MONTHS, {"months_back": CHART})
+        if not months.ok and months.code != "missing":
+            return months
+        return replace(trend, content=as_json({
+            "window_months": WINDOW, "trend": json.loads(trend.content),
+            # Not for a role that may only compare.
+            "months": json.loads(months.content)["months"] if months.ok else []}))
 
     def export(self, caller: Caller, name: str, arguments: Mapping[str, object] | None = None,
                order: Order | None = None) -> Outcome:
@@ -258,6 +321,8 @@ def _declared(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
     chosen = [sql.SQL("count(*)"),
               *(sql.SQL("coalesce(bool_or({}), false)").format(_name(n)) for n in warnings),
               *(sql.SQL("sum({})").format(_name(n)) for n in totals)]
+    more = _more(kinds, totals)
+    chosen += more.values()
     grouped = sql.SQL(
         "SELECT {} currency, {} FROM list {}").format(
             sql.SQL("" if currency else "NULL AS"), sql.SQL(", ").join(chosen),
@@ -272,7 +337,7 @@ def _declared(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
         by = sql.SQL("{} {} NULLS LAST, ").format(
             _name(order.column), sql.SQL("DESC" if order.descending else "ASC")
         ) if order else sql.SQL("")
-        rows = cur.execute(head + sql.SQL(
+        rows = [] if limit == 0 else cur.execute(head + sql.SQL(
             ", placed AS (SELECT *, row_number() OVER () AS {place} FROM list) "
             "SELECT * FROM placed ORDER BY {by}{place} LIMIT {limit} OFFSET {offset}").format(
                 place=sql.Identifier(_PLACE), by=by, limit=sql.Literal(limit),
@@ -280,12 +345,53 @@ def _declared(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
 
     found = _Found(
         with_ids(kinds), [row[:-1] for row in rows], count,
-        [{"currency": group[0], "count": group[1],
-          "sums": dict(zip(totals, group[2 + len(warnings):], strict=True))}
+        [{"currency": group[0], "count": group[1], "amount": totals[0],
+          "sums": dict(zip(totals, group[2 + len(warnings):-len(more) or None], strict=True)),
+          **_said(dict(zip(more, group[len(group) - len(more):], strict=True)))}
          for group in groups if totals and group[1]], notes)
     raised = {name for i, name in enumerate(warnings) if any(group[2 + i] for group in groups)}
     found.notes += [run.text(WARNINGS[name]) for name in warnings if name in raised]
     return found.without(set(warnings) - raised)
+
+
+def _more(kinds: Mapping[str, str], totals: Sequence[str]) -> dict[str, sql.Composable]:
+    """What else can be said of the whole list, by the names of its columns: how many companies
+    it is about, and how late what is in it is."""
+    found: dict[str, sql.Composable] = {}
+    if not totals:
+        return found
+    if "company_id" in kinds:
+        found["companies"] = sql.SQL("count(DISTINCT company_id)")
+    if kinds.get("days_overdue") == "integer":
+        found["oldest"] = sql.SQL("max(days_overdue)")
+        for i, (first, last) in enumerate(_AGES):
+            when = sql.SQL("days_overdue BETWEEN {} AND {}").format(
+                sql.SQL("'-infinity'::float8") if first is None else sql.Literal(first),
+                sql.SQL("'infinity'::float8") if last is None else sql.Literal(last))
+            found |= _part(str(i), when, totals[0])
+        found |= _part("none", sql.SQL("days_overdue IS NULL"), totals[0])
+    return found
+
+
+def _part(name: str, when: sql.Composable, amount: str) -> dict[str, sql.Composable]:
+    return {f"count {name}": sql.SQL("count(*) FILTER (WHERE {})").format(when),
+            f"sum {name}": sql.SQL("coalesce(sum({}) FILTER (WHERE {}), 0)").format(
+                _name(amount), when)}
+
+
+def _said(more: Mapping[str, Any]) -> Result:
+    """`by_age` splits `amount`, the first of the totals. Without a due date there is
+    no saying how late."""
+    found: Result = {"companies": more["companies"]} if "companies" in more else {}
+    if "oldest" not in more:
+        return found
+    ages: list[Result] = [
+        {"from": first, "to": last, "count": more[f"count {i}"], "sum": more[f"sum {i}"]}
+        for i, (first, last) in enumerate(_AGES)]
+    if more["count none"]:
+        ages.append({"from": None, "to": None, "count": more["count none"],
+                     "sum": more["sum none"]})
+    return {**found, "oldest": more["oldest"], "by_age": ages}
 
 
 def _unpaid_means_nothing(run: Run, tool: Tool[Any]) -> bool:

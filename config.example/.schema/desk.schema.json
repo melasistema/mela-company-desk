@@ -65,11 +65,92 @@
         }
       ]
     },
+    "Home": {
+      "additionalProperties": false,
+      "description": "What the start page shows above the buttons. Without it there are only buttons.",
+      "properties": {
+        "figures": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Figures",
+          "type": "array"
+        },
+        "lead": {
+          "anyOf": [
+            {
+              "const": "supplier_spend",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lead"
+        },
+        "lead_list": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lead List"
+        }
+      },
+      "title": "Home",
+      "type": "object"
+    },
+    "Icon": {
+      "enum": [
+        "bank",
+        "box",
+        "cart",
+        "chart",
+        "file",
+        "invoice",
+        "people",
+        "sales",
+        "tools",
+        "truck"
+      ],
+      "type": "string"
+    },
     "Section": {
       "additionalProperties": false,
       "properties": {
         "title": {
           "$ref": "#/$defs/Titles"
+        },
+        "short": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Icon"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "actions": {
           "items": {
@@ -119,6 +200,17 @@
       },
       "title": "Company Page",
       "type": "array"
+    },
+    "home": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Home"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

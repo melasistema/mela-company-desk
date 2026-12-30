@@ -109,7 +109,8 @@ def test_a_new_language_is_one_file(tmp_path_factory, folder):
     shutil.copytree(FOLDER.parent, package, ignore=shutil.ignore_patterns("__pycache__"))
     write(package / "i18n", "xx", numbers={"decimal": ",", "thousands": "\u00a0"},
           nouns={"invoice": ["one", "many"], **{
-              noun: ["one", "more"] for noun in ("supplier", "customer", "day", "row")}})
+              noun: ["one", "more"] for noun in (
+                  "supplier", "customer", "day", "row", "company", "order")}})
     (folder.root / "desk.yaml").unlink()  # its titles would need the new language too
     folder.set("company.yaml", "languages", ["xx", "it"])
     assert "one of: en, it" in folder.errors()[0]

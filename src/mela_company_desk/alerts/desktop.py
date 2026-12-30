@@ -12,7 +12,7 @@ from ..config.notify import CHECKS, Desktop, Event
 from ..config.schedules import AlertSchedule
 from ..tools.registry import Caller, Registry
 from .findings import Finding, find
-from .message import line
+from .message import about, line
 
 _DAYS: int = AlertSchedule.model_fields["knowledge_days"].default
 
@@ -46,7 +46,9 @@ def to_check(config: Config, registry: Registry, caller: Caller) -> dict[str, An
 
 def _shown(finding: Finding, language: str) -> dict[str, Any]:
     row = finding.row
-    return {"finding": finding.name, "text": line(finding.event, row, language),
+    return {"finding": finding.name, "title": i18n.t(language, f"alert.one.{finding.event}"),
+            "about": about(finding.event, row, language),
+            "text": line(finding.event, row, language),
             # In a document it is part of the line.
             "to_do": None if finding.event == "knowledge_overdue" else row["to_do"],
             "company_id": row.get("company_id"), "document_id": row.get("document_id")}

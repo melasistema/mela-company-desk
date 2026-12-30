@@ -11,9 +11,9 @@ documents, with an AI model of its choosing, local or hosted.
 
 > **Status: 0.1.0, the first release.** Still in active development.
 
-![The desktop app: one button for each list a department needs, by department](docs/desk.png)
+![The start page of the desktop app: supplier spend by month, what needs attention, three key figures, and below them a button for each list, by department](docs/desk.png)
 
-![A list in the app: the unpaid customer invoices, with their total and an export](docs/list.png)
+![A list in the app: the unpaid customer invoices, with their total, how much of it is how late, and an export](docs/list.png)
 
 ---
 
@@ -33,8 +33,9 @@ week everything is read again, to find what was deleted.
 **Most answers are one click away.** Each department gets the lists it needs as
 buttons: unpaid invoices, all customers, open orders, customers that only the CRM
 knows. They cross the data of every system, need no AI and open in a moment, whole,
-with their totals, and go to a spreadsheet when needed. Which buttons there are, and
-for whom, is set in config files.
+with their totals, and go to a spreadsheet when needed. The figures that matter most are
+on the start page, and each one opens the list it is the total of. Which buttons and
+figures there are, and for whom, is set in config files.
 
 **An assistant for the rest.** For a question that no list answers, people ask in their own
 words. One answer can join what was spent with a supplier, from the invoices, and what the

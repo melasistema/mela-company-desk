@@ -203,6 +203,47 @@ def _trend(run: Run, args: Trend) -> Result:
                       None if rows else run.text("note.no_invoices"))
 
 
+# -- the months of a chart ----------------------------------------------------
+
+
+class WholeMonths(Args):
+    months_back: int = Field(6, ge=1, le=36, description=(
+        "How many calendar months. The last one is the current one, up to today."))
+    company_id: int | None = Field(None, ge=1, le=2**63 - 1, description=(
+        "One supplier, by the id from find_company. Leave out for all."))
+
+
+def _whole_months(run: Run, args: WholeMonths) -> Result:
+    """Also the months without an invoice, so that a chart has no gap that nobody sees."""
+    found = None if args.company_id is None else company(run, args.company_id)
+    rows = _over(run, SPEND, """
+        WITH m AS (
+            SELECT k::date AS month, least((k + interval '1 month')::date - 1, CURRENT_DATE) AS last
+            FROM generate_series(
+                date_trunc('month', CURRENT_DATE::timestamp)
+                    - make_interval(months => %(months)s::integer - 1),
+                date_trunc('month', CURRENT_DATE::timestamp), interval '1 month') k),
+        s AS (
+            SELECT date_trunc('month', {day}::timestamp)::date AS month, currency, net, unconfirmed
+            FROM {view}
+            WHERE {day} BETWEEN (SELECT min(month) FROM m) AND CURRENT_DATE
+                AND (%(id)s::bigint IS NULL OR company_id = %(id)s))
+        SELECT m.month, m.last AS end_date, c.currency, coalesce(sum(s.net), 0) AS net,
+            count(*) FILTER (WHERE s.unconfirmed) AS unconfirmed_invoices,
+            coalesce(sum(s.net) FILTER (WHERE s.unconfirmed), 0) AS unconfirmed_net
+        FROM m CROSS JOIN (SELECT DISTINCT currency FROM s) c
+        LEFT JOIN s ON s.month = m.month AND s.currency = c.currency
+        GROUP BY m.month, m.last, c.currency
+        ORDER BY c.currency <> %(own)s, c.currency, m.month""",
+        {"months": args.months_back, "id": args.company_id, "own": _own(run)})
+    result: Result = {"months": rows}
+    if found:
+        result = {"company": found, **result}
+    return with_notes(result, _doubt(run, rows),
+                      run.text("note.same_company") if "may_be_same_as" in (found or {}) else None,
+                      None if rows else run.text("note.no_invoices"))
+
+
 def _side_by_side(result: Result, language: str) -> list[Result]:
     """One row for each supplier and period, the periods with their days."""
     days = {w["label"]: {"start_date": w["start_date"], "end_date": w["end_date"]}
@@ -249,4 +290,8 @@ TOOLS: tuple[Tool[Any], ...] = (
         every question about growth, decline or 'compared with before', instead of working out
         dates or differences. {_DOUBT}""", Trend, _trend, (SPEND,),
          flat=_side_by_side, company="company_id"),
+    Tool("spend_by_whole_month", """
+        Net spend for each calendar month, credit notes deducted, for the chart of the desktop
+        app.""", WholeMonths, _whole_months, (SPEND,), table="months", company="company_id",
+         for_people=True),
 )
