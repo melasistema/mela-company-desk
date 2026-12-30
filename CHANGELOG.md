@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
 
 - Each department has a page of its own in the desktop app, with its figures,
@@ -34,6 +36,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   more column of its own record.
 - A document showed each of its headings twice.
 - A figure that failed and was asked for again kept a second frame around it.
+
+### Commits
+
+- retry a failed load and complete the README (bc0d37a)
+- **desktop:** give each department a page of its own (974099b)
 
 ## [0.2.0] - 2026-12-30
 
