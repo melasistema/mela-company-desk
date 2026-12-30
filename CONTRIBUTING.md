@@ -146,7 +146,8 @@ docker compose stop scheduler                                     # to sync by h
 ```
 
 What is due follows from the runs in `audit.sync_runs`, so a missed run is made up for once after a
-restart. A failed one is tried again after 15, 30 and 60 minutes. A database with the data of
+restart. A failed one is tried again after 15, 30 and 60 minutes, and so is a load
+into the master records that failed after a sync that worked. A database with the data of
 `db seed` is left alone, and it says so in its log.
 
 ### Checks and the alert

@@ -1050,7 +1050,7 @@ async function drawDocument(now) {
     const place = passage.place ? el("p", { class: "place-in" }, passage.place) : null;
     if (passage.page === now.page) there ??= place;
     return [place, passage.heading ? el("h2", {}, passage.heading) : null,
-      el("p", { class: "text" }, passage.text)];
+      passage.text ? el("p", { class: "text" }, passage.text) : null];
   });
   const turned = (part) => { now.part = part; now.page = undefined; window.scrollTo(0, 0); show(); };
   const pages = () => drawPages({ place: found.place, page: found.part, pages: found.parts }, turned);

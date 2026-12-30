@@ -764,7 +764,7 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .department h2 .link { min-height: 40px; }
   /* Twelve names do not fit: the last month is always one of those shown. */
   .months:has(:nth-child(9)) > :nth-last-child(even) { visibility: hidden; }
-  .facts > div { grid-template-columns: 88px minmax(0, 1fr); }
+  .facts > div { grid-template-columns: 96px minmax(0, 1fr); }
   .company .top:has(> .small) { flex-wrap: wrap; }
   .company .top:has(> .small) h2 { flex-basis: 100%; }
   .company .top > .small { flex: 1; }

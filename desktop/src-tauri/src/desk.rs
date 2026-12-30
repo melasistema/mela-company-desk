@@ -985,14 +985,23 @@ fn document(found: &Value, language: &Language) -> Option<Value> {
         .map(|name| json!({"title": language.column(name), "value": text(&about[name])})).collect();
     let companies: Vec<Value> = about["companies"].as_array().into_iter().flatten()
         .map(|one| json!({"id": one["company_id"], "title": text(&one["company"])})).collect();
-    let mut last = None;
+    let (mut last, mut under) = (None, None);
     let mut passages = Vec::new();
     for passage in found["passages"].as_array()? {
         // Only where a page starts.
         let page = passage["page"].as_u64().filter(|page| last != Some(*page));
         last = page.or(last);
+        // The text has its heading as a line of its own. It is said once, and not again where a long
+        // chapter goes on in the next passage.
+        let heading = passage["heading"].as_str();
+        let whole = passage["text"].as_str()?;
+        let (line, rest) = whole.split_once('\n').unwrap_or((whole, ""));
+        let text = if heading.is_some_and(|one| line.trim_start_matches('#').trim() == one) { rest.trim_start() }
+            else { whole };
+        let new = heading.filter(|_| under != heading);
+        under = heading;
         passages.push(json!({
-            "page": page, "heading": passage["heading"].as_str(), "text": passage["text"].as_str()?,
+            "page": page, "heading": new, "text": text,
             "place": page.map(|page| language.with("app.document_page", &[
                 ("page", &language.number(&page.to_string()))]))}));
     }

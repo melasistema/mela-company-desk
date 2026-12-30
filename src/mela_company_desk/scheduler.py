@@ -1,5 +1,6 @@
 """Runs every connector when it is due, one after the other, and then one load. After that, the
-alert and the briefing, so that they see what was just read.
+alert and the briefing, so that they see what was just read. A load that failed is tried again
+without waiting for the next sync.
 
 It keeps no state of its own: what is due follows from the runs in the audit, those started by
 hand included. So it can be stopped and started at any time.
@@ -11,7 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 import psycopg
 
@@ -23,7 +24,7 @@ from .connectors.sync import Result, sync
 from .db.settings import Database, DatabaseError
 from .identity.load import Loaded, check, load
 from .jobs import Busy
-from .timetable import due, following
+from .timetable import RETRIES, due, following
 
 #: What it connects as.
 ROLES = ("staging_writer", "core_writer", "audit_writer", "tool_reader", "doc_reader")
@@ -60,6 +61,8 @@ class Scheduler:
     _paused: dict[str, datetime] = field(default_factory=dict)
     #: Something was read that no load has seen. True at first: nobody knows how it was left.
     _to_load: bool = True
+    #: No load on its own before this time: one that is refused leaves no run in the audit.
+    _load_after: datetime | None = None
     _trouble: str = ""
     _started: datetime | None = None
 
@@ -110,6 +113,33 @@ class Scheduler:
                 found.append(Job(name, max(when, self._paused.get(name, when))))
         return found
 
+    def load_again(self) -> datetime | None:
+        """When to load although no sync is due: after a load that failed, or if none followed
+        what was read, because this was stopped in between. After the last retry the next sync
+        brings it."""
+        with self.db.connect("audit_writer") as conn:
+            tries = conn.execute("SELECT started_at, status = 'ok' FROM audit.load_runs "
+                                 "ORDER BY id DESC LIMIT %s", (_TRIES,)).fetchall()
+            loaded = conn.execute("SELECT max(started_at) FROM audit.load_runs "
+                                  "WHERE status = 'ok'").fetchone()
+        with self.db.connect("staging_writer") as conn:
+            read = conn.execute(
+                "SELECT max(finished_at), max(finished_at) FILTER (WHERE rows_changed > 0 "
+                "AND finished_at > coalesce(%s::timestamptz, '-infinity')) FROM audit.sync_runs "
+                "WHERE status = 'ok'", loaded).fetchone()
+        assert read is not None
+        last, unseen = read
+        if last is None or not (unseen or (tries and not tries[0][1])):
+            return None
+        # Each sync starts the retries again.
+        since = [start for start, _ in tries if start > last]
+        if not since:
+            # A sync by hand is followed by a load of its own.
+            return cast(datetime, last + RETRIES[0])
+        if len(since) > len(RETRIES):
+            return None
+        return cast(datetime, since[0] + RETRIES[len(since) - 1])
+
     def forever(self) -> NoReturn:
         while True:
             self.sleep(self.step())
@@ -119,7 +149,12 @@ class Scheduler:
         try:
             now = self.clock()
             waiting = [n for n in self.upcoming(now) if n.when <= now]
-            if waiting:
+            again = self.load_again()
+            if again and max(again, self._load_after or again) <= now:
+                self._to_load = True
+            else:
+                again = None
+            if waiting or again:
                 check(self.db)
                 self._run(waiting)
             for job in self.jobs(now):
@@ -160,7 +195,9 @@ class Scheduler:
                 self._paused[item.connector] = self.clock() + _PAUSE
             self._to_load |= any(counts.changed for counts in result.counts.values())
         if self._to_load:
+            self._load_after = self.clock() + RETRIES[0]
             loaded = load(self.db, self.config)
+            self._load_after = None
             self._to_load = False
             self.report(loaded)
 

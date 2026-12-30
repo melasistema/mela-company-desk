@@ -21,11 +21,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The button "Spend by month" shows whole calendar months, as the chart does, and
   no longer has a field for how many. The assistant answers as before.
+- The README says what is in this repository, what is fitted to a company, what the check
+  of the figures does not see, and how to try it.
 - A figure from a list with one row for each company says how many companies
   there are, and not how many rows.
 
 ### Fixed
 
+- A load into the master records that failed waited for the next sync, which with a
+  daily schedule left the figures a day old. It is now tried again after 15, 30 and
+  60 minutes, also after a restart. Run `db migrate` once: the scheduler reads one
+  more column of its own record.
+- A document showed each of its headings twice.
 - A figure that failed and was asked for again kept a second frame around it.
 
 ## [0.2.0] - 2026-12-30

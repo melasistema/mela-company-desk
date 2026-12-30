@@ -142,8 +142,8 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
         ("/documents/5?with_page=1200", 200, json!({"document": {"document_id": 5, "title": "Policy",
             "type": "Regolamento", "state": null, "path": "a/b.pdf", "description": null,
             "companies": [{"company_id": 7, "company": "Test S.r.l."}]}, "part": 2, "parts": 3,
-            "passages": [{"page": 1200, "heading": "Meals", "text": "Lunch"},
-                         {"page": 1200, "heading": null, "text": "Dinner"},
+            "passages": [{"page": 1200, "heading": "Meals", "text": "# Meals\nLunch"},
+                         {"page": 1200, "heading": "Meals", "text": "Meals are paid\nDinner"},
                          {"page": 1201, "heading": null, "text": "Hotels"}]})),
         ("/desk/to_pay", 200, list.clone()),
         ("/desk/about", 200, list),
@@ -475,6 +475,9 @@ async fn the_text_of_a_document() {
     // Said once, where the page starts.
     let places: Vec<&Value> = found["passages"].as_array().unwrap().iter().map(|p| &p["place"]).collect();
     assert_eq!(places, [&json!("Page 1,200"), &Value::Null, &json!("Page 1,201")]);
+    let said: Vec<_> = found["passages"].as_array().unwrap().iter().map(|p| (&p["heading"], &p["text"])).collect();
+    assert_eq!(said, [(&json!("Meals"), &json!("Lunch")), (&Value::Null, &json!("Meals are paid\nDinner")),
+                      (&Value::Null, &json!("Hotels"))]);
     let failure = it.desk.call("document", json!({"id": "../me"})).await.unwrap_err();
     assert_eq!(failure.code, "path");
     assert!(fake.last().starts_with("GET /documents/0 "));

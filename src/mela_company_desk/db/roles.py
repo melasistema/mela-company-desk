@@ -58,7 +58,8 @@ GRANT INSERT ON audit.tool_calls, audit.questions, audit.sync_runs, audit.load_r
 GRANT SELECT (id, connector, status, finished_at),
       UPDATE (finished_at, status, rows_read, rows_changed, rows_rejected, watermark, error)
     ON audit.sync_runs TO audit_writer;
-GRANT SELECT (id, status, finished_at), UPDATE (finished_at, status, counts, problems, error)
+GRANT SELECT (id, status, started_at, finished_at),
+      UPDATE (finished_at, status, counts, problems, error)
     ON audit.load_runs TO audit_writer;
 
 GRANT INSERT, SELECT (id, status, started_at, finished_at),

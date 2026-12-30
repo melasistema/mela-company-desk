@@ -14,7 +14,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Luca Visciola (Melasistema)" }]
 keywords = ["erp", "crm", "e-invoice", "llm", "tool-calling", "postgresql", "pgvector"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",

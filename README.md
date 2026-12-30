@@ -9,7 +9,8 @@ supplier, who owes money, what the latest invoice said or what a contract
 promises — and answers from the company's own CRM, ERP, e-invoices and
 documents, with an AI model of its choosing, local or hosted.
 
-> **Status: released, and still in active development.**
+> **What this is.** A working system: it runs as it is, on a demo company or on systems like
+> those below. What a company needs beyond it is [fitted to it](#what-is-fitted-to-your-company).
 
 ![The start page of the desktop app: supplier spend by month, what needs attention, three key figures, and below them a button for each list, by department](docs/desk.png)
 
@@ -17,7 +18,7 @@ documents, with an AI model of its choosing, local or hosted.
 
 ---
 
-## What it will do
+## What it does
 
 **Fit the tools you already have.** A company describes its systems once, in
 config files: which CRM, which ERP, where the e-invoices arrive, which folders
@@ -36,6 +37,13 @@ knows. They cross the data of every system, need no AI and open in a moment, who
 with their totals, and go to a spreadsheet when needed. The figures that matter most are
 on the start page, and each one opens the list it is the total of. Which buttons and
 figures there are, and for whom, is set in config files.
+
+**A page for each department.** Administration, purchasing, sales and documents each open on what
+they need first: their figures, the most overdue invoices, the spend or revenue by month, the
+largest suppliers or customers, what there is to check. Everything on a page is one of the lists,
+so a figure is always the total of what it opens, and nobody sees a panel that is not for them.
+
+![The page of the purchasing department: the spend of 12 months, the open orders, the spend by month, and the largest suppliers](docs/department.png)
 
 **All about one company, on one page.** What is still to be paid or overdue, the spend or
 revenue of 12 months against the 12 before, the open orders, the latest invoices and
@@ -65,6 +73,11 @@ figure and date in an answer is checked against them. The AI may correct an
 answer once; what still does not match is flagged, and the weekly briefing falls
 back to its plain template instead. A small local model is held to the same check
 as a large hosted one.
+
+The check has a limit: it knows that a figure is in the data, not that the sentence around it is
+right. If a model swapped the amounts of two suppliers, both would be found. That is why the
+figures behind an answer stand beside it, from the database and not from the model, and why
+the lists need no model at all.
 
 **One company, one record.** The same supplier in the CRM, the ERP and the
 invoice channel becomes one company, by rules you set, and an invoice that
@@ -131,6 +144,41 @@ use which tool.
   holds no password that could change the data.
 
 Python, PostgreSQL with pgvector, Docker Compose.
+
+## What is fitted to your company
+
+What is above is here, in this repository. These are built with each company, because the right
+answer differs from one to the next:
+
+- **Your systems.** Other databases than PostgreSQL, such as SQL Server, Oracle or MySQL, and
+  programs with an interface of their own.
+- **How you are paid.** Invoices in instalments, withholding tax, split payment, bank statements.
+- **How your people sign in.** Single sign-on with the accounts you have, instead of a key for
+  each person.
+- **The questions of your trade.** Prices compared over time, margins by order, the lists and
+  checks that nobody else needs.
+
+## Try it with the demo company
+
+You need Docker. The demo company is invented, and so are its invoices and documents.
+
+```bash
+git clone https://github.com/melasistema/mela-company-desk.git
+cd mela-company-desk
+cp .env.example .env            # then fill in the passwords and one key in API_KEYS
+cp -r config.example config
+
+docker compose up -d --build
+docker compose run --rm --user "$(id -u):$(id -g)" setup demo-files
+docker compose exec app mela-company-desk db migrate
+docker compose exec app mela-company-desk sync --all
+docker compose exec indexer mela-company-desk docs scan
+docker compose exec app mela-company-desk desk unpaid_customer_invoices
+```
+
+The last line shows the first list, with no AI. The desktop app is started from the source, with
+`make desktop-dev`, and asks for the address `http://localhost:8080` and your key. A model is
+set in `config/llm.yaml`. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the details.
 
 ## About
 
