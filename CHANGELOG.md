@@ -29,10 +29,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   field, where it can be changed before it is sent. A company writes its own
   under `examples` in `desk.yaml`, and nobody sees one that needs a tool they
   may not use.
+- The briefing in the desktop app starts with its figures: the spend with
+  suppliers over 12 and 3 months, and what customers owe past the due date. A
+  click on one opens the list of that day, further down. Briefings written
+  before this have no figures.
+- What there is to check shows the two invoices of a possible duplicate side by
+  side, with what is the same, and each company that shares a bank account with
+  the way to its page. The whole lists are one click away, with their counts.
+- `mela-company-desk briefing` says what it is doing while a model writes, which
+  can take minutes, and that nothing was stored if it is stopped.
 - `POST /desk/{button}` takes `summary: true`, for the totals of a list without
   its rows. `GET /desk/lead` gives the figures of the large panel, and
   `GET /desk` the settings of the start page and the date of the latest
-  briefing. Findings in `GET /alerts` have a `title` and an `about`.
+  briefing. Findings in `GET /alerts` have a `title`, an `about` and their `facts` as
+  fields, and `lists` names the buttons with the whole lists. A briefing has
+  `figures`.
 
 ### Changed
 

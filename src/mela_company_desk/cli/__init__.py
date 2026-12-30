@@ -578,10 +578,15 @@ def _briefing(args: argparse.Namespace) -> int:
     try:
         report = briefing.run(
             database(only=SCHEDULER_ROLES), config, keep=not args.dry_run,
-            use_model=not args.no_model, languages=[args.lang] if args.lang else [])
+            use_model=not args.no_model, languages=[args.lang] if args.lang else [],
+            # Not on stdout, which has the briefing.
+            progress=lambda step: print(f"briefing: {step}", file=sys.stderr, flush=True))
     except (DatabaseError, Busy) as e:
         _error(str(e))
         return 1
+    except KeyboardInterrupt:
+        _error("briefing: stopped before it was finished, so the app keeps the one before")
+        return 130
     print("\n\n————————\n\n".join(map(report.text, report.editions)), end="\n\n")
     _report_briefing(report, stored=not args.dry_run)
     return 1 if report.problems else 0

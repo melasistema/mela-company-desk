@@ -12,6 +12,8 @@ from psycopg.conninfo import make_conninfo
 from test_checks import IBAN, Bills
 
 from mela_company_desk import alerts
+from mela_company_desk.alerts import desktop
+from mela_company_desk.alerts.findings import Finding
 from mela_company_desk.alerts.message import plain
 from mela_company_desk.alerts.webhook import name
 from mela_company_desk.cli import main
@@ -412,6 +414,43 @@ def test_what_the_app_is_told(desk):
     assert desk.rows("SELECT DISTINCT caller FROM audit.tool_calls") == [("key:test",)]
     desk.bills.says(f"invoices:{a}-{b}")
     assert to_check(desk, "management")["duplicate_invoice"]["findings"] == []
+
+
+def test_the_app_is_told_it_in_fields_too(desk):
+    a, b = twice(desk)
+    (one,) = to_check(desk, "management")["duplicate_invoice"]["findings"]
+    bills = dict((id, (number, day.isoformat())) for id, number, day in desk.rows(
+        "SELECT id, number, invoice_date FROM core.invoices"))
+    facts = one["facts"]
+    # The earlier one is the first.
+    assert [(bill["number"], bill["date"]) for bill in facts["invoices"]] == [bills[a], bills[b]]
+    ((apart, gross),) = desk.rows(f"SELECT b.invoice_date - a.invoice_date, b.gross "
+                                  f"FROM core.invoices a, core.invoices b "
+                                  f"WHERE a.id = {a} AND b.id = {b}")
+    assert (facts["days_apart"], facts["gross"], facts["currency"], facts["same_number"]) == (
+        apart, str(gross), "EUR", False)
+    with desk.db.connect() as conn:
+        for id, number in ((a, "FT-12/a"), (b, "FT 12 A")):
+            conn.execute("UPDATE core.invoices SET number = %s WHERE id = %s", (number, id))
+    (one,) = to_check(desk, "management")["duplicate_invoice"]["findings"]
+    assert one["facts"]["same_number"]
+    document(desk, "knowledge", "Travel policy", 3)
+    (one,) = to_check(desk, "finance")["knowledge_overdue"]["findings"]
+    assert one["facts"]["title"] == "Travel policy" and one["facts"]["folder"] == "knowledge"
+    assert one["facts"]["what"] in one["text"]
+
+
+@pytest.mark.parametrize(("ids", "others", "wanted"), [
+    ("5-9", "Test B", [(9, "Test B")]), ("5-9", "Test, B & Co.", [(9, "Test, B & Co.")]),
+    ("5-9-12", "Test B, Test C", [(9, "Test B"), (12, "Test C")]),
+    # Where one name ends cannot be told, so neither has a link that could be the wrong one.
+    ("5-9-12", "Test, B, Test C", [(None, "Test, B, Test C")]),
+])
+def test_who_shares_an_account(ids, others, wanted):
+    row = {"iban": "IT…0008", "company": "Test, A", "other_companies": others}
+    facts = desktop._facts(Finding("shared_iban", f"iban:{ids}", row))
+    assert [(one["company_id"], one["company"]) for one in facts["companies"]] == [
+        (5, "Test, A"), *wanted]
 
 
 def test_the_app_is_told_what_the_roles_may_see(desk):

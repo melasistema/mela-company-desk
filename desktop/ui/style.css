@@ -286,7 +286,7 @@ input[type=checkbox]:checked::after {
 .attention .top { min-height: 24px; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--gap); }
 .key { display: grid; align-content: start; gap: 4px; width: 100%; height: 100%; text-align: left; }
-.key:hover { border-color: var(--line-control); }
+button.key:hover { border-color: var(--line-control); }
 .key .value { overflow-wrap: anywhere; }
 .means { display: flex; gap: 6px; align-items: center; font: var(--small); color: var(--text-soft); }
 .means.late { color: var(--critical-text); }
@@ -380,6 +380,7 @@ tbody tr + tr td { border-top: 1px solid var(--line-soft); }
 tbody tr:hover td { background: var(--bg-hover); }
 .figure { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .short { white-space: nowrap; }
+td .link { overflow-wrap: break-word; }
 td.at-amount { font-weight: 600; }
 td.at-currency, td.at-late, td.at-rest { color: var(--text-soft); }
 td.at-late .badge { margin: -2px -8px -2px 0; }
@@ -418,7 +419,58 @@ td.at-late .badge { margin: -2px -8px -2px 0; }
 .none { order: 1; }
 .none b { margin-right: 4px; }
 
+/* The name of something over the whole width, and the way to it. */
+.way { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; text-align: left; }
+button.way { padding: 0; border: 0; border-radius: 4px; background: none; }
+.way b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+button.way b { color: var(--text-accent); }
+button.way.plainly b { color: inherit; font-weight: 400; }
+button.way:hover b { text-decoration: underline; }
+.way > .icon { color: var(--text-soft); }
+.way > .icon:first-child { color: var(--text-accent); }
+.ways { list-style: none; }
+.ways li + li { border-top: 1px solid var(--line-soft); }
+.ways .way { min-height: 40px; }
+.panel > .ways { margin-bottom: -12px; }
+.panel > .ways:has(+ .all) { margin-bottom: 0; }
+.all { margin-top: 12px; }
+.advice { margin-top: 12px; }
+.advice + p { margin-top: 12px; }
+
+/* Two invoices side by side. */
+.items .way + p { margin-top: 4px; }
+.items .compare + p { margin-top: 12px; }
+.items li > .icon { margin-top: 4px; color: var(--text-soft); }
+.panel > .note:last-child { margin-bottom: 0; }
+.items .code { font: var(--code); }
+.items .way + .way { min-height: 40px; border-top: 1px solid var(--line-soft); border-radius: 0; }
+.items .way:has(+ .way) { min-height: 40px; }
+.compare { margin-top: 8px; border-radius: 8px; background: var(--bg-hover); overflow: hidden; table-layout: fixed; }
+.items .compare :is(th, td) { padding: 10px 8px; background: none; vertical-align: middle; overflow-wrap: anywhere; }
+.items .compare :is(th, td):first-child { padding-left: 12px; }
+.items .compare :is(th, td):last-child { padding-right: 12px; }
+.compare tr + tr th { border-top: 1px solid var(--line-soft); }
+.compare th { width: 112px; font-weight: 400; white-space: normal; }
+.compare td { font-weight: 600; user-select: text; -webkit-user-select: text; }
+.compare .said { width: 136px; text-align: right; }
+.compare .badge { height: auto; min-width: 0; margin: -4px 0; }
+
 /* The briefing. */
+.task button.way b { color: inherit; }
+.folded { gap: 8px; }
+.folded details { padding: 0 16px; scroll-margin-top: 80px; }
+.folded summary {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 -16px; padding: 0 16px; border-radius: 13px;
+  cursor: pointer; list-style: none;
+}
+.folded summary:focus-visible { outline-offset: -2px; }
+.folded summary::-webkit-details-marker { display: none; }
+.folded summary h2 { flex: 1; min-width: 0; }
+.folded summary:hover h2 { color: var(--text-accent); }
+.folded summary > .icon { color: var(--text-soft); }
+.folded [open] summary > .icon { transform: rotate(90deg); }
+.folded .scroll, .folded .cards { margin-bottom: 0; }
+.badge.low { background: var(--bg-hover); color: var(--text-soft); }
 .words p { color: var(--text-soft); }
 .words h3 { font: inherit; font-weight: 600; }
 .words p { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
@@ -517,6 +569,7 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .sides > .first { order: -1; }
   #bar .main .long { display: none; }
   .figures { order: -2; }
+  .key .value { font-size: 20px; }
   .attention { order: -1; }
   .spare { display: none; }
 }
@@ -623,6 +676,18 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .also { flex-direction: column; }
   .also .link { min-height: 48px; }
   .items .badge { min-width: 0; }
+  .task { flex-direction: column; gap: 8px; }
+  .task > .badge { align-self: flex-start; }
+  .task > .grow { width: 100%; }
+  .task .way { margin: -12px 0; padding: 12px 0; }
+  .task p.way { margin: 0; padding: 0; }
+  button.way, .ways .way, .items .way + .way, .items .way:has(+ .way) { min-height: 48px; }
+  .compare th { width: 72px; }
+  .items li > .icon { margin-top: 16px; }
+  .items li:has(p.way) > .icon { margin-top: 4px; }
+  /* What is the same is in the words under it. */
+  .compare .said { display: none; }
+  .all { min-height: 48px; }
   .item > h2 { max-width: 92%; }
   .ask { bottom: var(--tabs); }
   #foot { position: static; padding: 8px var(--gutter) 16px; background: none; }

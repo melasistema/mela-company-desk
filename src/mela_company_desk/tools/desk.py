@@ -103,6 +103,18 @@ class Desk:
             "home": self._home(caller, {button["name"] for i in places if i is not None
                                         for button in places[i]}), **may}
 
+    def lists_of(self, caller: Caller, tools: Iterable[str]) -> list[str]:
+        """For each tool the button of a department that has its list, if this caller sees one.
+        Of several, the one with the least set in advance."""
+        actions = [action for _, section, action in self._config.desk.actions()
+                   if section is not None] if self._config.desk else []
+        found = []
+        for tool in tools:
+            of = [action for action in actions if action.tool == tool]
+            if of and isinstance(self._registry.button(tool, caller.roles), Tool):
+                found.append(min(of, key=lambda action: len(action.args)).id)
+        return found
+
     def _home(self, caller: Caller, buttons: Collection[str]) -> Result | None:
         """What is above the buttons, as far as this caller may see it. The app asks for each
         figure and for the large panel on its own."""

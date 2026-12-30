@@ -13,7 +13,7 @@ import json
 import re
 import time
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -74,8 +74,10 @@ class _Checked:
 
 
 def write(provider: Provider, sections: Sequence[Section], drafts: Mapping[Name, str],
-          company: str, today: date, caller: Caller, db: Database) -> Summary:
-    """Never fails because of the model: there is always the fixed text."""
+          company: str, today: date, caller: Caller, db: Database,
+          progress: Callable[[str], None] = lambda step: None) -> Summary:
+    """Never fails because of the model: there is always the fixed text. ``progress`` is told
+    what happens next, since a model can take minutes."""
     found = Summary(provider.model)
     start, steps, tokens_in, tokens_out = time.monotonic(), 0, 0, 0
     first: _Checked | None = None
@@ -85,12 +87,15 @@ def write(provider: Provider, sections: Sequence[Section], drafts: Mapping[Name,
         convo = provider.start(_system(sections, company, caller.language),
                                f"PARTS:\n{_parts(sections, drafts, caller.language)}", [])
         while True:
+            progress(f"{found.model} is {'correcting' if first else 'writing'} it; "
+                     "this can take a few minutes")
             turn = convo.step()
             steps, found.model = steps + 1, turn.model or found.model
             tokens_in, tokens_out = tokens_in + turn.tokens_in, tokens_out + turn.tokens_out
             if turn.stop != "end":
                 found.why, stop = f"the model stopped early ({turn.stop})", turn.stop
                 break
+            progress("checking its figures")
             checked = check(turn.text, sections, drafts, today, caller.language)
             if not checked.problems:
                 found.texts, found.corrected, stop = checked.texts, first is not None, "answered"

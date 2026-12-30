@@ -478,7 +478,11 @@ impl Desk {
         let (found, _) = self.found(&self.server()?).await?;
         let language = self.language();
         let layout = &self.state().layout;
-        Ok(found.page(language, layout.companies, layout.documents))
+        let mut page = found.page(language, layout.companies, layout.documents);
+        // How many are in each, the page asks one by one.
+        page["lists"] = found.lists.iter().filter_map(|name| layout.button(name)).map(|button| json!({
+            "name": button.name, "title": button.title})).collect();
+        Ok(page)
     }
 
     async fn found(&self, server: &Server) -> Result<(alerts::Found, Vec<Notice>), Failure> {

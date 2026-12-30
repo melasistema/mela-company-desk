@@ -113,7 +113,7 @@ pub fn figure(found: &Value, language: &Language) -> Option<Value> {
         "title": found["title"].as_str()?,
         "value": shown.first().map_or("0", |total| &total.value),
         "currency": shown.first().map(|total| &total.currency),
-        "line": line, "late": late > 0,
+        "count": language.number(&count.to_string()), "line": line, "late": late > 0,
         "others": shown.iter().skip(1).map(|total| other(&total.value, &total.currency, language)).collect::<Vec<_>>(),
         "notes": notes(found)}))
 }

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Literal
 
 from .. import i18n
@@ -86,4 +87,35 @@ def collect(registry: Registry, caller: Caller) -> list[Section]:
         found.append(Section(name, tool, result, table, notes))
     if not found:
         raise DatabaseError("this company has none of the tools that a briefing is made of")
+    return found
+
+
+def figures(sections: Sequence[Section]) -> list[dict[str, Any]]:
+    """The totals above the text, as the tools gave them, with one entry for each currency.
+    The desktop app words them."""
+    found = []
+    for section in sections:
+        result = section.result
+        match section.name:
+            case "spend":
+                found.append({"name": section.name, "months": YEAR, "totals": [
+                    {"currency": total["currency"], "amount": total["net"],
+                     "companies": total["companies"]} for total in result["totals"]]})
+            case "trend":
+                totals = []
+                for total in result["all_suppliers"]:
+                    now, before = total["periods"]
+                    totals.append({"currency": total["currency"], "amount": now["net"],
+                                   "before": before["net"], "change_pct": now.get("change_pct")})
+                found.append({"name": section.name, "months": WINDOW, "totals": [
+                    # A currency that only the months before have.
+                    total for total in totals if Decimal(total["amount"])]})
+            case "receivables":
+                found.append({"name": section.name, "totals": [
+                    {"currency": total["currency"], "amount": total["outstanding"],
+                     "companies": total["customers"],
+                     # Of a list that was cut, the oldest is not known.
+                     "oldest": max(row["most_days_overdue"] for row in section.rows
+                                   if row["currency"] == total["currency"])
+                     if section.complete else None} for total in result["totals"]]})
     return found

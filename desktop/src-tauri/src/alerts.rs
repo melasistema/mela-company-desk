@@ -10,6 +10,9 @@ use crate::i18n::Language;
 #[derive(Deserialize)]
 pub struct Found {
     pub checks: Vec<Check>,
+    /// The buttons that have the whole lists. An older server does not say.
+    #[serde(default)]
+    pub lists: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +37,57 @@ struct Finding {
     to_do: Option<String>,
     company_id: Option<i64>,
     document_id: Option<i64>,
+    facts: Option<Facts>,
+}
+
+/// What `text` says, in fields. An older server has only the text.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Facts {
+    Pair { company: String, invoices: [Bill; 2], gross: String, currency: String, same_number: bool, days_apart: u64 },
+    Shared { companies: Vec<Named>, iban: String },
+    Document { title: String, folder: String, owner: Option<String>, what: String },
+    /// Of a newer server: the text says it too.
+    Other {},
+}
+
+#[derive(Deserialize)]
+struct Bill {
+    number: String,
+    date: String,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    company_id: Option<i64>,
+    company: String,
+}
+
+impl Facts {
+    fn shown(&self, language: &Language, companies: bool) -> Value {
+        match self {
+            Self::Pair { company, invoices: [one, two], gross, currency, same_number, days_apart } => {
+                let row = |column: &str, one: &str, two: &str, same: bool, said: String| json!({
+                    "title": language.column(column), "one": one, "two": two, "same": same, "said": said});
+                let alike = |same: bool| language.t(if same { "app.same" } else { "app.different" }).to_string();
+                let gross = format!("{} {currency}", language.number(gross));
+                let apart = match days_apart {
+                    0 => alike(true),
+                    days => language.with("app.apart", &[("days", &language.count(*days, "day"))]),
+                };
+                json!({"title": company, "compare": [
+                    row("number", &one.number, &two.number, *same_number, alike(*same_number)),
+                    row("invoice_date", &one.date, &two.date, *days_apart == 0, apart),
+                    // Two invoices with other amounts are no finding.
+                    row("gross", &gross, &gross, true, alike(true))]})
+            }
+            Self::Shared { companies: all, iban } => json!({"iban": iban, "companies": all.iter().map(|one| json!({
+                "id": one.company_id.filter(|_| companies), "title": one.company})).collect::<Vec<_>>()}),
+            Self::Document { title, folder, owner, what } => json!({"title": title, "what": what,
+                "where": owner.iter().fold(folder.clone(), |place, owner| format!("{place}, {owner}"))}),
+            Self::Other {} => json!({}),
+        }
+    }
 }
 
 /// Goes to the notification center, which also shows on a locked screen. So it says what kind of
@@ -117,10 +171,17 @@ impl Found {
     /// `companies`, `documents`: whether this person may open one.
     pub fn page(&self, language: &Language, companies: bool, documents: bool) -> Value {
         let checks: Vec<Value> = self.checks.iter().map(|check| {
-            let findings: Vec<Value> = check.findings.iter().map(|one| json!({
-                "text": one.text, "to_do": one.to_do,
-                "document": one.document_id.filter(|_| documents),
-                "company": one.company_id.filter(|_| companies)})).collect();
+            let first = check.findings.first().and_then(|one| one.to_do.as_ref());
+            // The same for all of a kind, so once is enough.
+            let once = check.findings.iter().all(|one| one.to_do.as_ref() == first);
+            let findings: Vec<Value> = check.findings.iter().map(|one| {
+                let mut shown = one.facts.as_ref().map_or_else(|| json!({}), |facts| facts.shown(language, companies));
+                shown["text"] = json!(one.text);
+                shown["to_do"] = json!(one.to_do.as_ref().filter(|_| !once));
+                shown["document"] = json!(one.document_id.filter(|_| documents));
+                shown["company"] = json!(one.company_id.filter(|_| companies));
+                shown
+            }).collect();
             let note = if !check.ok {
                 Some(language.t("app.check_failed"))
             } else if !check.complete {
@@ -130,7 +191,8 @@ impl Found {
             } else {
                 None
             };
-            json!({"event": check.event, "title": check.title, "findings": findings, "note": note, "failed": !check.ok})
+            json!({"event": check.event, "title": check.title, "findings": findings,
+                   "to_do": first.filter(|_| once), "note": note, "failed": !check.ok})
         }).collect();
         json!({"checks": checks, "count": self.count()})
     }
@@ -207,6 +269,42 @@ mod tests {
         // A check that failed does not look like one that found nothing.
         assert_eq!(brief(false, &[])["lines"][0]["failed"], true);
         assert_eq!(brief(true, &[])["lines"], json!([]));
+    }
+
+    #[test]
+    fn what_a_finding_says_side_by_side() {
+        let page = |findings: Value, code: &str, companies: bool| {
+            let found: Found = serde_json::from_value(json!({"checks": [{"event": "x", "title": "X", "ok": true,
+                "complete": true, "findings": findings}]})).unwrap();
+            found.page(language(code), companies, true)["checks"][0].clone()
+        };
+        let pair = |to_do: &str| json!({"finding": "invoices:1-2", "text": "All of it", "to_do": to_do, "company_id": 7,
+            "facts": {"company": "Test S.r.l.", "gross": "3137.11", "currency": "EUR", "same_number": false, "days_apart": 3,
+                "invoices": [{"number": "14", "date": "2026-12-04"}, {"number": "23", "date": "2026-12-07"}]}});
+        let one = page(json!([pair("Call")]), "it", true);
+        let shown = &one["findings"][0];
+        assert_eq!((&shown["title"], &shown["company"]), (&json!("Test S.r.l."), &json!(7)));
+        let said: Vec<_> = shown["compare"].as_array().unwrap().iter()
+            .map(|row| (row["one"].as_str().unwrap(), row["said"].as_str().unwrap(), row["same"] == true)).collect();
+        assert_eq!(said, [("14", "diverso", false), ("2026-12-04", "a 3 giorni di distanza", false),
+                          ("3.137,11 EUR", "uguale", true)]);
+        // What to do is said once if it is the same for all.
+        assert_eq!((&one["to_do"], &shown["to_do"]), (&json!("Call"), &Value::Null));
+        let two = page(json!([pair("Call"), pair("Ask it back")]), "en", true);
+        assert_eq!((&two["to_do"], &two["findings"][1]["to_do"]), (&Value::Null, &json!("Ask it back")));
+
+        let shared = json!([{"finding": "iban:5-9", "text": "All of it", "to_do": "Call", "facts": {"iban": "IT…0008",
+            "companies": [{"company_id": 5, "company": "Test A"}, {"company_id": 9, "company": "Test B"}]}}]);
+        assert_eq!(page(shared.clone(), "en", true)["findings"][0]["companies"][1], json!({"id": 9, "title": "Test B"}));
+        assert!(page(shared, "en", false)["findings"][0]["companies"][1]["id"].is_null());
+        let document = page(json!([{"finding": "document:3", "text": "All of it", "document_id": 3, "facts": {
+            "title": "Travel", "folder": "knowledge", "owner": "Demo person 3", "what": "Late."}}]), "en", true);
+        assert_eq!((&document["findings"][0]["where"], &document["findings"][0]["what"]),
+                   (&json!("knowledge, Demo person 3"), &json!("Late.")));
+        // Of a newer server: its text is shown.
+        let newer = page(json!([{"finding": "y:1", "text": "All of it", "facts": {"new": 1}}]), "en", true);
+        assert_eq!(newer["findings"][0]["text"], "All of it");
+        assert!(newer["findings"][0]["title"].is_null());
     }
 
     #[test]

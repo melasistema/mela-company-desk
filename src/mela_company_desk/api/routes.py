@@ -16,6 +16,7 @@ from .. import __version__, alerts, briefing
 from ..agent.loop import Answer, Progress, ask
 from ..config.llm import Llm
 from ..config.loader import Config
+from ..config.notify import CHECKS
 from ..connectors.status import status
 from ..db.settings import Database
 from ..providers import Provider
@@ -180,8 +181,9 @@ def build(config: Config, db: Database, model: Callable[[Llm], Provider]) -> API
     @router.get("/alerts")
     def to_check(who: Who) -> Response:
         """What somebody should look at now. The app asks every hour, and notifies its person of
-        what is new."""
-        return _json(alerts.to_check(config, registry, who))
+        what is new. `lists`: the buttons that have the whole lists, by name."""
+        tools = [CHECKS[event] for event in alerts.events(config, registry, who)]
+        return _json({**alerts.to_check(config, registry, who), "lists": desk.lists_of(who, tools)})
 
     @router.get("/briefing")
     def latest_briefing(who: Who) -> Response:

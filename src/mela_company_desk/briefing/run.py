@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -55,10 +55,11 @@ class Report:
 
 
 def run(db: Database, config: Config, *, keep: bool = True, use_model: bool = True,
-        languages: Sequence[str] = (), again: bool = False) -> Report:
+        languages: Sequence[str] = (), again: bool = False,
+        progress: Callable[[str], None] = lambda step: None) -> Report:
     """``keep`` False: only writes it, and neither stores nor sends it. ``again``: if today's was
-    written and could not be sent, it is only sent."""
-    job = _Briefing(db, config, use_model, languages)
+    written and could not be sent, it is only sent. ``progress`` is told each step of a model."""
+    job = _Briefing(db, config, use_model, languages, progress)
     if not keep:
         job.write()
         return job.report
@@ -77,9 +78,10 @@ def run(db: Database, config: Config, *, keep: bool = True, use_model: bool = Tr
 
 class _Briefing:
     def __init__(self, db: Database, config: Config, use_model: bool,
-                 languages: Sequence[str]) -> None:
+                 languages: Sequence[str], progress: Callable[[str], None]) -> None:
         assert config.company
         self.db, self.config, self.company = db, config, config.company
+        self.progress = progress
         settings = config.schedules.briefing if config.schedules else None
         self.languages = languages or (settings and settings.languages) or self.company.languages
         self.provider = settings.provider if settings and use_model else None
@@ -113,8 +115,10 @@ class _Briefing:
         to_do, more = actions.build(sections, language, self.company.currency)
         wrote = None
         if model:
+            place = f"{len(self.report.editions) + 1} of {len(self.languages)}"
             wrote = summary.write(model, sections, texts, self.company.name, self.report.as_of,
-                                  caller, self.db)
+                                  caller, self.db,
+                                  lambda step: self.progress(f"{language} ({place}): {step}"))
             trouble = wrote.why
         used = wrote if wrote and wrote.texts else None
         if used and used.texts:
@@ -124,6 +128,7 @@ class _Briefing:
             self.report.counts["fixed_text"] += 1
         notes = [i18n.t(language, "briefing.rejected")] if trouble else []
         content = {
+            "figures": facts.figures(sections),
             "sections": [{
                 "name": section.name, "title": template.title(section, language),
                 "text": texts[section.name], "table": section.table,

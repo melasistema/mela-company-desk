@@ -100,6 +100,28 @@ def test_the_figures_are_those_of_the_database(desk):
         report.editions[1])["spend"]["text"]
 
 
+def test_the_figures_above_the_text(desk):
+    """The same as in the text, as fields: whoever draws them works out nothing."""
+    content = write(desk, keep=False).editions[0].content
+    found = {one["name"]: one for one in content["figures"]}
+    assert list(found) == ["spend", "trend", "receivables"]
+    assert (found["spend"]["months"], found["trend"]["months"]) == (12, 3)
+    for name, months in (("spend", 12), ("trend", 3)):
+        net = dict(sql(desk.db, f"""
+            SELECT currency, sum(CASE doc_type WHEN 'credit_note' THEN -net ELSE net END)
+            FROM core.invoices WHERE direction = 'received' AND invoice_date
+                BETWEEN current_date - interval '{months} months' AND current_date
+            GROUP BY currency"""))
+        assert {one["currency"]: Decimal(one["amount"]) for one in found[name]["totals"]} == net
+        assert found[name]["totals"][0]["currency"] == "EUR"
+    late = sql(desk.db, """
+        SELECT currency, sum(outstanding), count(DISTINCT company_id), max(days_overdue)
+        FROM core.v_open_invoices WHERE direction = 'issued' AND doc_type = 'invoice'
+          AND days_overdue > 0 GROUP BY currency ORDER BY currency <> 'EUR', currency""")
+    assert [(one["currency"], Decimal(one["amount"]), one["companies"], one["oldest"])
+            for one in found["receivables"]["totals"]] == late
+
+
 def test_its_own_text_passes_the_check_it_has_for_a_model(desk):
     config = desk.config
     from mela_company_desk.briefing import facts, template
@@ -139,6 +161,7 @@ def test_nothing_is_there_to_tell(empty):
     assert "no customer owed us" in found["receivables"]["text"]
     assert found["invoices"]["text"] == "The checks found nothing."
     assert en.content["actions"] == [] and not en.content["more"]
+    assert [one["totals"] for one in en.content["figures"]] == [[], [], []]
     assert all(section["table"] is None or section["name"] == "x" for section in found.values())
     assert "Al momento non c'è nulla" in write(empty, keep=False).text(it)
 
@@ -150,6 +173,7 @@ def test_a_part_that_the_company_cannot_have_is_left_out(empty):
     (one, _) = write(empty, keep=False).editions
     assert list(by_name(one)) == ["spend", "trend", "invoices", "companies"]
     assert "overdue_receivables" not in one.tools
+    assert [figure["name"] for figure in one.content["figures"]] == ["spend", "trend"]
     metrics = yaml.safe_load((empty.root / "metrics.yaml").read_text())
     del metrics["supplier_spend"]
     (empty.root / "metrics.yaml").write_text(yaml.safe_dump(metrics))
@@ -168,6 +192,10 @@ def test_several_currencies_are_never_added(empty):
     assert "100.00 EUR net with 1 supplier." in found["spend"]["text"]
     assert "13,500.00 USD net with 1 supplier." in found["spend"]["text"]
     assert "100.00% more than in the 3 months before (4,500.00 USD)" in found["trend"]["text"]
+    spend, trend, *_ = write(empty, keep=False).editions[0].content["figures"]
+    assert [(one["currency"], one["amount"]) for one in spend["totals"]] == [
+        ("EUR", "100.00"), ("USD", "13500.00")]
+    assert [one["change_pct"] for one in trend["totals"]] == [None, "100.00"]
     # Nothing before: no percentage is made up.
     assert "In the 3 months before it was 0.00 EUR." in found["trend"]["text"]
 
@@ -319,6 +347,29 @@ def test_a_model_that_does_not_work_stops_nothing(desk, scripted, edits):
     _, one, right = scripted(*edits)
     assert one.model is None and one.why
     assert {name: s["text"] for name, s in by_name(one).items()} == right
+
+
+def test_each_step_of_a_model_is_told(scripted):
+    said = []
+    scripted(wrong_sum, same, keep=False, progress=said.append)
+    assert [step.split(";")[0] for step in said] == [
+        "en (1 of 1): m is writing it", "en (1 of 1): checking its figures",
+        "en (1 of 1): m-1 is correcting it", "en (1 of 1): checking its figures"]
+
+
+def test_the_command_says_what_it_does_and_that_it_was_stopped(desk, scripted, capsys):
+    scripted(same, keep=False)
+    scripted.model = Model([])
+
+    def stopped(*_):
+        raise KeyboardInterrupt
+    scripted.model.step = stopped
+    capsys.readouterr()
+    assert main(["briefing", "--dir", str(desk.root)]) == 130
+    found = capsys.readouterr()
+    assert "briefing: en (1 of 1): " in found.err and "stopped before it was finished" in found.err
+    assert found.out == ""
+    assert desk.rows("SELECT count(*) FROM reports.briefings") == [(0,)]
 
 
 def test_no_provider_means_no_model(desk, monkeypatch):

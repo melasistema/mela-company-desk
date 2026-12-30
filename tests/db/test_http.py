@@ -162,8 +162,10 @@ def test_what_there_is_to_check(client, demo):
     company, amount = twice["about"].split(", ", 1)
     assert twice["text"].startswith(f"{company}: ") and amount in twice["text"]
     assert client().get("/desk").json()["alerts"] is True
+    assert found.json()["lists"] == ["invoice_checks", "company_checks", "knowledge_review"]
     # Whoever may not use a check does not hear that there is one.
     clerk = client(CLERK)
+    assert "invoice_checks" not in clerk.get("/alerts").json()["lists"]
     assert "duplicate_invoice" not in clerk.get("/alerts").text
 
 

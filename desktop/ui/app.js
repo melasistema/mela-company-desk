@@ -119,16 +119,16 @@ const bar = (share) => shape("svg", { class: "bar", "aria-hidden": "true" },
 
 const loading = () => el("p", { class: "soft" }, t("app.loading"));
 
-/** The name of a screen. `back`: it is reached from another one, and not from the side. */
-const head = (heading, { back: way, beside = [], under, right } = {}) => el("div", { class: "head" },
-  way && trail.length > 1 ? el("button", { class: "quiet", title: t("app.back"), "aria-label": t("app.back"),
+/** The name of a screen. `back`: it is reached from another one, and not from the side; "phone": only there. */
+const head = (heading, { back: from, beside = [], under, right } = {}) => el("div", { class: "head" },
+  from && trail.length > 1 ? el("button", { class: from === "phone" ? "quiet only-phone" : "quiet", title: t("app.back"), "aria-label": t("app.back"),
     onclick: back }, icon("back", 20)) : null,
   el("div", { class: "grow" }, el("div", { class: "named" }, heading, beside),
     under ? el("p", { class: "soft" }, under) : null),
   right);
 
-const note = (text, warns) => el("div", { class: warns ? "note warning" : "note" },
-  icon(warns ? "warn" : "info"), el("p", {}, text));
+const note = (text, warns, name) => el("div", { class: warns ? "note warning" : "note" },
+  icon(warns ? "warn" : "info"), el("div", {}, name ? el("b", {}, name) : null, el("p", {}, text)));
 
 // -- the way around: at the side, or at the bottom of a phone -------------------
 
@@ -403,13 +403,15 @@ function part(now, tag, look, command, given, draw) {
 
 const amount = (value, currency) => [value, " ", el("small", {}, currency)];
 
-/** The total of a list, and the way to it. */
-const drawFigure = (button, found) => [el("button", { class: "panel key",
-  onclick: () => open("list", { name: button.name }) },
-  el("span", { class: "label" }, button.title),
+/** An amount, and one line on what it means. */
+const keyOf = (name, found) => [el("span", { class: "label" }, name),
   el("span", { class: "value" }, amount(found.value, found.currency ?? "")),
   el("span", { class: found.late ? "means late" : "means" }, found.late ? icon("warn", 14) : null,
-    el("span", {}, [found.line, ...found.others].join(", "))),
+    el("span", {}, [found.line, ...found.others].join(", ")))];
+
+/** The total of a list, and the way to it. */
+const drawFigure = (button, found) => [el("button", { class: "panel key",
+  onclick: () => open("list", { name: button.name }) }, keyOf(button.title, found),
   found.notes.map((text) => el("span", { class: "means" }, text)))];
 
 function drawLead(found) {
@@ -837,7 +839,8 @@ const KINDS = { duplicate_invoice: ["copy", "critical"], shared_iban: ["bank", "
 async function drawAlerts(now) {
   const heading = title(t("app.to_check"));
   const result = el("div", {}, loading());
-  $("main").append(head(heading, { under: t("app.to_check_hint") }), result);
+  // At the side it has a place of its own. A phone gets here from the start page.
+  $("main").append(head(heading, { back: "phone", under: t("app.to_check_hint") }), result);
   heading.focus({ preventScroll: true });
   const answer = await ask("alerts");
   if (!answer) return;
@@ -846,30 +849,74 @@ async function drawAlerts(now) {
     return;
   }
   refreshCount();
-  const one = (found) => el("li", {}, el("div", { class: "grow" },
-    el("p", {}, found.document
-      ? el("button", { class: "link", onclick: () => open("document", { id: found.document }) }, found.text)
-      : found.company
-        ? el("button", { class: "link", onclick: () => open("company", { id: found.company }) }, found.text)
-        : el("b", {}, found.text)),
-    found.to_do ? el("p", { class: "soft" }, found.to_do) : null));
-  const panel = (check) => {
-    const [drawn, look] = KINDS[check.event] ?? ["warn", "warning"];
-    return el("section", { class: "panel" }, el("div", { class: "top" },
-      el("span", { class: `kind ${check.findings.length ? look : ""}` }, icon(drawn)), el("h2", {}, check.title),
-      check.findings.length ? el("span", { class: look === "critical" ? "badge critical" : "badge high" },
-        String(check.findings.length)) : null),
-      check.findings.length ? el("ul", { class: "items" }, check.findings.map(one)) : null,
-      check.note ? check.failed ? note(check.note, true) : el("p", { class: "soft" }, check.note) : null);
-  };
-  const { checks } = answer.found;
+  const { checks, lists } = answer.found;
   const documents = checks.filter((check) => check.event === "knowledge_overdue");
   const rest = checks.filter((check) => !documents.includes(check));
-  const sides = documents.length > 0 && rest.length > 0;
-  result.replaceChildren(el("div", { class: sides ? "sides" : "stack" },
-    sides ? [rest, documents].map((some) => el("div", { class: "stack" }, some.map(panel))) : checks.map(panel)));
+  const beside = [...documents.map(drawCheck), lists.length ? drawWholeLists(lists) : null,
+    rest.some((check) => check.findings.length) ? note(t("note.leads"), false, t("app.leads")) : null].filter(Boolean);
+  result.replaceChildren(el("div", { class: rest.length && beside.length ? "sides" : "stack" },
+    [rest.map(drawCheck), beside].filter((some) => some.length).map((some) => el("div", { class: "stack" }, some))));
   settle(now);
 }
+
+/** One kind of finding, with what to do about it. */
+function drawCheck(check) {
+  const [drawn, look] = KINDS[check.event] ?? ["warn", "warning"];
+  const many = check.findings.length;
+  return el("section", { class: "panel" }, el("div", { class: "top" },
+    el("span", { class: `kind ${many ? look : ""}` }, icon(drawn)), el("h2", {}, check.title),
+    many ? el("span", { class: look === "critical" ? "badge critical" : "badge high" }, String(many)) : null),
+    many ? first(check.findings.map(drawFinding), "items") : null,
+    check.to_do ? el("p", { class: "soft advice" }, check.to_do) : null,
+    !check.note ? null : check.failed ? note(check.note, true)
+      : many ? el("p", { class: "soft" }, check.note) : el("p", { class: "fine" }, icon("check"), check.note));
+}
+
+/** What a finding says side by side. One without that, from another server, is a line of text. */
+function drawFinding(one) {
+  const company = one.company && (() => open("company", { id: one.company }));
+  const paper = one.document && (() => open("document", { id: one.document }));
+  const inside = one.compare
+    ? [way(one.title, company), el("table", { class: "compare" }, el("tbody", {}, one.compare.map((row) => el("tr", {},
+      el("th", { scope: "row" }, row.title), el("td", {}, row.one), el("td", {}, row.two),
+      el("td", { class: "said" }, el("span", { class: row.same ? "badge high" : "soft" }, row.said))))))]
+    : one.companies
+      ? one.companies.map((each) => way(each.title, each.id && (() => open("company", { id: each.id })), one.iban))
+      : one.what
+        ? [way(one.title, paper), el("p", { class: "soft" }, one.where), el("p", {}, one.what)]
+        : [way(one.text, paper || company)];
+  return el("li", {}, one.what ? icon("file") : null,
+    el("div", { class: "grow" }, inside, one.to_do ? el("p", { class: "soft" }, one.to_do) : null));
+}
+
+/** The name of something, over the whole width, and the way to it if there is one. */
+const way = (name, to, code) => {
+  const inside = [el("b", {}, name), code ? el("span", { class: "code soft" }, code) : null];
+  return to ? el("button", { class: "way", onclick: to }, inside, icon("right", 14)) : el("p", { class: "way" }, inside);
+};
+
+const MANY = 5;
+
+/** A list of which the first ones are enough, with the way to all of them. */
+function first(items, look) {
+  const list = el("ul", { class: look }, items.slice(0, MANY));
+  if (items.length <= MANY) return list;
+  const all = el("button", { class: "link all", onclick: () => {
+    list.append(...items.slice(MANY));
+    all.remove();
+    list.children[MANY].querySelector("button")?.focus();
+  } }, t("app.all_actions", { count: items.length }));
+  return [list, all];
+}
+
+/** The lists behind these findings, which have more kinds. How many are in one is asked for each. */
+const drawWholeLists = (lists) => el("section", { class: "panel" }, el("h2", {}, t("app.whole_lists")),
+  el("ul", { class: "ways" }, lists.map(({ name, title: text }) => {
+    const count = el("span", { class: "soft small" });
+    ask("figure", { name }).then((answer) => { count.textContent = answer?.found?.count ?? ""; });
+    return el("li", {}, el("button", { class: "way", onclick: () => open("list", { name }) },
+      el("b", {}, text), count, icon("right", 14)));
+  })));
 
 // -- the briefing ---------------------------------------------------------------
 
@@ -884,30 +931,42 @@ async function drawBriefing(now) {
   }
   const { found } = answer;
   const heading = title(found.title);
-  const action = (one) => el("li", {}, el("span", { class: `badge ${one.severity}` }, one.label),
-    el("div", { class: "grow" },
-      el("p", {}, one.company
-        ? el("button", { class: "link", onclick: () => open("company", { id: one.company }) }, one.title)
-        : el("b", {}, one.title)),
+  const task = (one) => el("li", { class: "task" }, el("span", { class: `badge ${one.severity}` }, one.label),
+    el("div", { class: "grow" }, way(one.title, one.company && (() => open("company", { id: one.company }))),
       el("p", {}, one.text), one.to_do ? el("p", { class: "soft" }, one.to_do) : null));
-  const lists = found.sections.filter((one) => one.table);
-  $("main").replaceChildren(...[
+  const lists = found.sections.filter((one) => one.table).map((one) => ({ name: one.name,
+    node: el("details", { class: "panel about" },
+      el("summary", {}, el("h2", {}, one.title), icon("right", 14)),
+      drawRows(one.table, { most: one.table.rows.length })) }));
+  // It opens the list of that day, further down. The one of today has another total.
+  const key = (one) => {
+    const list = lists.find(({ name }) => name === one.name)?.node;
+    const inside = keyOf(one.title, one);
+    return el("div", {}, list ? el("button", { class: "panel key", onclick: () => {
+      list.open = true;
+      list.scrollIntoView();
+      list.querySelector("summary").focus({ preventScroll: true });
+    } }, inside) : el("div", { class: "panel key" }, inside));
+  };
+  $("main").replaceChildren(
     head(heading, { back: Boolean(now.id), under: found.by }),
     ...found.notes.map((text) => note(text, true)),
     el("div", { class: "stack" },
-      el("div", { class: "sides" },
-        el("section", { class: "panel" }, el("h2", {}, t("briefing.to_do")),
-          found.actions.length ? el("ul", { class: "items" }, found.actions.map(action))
-            : el("p", { class: "soft" }, t("briefing.no_actions")),
-          found.more ? el("p", { class: "soft" }, found.more) : null),
-        el("section", { class: "panel words" }, el("h2", {}, t("app.briefing_words")),
-          found.sections.flatMap((one) => [el("h3", {}, one.title), el("p", {}, one.text)]))),
-      lists.map((one) => el("section", { class: "panel about" }, el("h2", {}, one.title),
-        drawRows(one.table, { most: one.table.rows.length })))),
-    found.earlier.length ? el("div", { class: "also" }, el("span", { class: "soft" }, t("app.briefing_earlier")),
-      found.earlier.map((one) => el("button", { class: "link",
-        onclick: () => open("briefing", { id: one.id }) }, one.title))) : null,
-  ].filter(Boolean));
+      found.figures.length ? el("div", { class: "figures" }, found.figures.map(key)) : null,
+      el("div", { class: "sides briefing" },
+        el("section", { class: "panel" }, el("div", { class: "top" }, el("h2", {}, t("briefing.to_do")),
+          found.actions.length && !found.more ? el("span", { class: "soft" }, String(found.actions.length)) : null),
+          found.actions.length ? el("ul", { class: "items" }, found.actions.map(task))
+            : el("p", { class: "fine" }, icon("check"), t("briefing.no_actions")),
+          found.more ? el("p", { class: "soft advice" }, found.more) : null),
+        el("div", { class: "stack" },
+          el("section", { class: "panel words" }, el("h2", {}, t("app.briefing_words")),
+            found.sections.flatMap((one) => [el("h3", {}, one.title), el("p", {}, one.text)])),
+          found.earlier.length ? el("section", { class: "panel" }, el("h2", {}, t("app.briefing_earlier")),
+            first(found.earlier.map((one) => el("li", {}, el("button", { class: "way plainly",
+              onclick: () => open("briefing", { id: one.id }) }, icon("news"), el("b", {}, one.title), icon("right", 14)))),
+            "ways")) : null)),
+      lists.length ? el("div", { class: "stack folded" }, lists.map((one) => one.node)) : null));
   heading.focus({ preventScroll: true });
   settle(now);
 }

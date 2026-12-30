@@ -149,7 +149,7 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
              "complete": true, "findings": [{"finding": "invoices:1-2", "text": "Test S.r.l.: 9 EUR",
                 "to_do": "Call them", "company_id": 7, "document_id": null}]},
             {"event": "shared_iban", "title": "Shared", "ok": false, "complete": false,
-             "findings": []}]})),
+             "findings": []}], "lists": ["attivita", "of a newer server"]})),
         ("/sources", 200, json!({"load": {"status": "ok", "loaded_at": "2026-12-29T09:15:00+01:00"},
             "sources": [
                 {"name": "erp", "status": "ok", "synced_at": "2026-12-29T09:12:33+01:00", "stale": false},
@@ -212,7 +212,7 @@ async fn the_latest_briefing_and_an_earlier_one() {
     let latest = it.desk.call("briefing", json!({})).await.unwrap();
     assert_eq!((&latest["title"], &latest["earlier"][0]["id"]), (&json!("Briefing of 2026-12-28"), &json!(3)));
     assert!(fake.last().starts_with("GET /briefing HTTP"));
-    assert_eq!(it.desk.call("briefing", json!({"id": 3})).await.unwrap()["earlier"][0]["id"], 5);
+    assert_eq!(it.desk.call("briefing", json!({"id": 3})).await.unwrap()["earlier"], json!([]));
     // Nothing but a number gets into the path.
     it.desk.call("briefing", json!({"id": "../me"})).await.unwrap();
     assert!(fake.last().starts_with("GET /briefing HTTP"));
@@ -616,6 +616,7 @@ async fn what_the_page_showed_is_not_new() {
     let page = it.desk.call("alerts", json!({})).await.unwrap();
     assert_eq!((&page["count"], &page["checks"][0]["findings"][0]["company"]), (&json!(1), &json!(7)));
     assert_eq!(page["checks"][1]["failed"], true);
+    assert_eq!(page["lists"], json!([{"name": "attivita", "title": "Attività"}]));
     assert!(it.desk.check().await.unwrap().is_empty());
 }
 
