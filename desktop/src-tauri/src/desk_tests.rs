@@ -114,7 +114,18 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
                 {"name": "type", "type": "string", "title": "Tipo", "required": false,
                  "choices": ["policy"], "choice_titles": {"policy": "Regolamento"}}]}]}],
             "documents": true, "assistant": true, "alerts": true, "briefing": true,
-            "company_page": [{"name": "about", "title": "About", "params": [company_param(true)]}]})),
+            "company_page": [
+                {"name": "about", "title": "About", "params": [company_param(true)]},
+                {"name": "spend", "title": "Spend", "params": [company_param(true)], "side": "supplier", "as": "figure"},
+                {"name": "by_month", "title": "By month", "params": [company_param(false)], "side": "supplier", "as": "chart"},
+                {"name": "overdue", "title": "Overdue", "side": "customer", "as": "figure", "params": [company_param(false),
+                    {"name": "late", "type": "boolean", "title": "Only late", "required": false, "default": true}]},
+                {"name": "papers", "title": "Papers", "params": [company_param(false)], "side": null, "as": "documents"}]})),
+        ("/desk/by_month", 200, json!({"notes": [], "rows": [
+            {"month": "2026-11-01", "currency": "EUR", "net": "10.00"}, {"month": "2026-12-01", "currency": "EUR", "net": "20.00"},
+            {"month": "2026-11-01", "currency": "USD", "net": "5.00"}, {"month": "2026-12-01", "currency": "USD", "net": "0"},
+            {"month": "2026-12-01", "currency": "CHF", "net": "0"}]})),
+        ("/desk/overdue", 200, json!({"title": "Overdue", "count": 0, "columns": [], "totals": []})),
         ("/desk/search_documents", 200, json!({"columns": [
             {"name": "document_id", "type": "document", "title": "Id"},
             {"name": "title", "type": "text", "title": "Title"},
@@ -138,7 +149,8 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
         ("/tools/find_company/invoke", 200, json!({"companies": [
             {"company_id": 7, "company": "Test S.r.l.", "vat_id": null, "city": "Cremona"}]})),
         ("/companies/7", 200, json!({"company_id": 7, "company": "Test S.r.l.", "vat_id": "IT1",
-            "tax_id": "IT1", "city": null, "is_supplier": true, "is_customer": true,
+            "tax_id": "IT1", "city": null, "is_supplier": true, "is_customer": true, "email": "info@test.example",
+            "contacts": [{"name": "Person 1", "job_title": "Owner", "email": "info@test.example", "phone": "+39 1"}],
             "systems": [{"name": "erp", "ids": ["V001", "V009"]}, {"name": "crm", "ids": ["A1"]}]})),
         ("/desk/lead", 200, json!({"window_months": 3, "months": [], "trend": {"suppliers": [], "all_suppliers": [
             {"currency": "EUR", "periods": [{"period": "current", "net": "1000.00"}]}]}})),
@@ -308,6 +320,17 @@ async fn a_list_is_asked_with_what_was_typed_or_the_default() {
     // An emptied field is the default again.
     it.desk.call("list", json!({"name": "to_pay", "arguments": {"days": "", "company": ""}})).await.unwrap();
     assert_eq!(fake.body()["arguments"], json!({"days": 30, "late": true}));
+}
+
+#[tokio::test]
+async fn the_look_is_the_one_of_the_system_until_somebody_chooses() {
+    let (it, _) = connected().await;
+    assert_eq!(it.desk.call("start", json!({})).await.unwrap()["theme"], "");
+    for code in ["dark", "light", ""] {
+        assert_eq!(it.desk.call("theme", json!({"code": code})).await.unwrap()["theme"], code);
+        assert_eq!((it.desk.theme(), Settings::load(&it.file).theme), (code.into(), code.into()));
+    }
+    assert!(it.desk.call("theme", json!({"code": "green"})).await.is_err());
 }
 
 /// With the answer for one path changed.
@@ -545,9 +568,63 @@ async fn the_page_of_a_company() {
     assert_eq!((&found["title"], &found["kinds"]),
                (&json!("Test S.r.l."), &json!(["Supplier", "Customer"])));
     // The tax code is the same number, and there is no city.
-    assert_eq!(found["facts"], json!([{"title": "VAT number", "value": "IT1"}]));
+    assert_eq!(found["facts"], json!([{"title": "VAT number", "value": "IT1"},
+                                      {"title": "E-mail", "value": "info@test.example"}]));
     assert_eq!(found["systems"][0], json!({"name": "erp", "ids": "V001, V009"}));
-    assert_eq!(found["lists"], json!([{"name": "about", "title": "About"}]));
+    assert_eq!(found["contacts"], json!([{"name": "Person 1, Owner", "reach": ["+39 1"]}]));
+    assert_eq!(found["groups"], json!([
+        {"title": "As a supplier", "figures": [{"name": "spend", "title": "Spend"}],
+         "panels": [{"name": "by_month", "title": "By month", "chart": true}]},
+        {"title": "As a customer", "figures": [{"name": "overdue", "title": "Overdue"}], "panels": []},
+        {"title": null, "figures": [], "panels": [{"name": "about", "title": "About", "chart": false}]}]));
+    assert_eq!((&found["documents"], &found["empty"]), (&json!([{"name": "papers", "title": "Papers"}]), &Value::Null));
+}
+
+#[test]
+fn a_company_has_the_sides_that_it_is() {
+    let page: Vec<Button> = serde_json::from_value(json!([
+        {"name": "a", "title": "A", "params": [], "side": "supplier", "as": "figure"},
+        {"name": "b", "title": "B", "params": [], "side": "customer", "as": "table"}])).unwrap();
+    let of = |supplier: bool, customer: bool, page: &[Button]| {
+        let mut card = json!({});
+        arrange(&mut card, &json!({"is_supplier": supplier, "is_customer": customer}), page, i18n::language("en"));
+        card
+    };
+    let one = of(false, true, &page);
+    // With one side its name says nothing.
+    assert_eq!((&one["groups"][0]["title"], &one["groups"][0]["panels"][0]["name"]), (&Value::Null, &json!("b")));
+    assert_eq!(one["groups"].as_array().unwrap().len(), 1);
+    let none = of(false, false, &page);
+    assert_eq!((&none["groups"], &none["empty"]),
+               (&json!([]), &json!("There are no invoices or orders with this company yet.")));
+    // An older server, or a company that has not set the sides.
+    let plain: Vec<Button> = serde_json::from_value(json!([{"name": "a", "title": "A", "params": []}])).unwrap();
+    let old = of(false, false, &plain);
+    assert_eq!((&old["groups"][0]["panels"][0]["chart"], &old["empty"]), (&json!(false), &Value::Null));
+}
+
+#[tokio::test]
+async fn the_figures_and_months_of_a_company() {
+    let (it, fake) = connected().await;
+    let found = it.desk.call("chart", json!({"name": "by_month", "company": 7})).await.unwrap();
+    assert_eq!(fake.body()["arguments"], json!({"company": 7}));
+    let charts = found["charts"].as_array().unwrap();
+    // One for each currency, and none for one without an amount.
+    assert_eq!(charts.iter().map(|c| c["about"].as_str().unwrap()).collect::<Vec<_>>(), ["2 months, EUR", "2 months, USD"]);
+    // Nothing is late, so it asks what there is besides.
+    let asked = fake.count();
+    let found = it.desk.call("figure", json!({"name": "overdue", "company": 7})).await.unwrap();
+    assert_eq!((&found["value"], &found["line"]), (&json!("0"), &json!("Nothing here.")));
+    assert_eq!((fake.count(), &fake.body()["arguments"]), (asked + 2, &json!({"company": 7, "late": false})));
+}
+
+#[tokio::test]
+async fn what_there_is_to_check_about_a_company() {
+    let (it, _) = connected().await;
+    let found = it.desk.call("company_findings", json!({"id": 7})).await.unwrap();
+    assert_eq!(found, json!([{"event": "duplicate_invoice", "title": "Possible duplicate invoices",
+                              "text": "Test S.r.l.: 9 EUR", "to_do": "Call them"}]));
+    assert_eq!(it.desk.call("company_findings", json!({"id": 8})).await.unwrap(), json!([]));
 }
 
 #[tokio::test]

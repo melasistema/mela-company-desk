@@ -231,6 +231,9 @@ def test_who_a_company_is_and_where_it_is_known(client, demo):
                       "FROM core.company_source_ids WHERE company_id = %s "
                       "GROUP BY 1 ORDER BY 1", id)
     assert [(s["name"], s["ids"]) for s in card["systems"]] == known
+    assert [tuple(c.values()) for c in card["contacts"]] == sql(
+        demo, "SELECT name, job_title, email, phone FROM core.contacts WHERE company_id = %s", id)
+    assert len(card["contacts"]) == 1
     assert sql(demo, "SELECT tool_name, arguments, ok FROM audit.tool_calls WHERE request_id = %s",
                found.headers["x-request-id"]) == [
         ("find_company", {"$desk": {"company": id}}, True)]

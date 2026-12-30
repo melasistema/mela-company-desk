@@ -65,6 +65,97 @@
         }
       ]
     },
+    "CompanyButton": {
+      "oneOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/Entry"
+        }
+      ]
+    },
+    "Entry": {
+      "additionalProperties": false,
+      "description": "What the page of a company shows. Without `side` and `as` it is a table on every page.",
+      "properties": {
+        "tool": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Tool",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "args": {
+          "default": {},
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "title": "Args",
+          "type": "object"
+        },
+        "side": {
+          "anyOf": [
+            {
+              "enum": [
+                "supplier",
+                "customer"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Side"
+        },
+        "as": {
+          "default": "table",
+          "enum": [
+            "figure",
+            "table",
+            "chart"
+          ],
+          "title": "As",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "Entry",
+      "type": "object"
+    },
     "Example": {
       "additionalProperties": false,
       "description": "A question to start from. A click writes it in the field; nobody has asked it yet.",
@@ -234,7 +325,7 @@
     "company_page": {
       "default": [],
       "items": {
-        "$ref": "#/$defs/Button"
+        "$ref": "#/$defs/CompanyButton"
       },
       "title": "Company Page",
       "type": "array"

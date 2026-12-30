@@ -63,6 +63,26 @@ struct Named {
     company: String,
 }
 
+impl Finding {
+    fn is_about(&self, company: i64) -> bool {
+        self.company_id == Some(company) || matches!(&self.facts, Some(Facts::Shared { companies, .. })
+            if companies.iter().any(|one| one.company_id == Some(company)))
+    }
+
+    /// Without the name that is at the top of the page.
+    fn said_there(&self, company: i64, language: &Language) -> String {
+        match &self.facts {
+            Some(Facts::Pair { invoices: [one, two], gross, currency, .. }) => format!(
+                "{} ({}){}{} ({}): {} {currency}", one.number, one.date, language.t("common.and"), two.number,
+                two.date, language.number(gross)),
+            Some(Facts::Shared { companies, iban }) => format!("{iban}: {}", companies.iter()
+                .filter(|one| one.company_id != Some(company)).map(|one| &*one.company)
+                .collect::<Vec<_>>().join(", ")),
+            _ => self.text.clone(),
+        }
+    }
+}
+
 impl Facts {
     fn shown(&self, language: &Language, companies: bool) -> Value {
         match self {
@@ -164,6 +184,15 @@ impl Found {
                "all": language.with("app.all_actions", &[("count", &language.number(&self.count().to_string()))])})
     }
 
+    /// On the page of this company.
+    pub fn about(&self, company: i64, language: &Language) -> Value {
+        self.checks.iter().flat_map(|check| check.findings.iter().map(move |one| (check, one)))
+            .filter(|(_, one)| one.is_about(company))
+            .map(|(check, one)| json!({
+                "event": check.event, "title": one.title.as_ref().unwrap_or(&check.title),
+                "text": one.said_there(company, language), "to_do": one.to_do})).collect()
+    }
+
     pub fn count(&self) -> usize {
         self.checks.iter().map(|check| check.findings.len()).sum()
     }
@@ -202,6 +231,26 @@ impl Found {
 mod tests {
     use super::*;
     use crate::i18n::language;
+
+    #[test]
+    fn on_the_page_of_a_company_its_name_is_not_repeated() {
+        let found: Found = serde_json::from_value(json!({"checks": [
+            {"event": "duplicate_invoice", "title": "Twice", "ok": true, "complete": true, "findings": [
+                {"finding": "invoices:1-2", "title": "Possible duplicate invoice", "about": "x", "text": "x", "to_do": "Call",
+                 "company_id": 7, "document_id": null, "facts": {"company": "Test A", "gross": "3137.11", "currency": "EUR",
+                    "invoices": [{"number": "A1", "date": "2026-12-04"}, {"number": "A2", "date": "2026-12-07"}],
+                    "same_number": false, "days_apart": 3}}]},
+            {"event": "shared_iban", "title": "Shared", "ok": true, "complete": true, "findings": [
+                {"finding": "iban:7-9", "title": "One account", "about": "x", "text": "x", "to_do": null, "company_id": 7,
+                 "document_id": null, "facts": {"iban": "IT…1234", "companies": [
+                    {"company_id": 7, "company": "Test A"}, {"company_id": 9, "company": "Test B"}]}}]}]})).unwrap();
+        let texts = |id| found.about(id, language("en")).as_array().unwrap().iter()
+            .map(|one| one["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(texts(7), ["A1 (2026-12-04) and A2 (2026-12-07): 3,137.11 EUR", "IT…1234: Test B"]);
+        // The other one of the account sees it too.
+        assert_eq!(texts(9), ["IT…1234: Test A"]);
+        assert!(texts(3).is_empty());
+    }
 
     fn found(ok: bool, complete: bool, names: &[&str]) -> Found {
         let findings: Vec<Value> = names.iter().map(|name| json!({

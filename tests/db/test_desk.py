@@ -186,6 +186,102 @@ def test_unpaid_invoices_of_one_company(demo, push):
     assert 0 < len(rows) < len(all_of_them)
 
 
+def figure(push, button, **args):
+    outcome = push.desk.run(ALL, button, args, summary=True)
+    assert outcome.ok, outcome.reason
+    return json.loads(outcome.content)
+
+
+def between(db, company, direction, first, last):
+    """Net, in the months from `first` to `last` before today; the last day is not in the next."""
+    return sql(db, """
+        SELECT coalesce(sum(CASE doc_type WHEN 'credit_note' THEN -net ELSE net END), 0)
+        FROM core.invoices WHERE company_id = %s AND direction = %s
+            AND invoice_date >= (current_date - make_interval(months => %s))::date
+            AND (invoice_date < (current_date - make_interval(months => %s))::date OR %s = 0)
+            AND invoice_date <= current_date""", company, direction, first, last, last)[0][0]
+
+
+@pytest.mark.parametrize(("button", "direction", "code", "compares"), [
+    ("supplier_spend", "received", "V001", "spend_trend"),
+    ("supplier_spend", "received", "V011", "spend_trend"),
+    ("customer_revenue", "issued", "C003", "revenue_trend")])
+def test_the_figure_of_a_company_against_the_months_before(
+        demo, push, button, direction, code, compares):
+    company = ids(demo)[code]
+    found = figure(push, button, company_id=company)
+    total, = found["totals"]
+    now, before = (between(demo, company, direction, *w) for w in ((12, 0), (24, 12)))
+    assert (Decimal(total["sums"]["net"]), Decimal(total["before"])) == (now, before)
+    assert Decimal(total["change_pct"]) == round(100 * (now - before) / before, 2)
+    assert "lines" not in found
+    # The figure equals the list that it opens, and both tools are in the audit.
+    assert push(button, company_id=company)["rows"][0]["net"] == total["sums"]["net"]
+    asked = sql(demo, "SELECT tool_name, arguments -> '$desk' ->> 'button' FROM audit.tool_calls "
+                      "ORDER BY id DESC LIMIT 3")
+    assert asked[1:] == [(compares, button), (button, button)]
+
+
+def test_a_company_that_is_only_in_the_months_before(own, config):
+    push, company = pusher(own, config), ids(own)["V001"]
+    with own.connect() as conn:
+        conn.execute("DELETE FROM core.payments")
+        conn.execute("DELETE FROM core.invoice_lines")
+        conn.execute("UPDATE core.invoices SET invoice_date = invoice_date - 366 "
+                     "WHERE company_id = %s AND invoice_date > current_date - 370", (company,))
+    total, = figure(push, "supplier_spend", company_id=company)["totals"]
+    assert (total["count"], Decimal(total["sums"]["net"]), total["change_pct"]) == (0, 0, "-100.00")
+    assert Decimal(total["before"]) > 0
+
+
+def test_whoever_may_not_compare_has_the_total(demo, config):
+    changed = dataclasses.replace(config, roles=Roles(tools={"clerk": ["supplier_spend"]}))
+    clerk = Caller("k", frozenset({"clerk"}))
+    desk = Desk(changed, Registry(changed, demo))
+    outcome = desk.run(clerk, "supplier_spend", {"company_id": ids(demo)["V001"]}, summary=True)
+    total, = json.loads(outcome.content)["totals"]
+    assert outcome.ok and total["count"] > 0 and "before" not in total
+
+
+def test_what_is_on_the_page_of_a_company(push):
+    entries = {b["name"]: (b["side"], b["as"]) for b in push.desk.layout(ALL)["company_page"]}
+    assert entries["to_pay_to_supplier"] == ("supplier", "figure")
+    assert entries["latest_to_customer"] == ("customer", "table")
+    assert entries["revenue_of_company"] == ("customer", "chart")
+    assert entries["documents_of_company"] == (None, "documents")
+    assert "side" not in push.desk.layout(ALL)["sections"][0]["buttons"][0]
+
+
+@pytest.mark.parametrize(("button", "code", "direction"), [
+    ("latest_from_supplier", "V001", "received"), ("latest_to_customer", "C003", "issued")])
+def test_how_it_stands_with_an_invoice(demo, config, push, button, code, direction):
+    company = ids(demo)[code]
+    rows = push(button, company_id=company)["rows"]
+    wanted = {number: (credit, left, late) for number, credit, left, late in sql(demo, """
+        SELECT number, doc_type = 'credit_note', gross - coalesce((SELECT sum(amount)
+            FROM core.payments p WHERE p.invoice_id = i.id), 0), current_date - due_date
+        FROM core.invoices i WHERE company_id = %s""", company)}
+    for row in rows:
+        credit, left, late = wanted[row["number"]]
+        status = "credit_note" if credit else "unpaid" if left > 0 else "paid"
+        assert (row["payment"], row["days_overdue"]) == (
+            status, late if status == "unpaid" else None), row
+        assert row["outstanding"] is None if credit else Decimal(row["outstanding"]) == left
+    assert len({row["payment"] for row in rows}) > 1
+    # A model gets what it always got.
+    outcome = Registry(config, demo).call(ALL, "latest_invoices", {
+        "company_id": company, "direction": direction})
+    assert not {"payment", "days_overdue"} & json.loads(outcome.content)["invoices"][0].keys()
+
+
+def test_without_payments_nothing_is_said_to_be_unpaid(own, config):
+    with own.connect() as conn:
+        conn.execute("DELETE FROM core.payments")
+    found = pusher(own, config)("latest_from_supplier", company_id=ids(own)["V001"])
+    named = {row.get("payment") for row in found["rows"] if row["doc_type"] == "invoice"}
+    assert named == {None} and all(row.get("days_overdue") is None for row in found["rows"])
+
+
 @pytest.mark.parametrize(("button", "table"), [
     ("open_sales_orders", "sales_orders"), ("open_purchase_orders", "purchase_orders")])
 def test_open_orders(demo, push, button, table):

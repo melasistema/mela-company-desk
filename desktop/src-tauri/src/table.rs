@@ -3,7 +3,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{home, i18n::Language};
+use crate::{home::{self, due}, i18n::Language};
 
 #[derive(Debug, Serialize)]
 pub struct Table {
@@ -17,6 +17,8 @@ pub struct Table {
     pub pages: u64,
     /// "Page 1 of 3". None if there is only one.
     pub place: Option<String>,
+    /// There are more columns than these.
+    pub cut: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -53,6 +55,8 @@ pub struct Row {
     pub company: Option<i64>,
     /// It is past its due date.
     pub late: bool,
+    /// Nothing is open any more.
+    pub paid: bool,
     /// Opens this document, with a click on its title, and at this page.
     pub document: Option<u64>,
     pub document_page: Option<u64>,
@@ -63,9 +67,13 @@ pub struct Row {
 pub fn table(found: &Value, language: &Language, about_one: bool) -> Option<Table> {
     let mut columns = Vec::new();
     let mut kinds = Vec::new();
-    for column in found["columns"].as_array()? {
+    let given = found["columns"].as_array()?;
+    // It says how late an invoice is, and whether it is one.
+    let stand = given.iter().any(|column| column["name"] == "payment");
+    for column in given {
         let (name, kind) = (column["name"].as_str()?, column["type"].as_str()?);
-        if matches!(kind, "company" | "document") || (about_one && name == "company") {
+        if matches!(kind, "company" | "document") || (about_one && name == "company")
+            || (stand && ["days_overdue", "doc_type"].contains(&name)) {
             continue;
         }
         kinds.push(kind);
@@ -83,17 +91,21 @@ pub fn table(found: &Value, language: &Language, about_one: bool) -> Option<Tabl
     let rows = given.iter().map(|row| Row {
         cells: columns.iter().zip(&kinds).zip(&places)
             .map(|((column, kind), places)| {
+                if column.name == "payment" {
+                    return stands(row, language);
+                }
                 cell(&row[&column.name], &column.name, kind, *places, language)
             }).collect(),
         company: if about_one { None } else { row["company_id"].as_i64() },
         late: row["days_overdue"].as_i64() > Some(0),
+        paid: row["payment"] == "paid",
         document: row["document_id"].as_u64(),
         document_page: row["document_id"].as_u64().and(row["page"].as_u64()),
     }).collect();
     let totals = home::totals(found, language, about_one)?;
     let (page, pages) = (found["page"].as_u64()?, found["pages"].as_u64()?);
     Some(Table {
-        rows, totals, page, pages,
+        rows, totals, page, pages, cut: false,
         count: language.count(found["count"].as_u64()?, "row"),
         notes: found["notes"].as_array().into_iter().flatten().map(text).collect(),
         place: (pages > 1).then(|| language.with("desk.page", &[
@@ -115,10 +127,12 @@ fn arrange(columns: &mut [Column], kinds: &[&str], amount: Option<&str>) {
     let of = |kind: &str| kinds.iter().position(|k| *k == kind);
     let head = first(&["company", "title", "number", "month"]).or(of("text")).unwrap_or(0);
     let late = at("days_overdue").filter(|i| kinds[*i] == "integer");
+    let stand = at("payment");
     // What is open is what counts in a list of what is open. In another, most of it is zero.
-    let amount = amount.and_then(at).or(late.and(at("outstanding")))
+    let amount = amount.and_then(at).or(late.and(at("outstanding"))).or(stand.and(at("gross")))
         .or(first(&["net", "total_net", "gross"])).or(of("number"));
     let currency = amount.and(at("currency"));
+    let late = late.or(stand);
     let taken = [Some(head), amount, currency, late];
     let mut line: Vec<usize> = [at("number"), at("due_date").or(of("date"))].into_iter().flatten()
         .filter(|i| !taken.contains(&Some(*i))).collect();
@@ -138,12 +152,34 @@ fn arrange(columns: &mut [Column], kinds: &[&str], amount: Option<&str>) {
     }
 }
 
-/// "72 days" is late, "in 4 days" is not.
-fn due(days: i64, language: &Language) -> String {
-    match days {
-        1.. => language.count(days.unsigned_abs(), "day"),
-        0 => language.t("app.due_today").into(),
-        _ => language.with("app.in_days", &[("days", &language.count(days.unsigned_abs(), "day"))]),
+/// How it stands with an invoice, in a word: paid, or how late it is.
+fn stands(row: &Value, language: &Language) -> String {
+    match row["days_overdue"].as_i64() {
+        Some(days @ 1..) => language.with("app.days_late", &[("days", &language.count(days.unsigned_abs(), "day"))]),
+        Some(days) => language.with("app.due", &[("when", &due(days, language))]),
+        None => language.value(&text(&row["payment"])),
+    }
+}
+
+/// On the page of a company, of a list of invoices. The whole list has the rest.
+const BRIEF: [&str; 10] = ["number", "doc_type", "invoice_date", "due_date", "payment", "days_overdue", "gross",
+                           "outstanding", "currency", "unconfirmed"];
+
+impl Table {
+    pub fn shorten(&mut self) {
+        let has = |name: &str| self.columns.iter().any(|c| c.name == name);
+        if !["number", "invoice_date", "gross"].into_iter().all(has) {
+            return;
+        }
+        let mut keep: Vec<(usize, usize)> = self.columns.iter().enumerate()
+            .filter_map(|(i, c)| BRIEF.iter().position(|name| *name == c.name).map(|place| (place, i))).collect();
+        keep.sort_unstable();
+        self.cut = keep.len() < self.columns.len();
+        let mut columns: Vec<Option<Column>> = self.columns.drain(..).map(Some).collect();
+        self.columns = keep.iter().filter_map(|(_, i)| columns[*i].take()).collect();
+        for row in &mut self.rows {
+            row.cells = keep.iter().map(|(_, i)| std::mem::take(&mut row.cells[*i])).collect();
+        }
     }
 }
 
@@ -253,6 +289,37 @@ mod tests {
         let found = table(&list(), language("en"), true).unwrap();
         assert!(found.columns.iter().all(|c| c.name != "company"));
         assert!(found.rows.iter().all(|r| r.company.is_none() && r.cells.len() == 6));
+    }
+
+    #[test]
+    fn how_it_stands_with_an_invoice() {
+        let column = |name: &str, kind: &str| json!({"name": name, "type": kind, "title": name});
+        let found = json!({"count": 5, "page": 1, "pages": 1, "totals": [],
+            "columns": [column("number", "text"), column("doc_type", "text"), column("invoice_date", "date"),
+                        column("due_date", "date"), column("net", "number"), column("gross", "number"), column("currency", "text"),
+                        column("outstanding", "number"), column("payment", "text"), column("days_overdue", "integer")],
+            "rows": [{"number": "1", "gross": "5.00", "payment": "unpaid", "days_overdue": 44},
+                     {"number": "2", "gross": "5.00", "payment": "unpaid", "days_overdue": -4},
+                     {"number": "3", "gross": "5.00", "payment": "unpaid", "days_overdue": null},
+                     {"number": "4", "gross": "5.00", "payment": "paid", "days_overdue": null},
+                     {"number": "5", "gross": "5.00", "payment": "credit_note", "days_overdue": null}]});
+        let mut found = table(&found, language("en"), true).unwrap();
+        found.shorten();
+        assert!(found.cut);
+        assert_eq!(found.columns.iter().map(|c| &*c.name).collect::<Vec<_>>(),
+                   ["number", "invoice_date", "due_date", "payment", "gross", "outstanding", "currency"]);
+        assert_eq!((found.columns[3].place, found.columns[4].place), (Place::Late, Place::Amount));
+        assert_eq!(found.rows.iter().map(|r| (&*r.cells[3], r.late, r.paid)).collect::<Vec<_>>(), [
+            ("44 days late", true, false), ("due in 4 days", false, false), ("Unpaid", false, false),
+            ("Paid", false, true), ("Credit note", false, false)]);
+    }
+
+    #[test]
+    fn a_list_of_another_kind_is_not_shortened() {
+        let mut found = table(&list(), language("en"), true).unwrap();
+        let before = found.columns.len();
+        found.shorten();
+        assert!(!found.cut && found.columns.len() == before);
     }
 
     #[test]

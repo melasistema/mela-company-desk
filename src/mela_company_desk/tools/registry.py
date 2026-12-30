@@ -116,6 +116,8 @@ class Tool[A: Args]:
     flat: Callable[[Result, str], list[Result]] | None = None
     #: The argument that is the id of a company.
     company: str | None = None
+    #: The tool that compares its `net` with the same number of months before.
+    before: str | None = None
     #: `docs`: the documents, as doc_reader. The rest of the data is then out of reach.
     reads: Literal["core", "docs"] = "core"
     #: Runs before there is a connection to the database, for what may take long.

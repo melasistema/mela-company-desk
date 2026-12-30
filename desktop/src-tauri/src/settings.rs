@@ -1,5 +1,5 @@
-//! What the app remembers: the address, the language and the favourites. The key is in the
-//! keychain of the system, and results are nowhere.
+//! What the app remembers: the address, the language, the look and the favourites. The key is in
+//! the keychain of the system, and results are nowhere.
 
 use std::{fs, io, net::IpAddr, path::Path};
 
@@ -15,6 +15,8 @@ pub struct Settings {
     pub server: String,
     /// Empty: the one of the system.
     pub language: String,
+    /// "light" or "dark". Empty: the one of the system.
+    pub theme: String,
     /// Names of buttons.
     pub favourites: Vec<String>,
     /// Whether to notify of what is new to check.
@@ -25,8 +27,8 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { server: String::new(), language: String::new(), favourites: Vec::new(),
-               notifications: true, told_of_tray: false }
+        Self { server: String::new(), language: String::new(), theme: String::new(),
+               favourites: Vec::new(), notifications: true, told_of_tray: false }
     }
 }
 
@@ -166,7 +168,7 @@ mod tests {
         let path = folder.join("settings.json");
         assert_eq!(Settings::load(&path), Settings::default());
         let given = Settings {
-            server: "https://desk.example.com".into(), language: "it".into(),
+            server: "https://desk.example.com".into(), language: "it".into(), theme: "dark".into(),
             favourites: vec!["all_customers".into()], notifications: false, told_of_tray: true };
         assert!(Settings::default().notifications);
         given.save(&path).unwrap();

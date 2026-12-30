@@ -19,7 +19,7 @@ fn block(start: &str) -> Colours {
 
 fn themes() -> [(&'static str, Colours); 2] {
     let light = block(":root {");
-    let dark = light.clone().into_iter().chain(block("@media (prefers-color-scheme: dark) {\n  :root {"));
+    let dark = light.clone().into_iter().chain(block(":root[data-theme=dark] {"));
     [("dark", dark.collect()), ("light", light)]
 }
 

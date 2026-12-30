@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(used.len(), 2);
         assert_eq!(used[0]["about"], "Test S.r.l. · 2026-09-28 – 2026-12-28");
         assert_eq!(used[0]["table"]["rows"][0], json!({"cells": ["00123", "1,000.00"], "company": 7,
-                                                       "late": false, "document": null, "document_page": null}));
+                                                       "late": false, "paid": false, "document": null, "document_page": null}));
         assert_eq!(used[0]["table"]["notes"], json!(["Mind."]));
         assert_eq!((&used[1]["passages"][0]["text"], &used[1]["passages"][0]["place"]),
                    (&json!("35 EUR"), &json!("Page 2")));

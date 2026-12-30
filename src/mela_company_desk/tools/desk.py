@@ -21,7 +21,7 @@ from psycopg.rows import tuple_row
 from pydantic import ValidationError
 
 from .. import i18n
-from ..config.desk import Action
+from ..config.desk import Action, Entry
 from ..config.errors import format_path, suggestion
 from ..config.loader import Config
 from ..config.tools import CompanyParam, DecimalParam, IntegerParam, Param, StringParam
@@ -53,6 +53,8 @@ _FINDER = "find_company"
 _TREND, _MONTHS = "spend_trend", "spend_by_whole_month"
 #: What the large panel of the start page compares, and how many months its chart has.
 WINDOW, CHART = 3, 6
+#: People of one company on its page. A directory is in the CRM.
+CONTACTS = 5
 # Not a name that a query is likely to have.
 _PLACE = "$place"
 #: How late what a list has is, in days: from and to. None is without a limit.
@@ -133,6 +135,9 @@ class Desk:
     def _described(self, action: Action, tool: Tool[Any], caller: Caller) -> Result:
         language = caller.language
         found: Result = {"name": action.id, "title": _title(action, tool, language)}
+        if isinstance(action, Entry):
+            found |= {"side": action.side,
+                      "as": "documents" if tool.reads == "docs" else action.as_}
         if tool.declared:
             found["params"] = [
                 _field(name, param, language) for name, param in tool.declared.params.items()
@@ -153,12 +158,15 @@ class Desk:
         """One page of the list as JSON, with the totals of the whole list. ``summary``: only
         its count and totals, for a figure of the start page."""
         def only_totals(action: Action, tool: Tool[Any], args: Args, shown: Result) -> str:
-            found = self._list(caller, tool, args, None, 0, 0, shown)
+            # What has a comparison is one line for each currency, and not a list to add up.
+            found = self._list(caller, tool, args, None, PAGE if tool.before else 0, 0, shown)
             return as_json(with_notes({
                 "name": action.id, "title": _title(action, tool, caller.language),
                 "arguments": args.model_dump(by_alias=True, exclude_none=True),
                 "columns": found.headings(tool, caller.language),
-                "count": found.count, "totals": found.totals}, *found.notes))
+                "count": found.count, "totals": found.totals,
+                **({"lines": [dict(zip(found.kinds, row, strict=True)) for row in found.rows]}
+                   if tool.before else {})}, *found.notes))
 
         def work(action: Action, tool: Tool[Any], args: Args, shown: Result) -> str:
             if page < 1:
@@ -180,29 +188,57 @@ class Desk:
                 result["reference_documents"] = about
             return as_json(with_notes(result, *found.notes))
         if summary:
-            return self._recorded(caller, name, arguments, {"summary": True}, None, only_totals)
+            found = self._recorded(caller, name, arguments, {"summary": True}, None, only_totals)
+            return self._against_before(caller, name, found) if found.ok else found
         return self._recorded(caller, name, arguments, {"page": page}, order, work)
+
+    def _against_before(self, caller: Caller, name: str, outcome: Outcome) -> Outcome:
+        """The total of what one company was billed or billed us, with the months before. Another
+        tool compares them, with its own row in the audit; without it there is only the total."""
+        action = self._buttons[name]
+        tool = self._registry.button(action.tool, caller.roles)
+        if not isinstance(tool, Tool) or tool.before is None:
+            return outcome
+        found: Result = json.loads(outcome.content)
+        given = found["arguments"]
+        for row in found.pop("lines", []):
+            found["totals"].append({"currency": row["currency"], "count": row["invoices"],
+                                    "amount": "net", "sums": {"net": row["net"]}})
+        # Days that somebody chose have no months before them.
+        if not {"start_date", "end_date"} & given.keys():
+            compared = self._asked(caller, tool.before, {
+                "window_months": given["months_back"], "windows": 2, "limit": 1,
+                "company_id": given["company_id"]}, {"button": name, "summary": True})
+            if compared.ok:
+                _compare(found, json.loads(compared.content))
+        return replace(outcome, content=as_json(found))
+
+    def _asked(self, caller: Caller, name: str, arguments: Result, how: Result) -> Outcome:
+        """A tool that a panel needs besides its own."""
+        def work() -> str:
+            tool = self._registry.button(name, caller.roles)
+            if isinstance(tool, str):
+                raise NotThere(tool)
+            args = arguments_of(tool, arguments)
+            with self._registry.reading(tool, caller, args, person=True) as run:
+                return as_json(tool.run(run, args))
+        return self._registry.recorded(caller, name, {**arguments, "$desk": how}, work,
+                                       lambda: "there is no such panel")
 
     def lead(self, caller: Caller) -> Outcome:
         """The large panel of the start page: spend now and before, the top suppliers, and the
         months of the chart. Two tools, each with its row in the audit."""
-        def asked(name: str, arguments: Result) -> Outcome:
-            def work() -> str:
-                tool = self._lead(caller)
-                if isinstance(tool, Tool):
-                    tool = self._registry.button(name, caller.roles)
-                if isinstance(tool, str):
-                    raise NotThere(tool)
-                args = arguments_of(tool, arguments)
-                with self._registry.reading(tool, caller, args, person=True) as run:
-                    return as_json(tool.run(run, args))
-            return self._registry.recorded(caller, name, {**arguments, "$desk": {"lead": True}},
-                                           work, lambda: "there is no such panel")
-
-        trend = asked(_TREND, {"window_months": WINDOW, "windows": 2, "limit": 5})
+        given: Result = {"window_months": WINDOW, "windows": 2, "limit": 5}
+        how: Result = {"lead": True}
+        if isinstance(why := self._lead(caller), str):
+            def refused() -> str:
+                raise NotThere(why)
+            return self._registry.recorded(caller, _TREND, {**given, "$desk": how}, refused,
+                                           lambda: "there is no such panel")
+        trend = self._asked(caller, _TREND, given, how)
         if not trend.ok:
             return trend
-        months = asked(_MONTHS, {"months_back": CHART})
+        months = self._asked(caller, _MONTHS, {"months_back": CHART}, how)
         if not months.ok and months.code != "missing":
             return months
         return replace(trend, content=as_json({
@@ -441,6 +477,21 @@ def _built_in(run: Run, tool: Tool[Any], args: Args, order: Order | None, limit:
         len(given), [], list(result.get("notes", [])))
 
 
+def _compare(found: Result, trend: Result) -> None:
+    """Puts `before` and `change_pct` with each total. A currency that has only the months before
+    is a total of nothing."""
+    totals = {total["currency"]: total for total in found["totals"]}
+    for one in [*trend.get("suppliers", []), *trend.get("customers", [])]:
+        periods = {period["period"]: period for period in one["periods"]}
+        total = totals.get(one["currency"])
+        if total is None:
+            total = {"currency": one["currency"], "count": 0, "amount": "net",
+                     "sums": {"net": periods["current"]["net"]}}
+            found["totals"].append(total)
+        total |= {"before": periods["previous"]["net"],
+                  "change_pct": periods["current"].get("change_pct")}
+
+
 def _known(column: str, columns: Iterable[str]) -> None:
     names = list(columns)
     if column not in names:
@@ -464,8 +515,11 @@ def _company(run: Run, company_id: int) -> Result:
         "SELECT source AS name, array_agg(DISTINCT source_id ORDER BY source_id) AS ids "
         "FROM core.company_source_ids WHERE company_id = %(id)s GROUP BY source ORDER BY source",
         {"id": company_id})
+    contacts = run.rows(
+        "SELECT name, job_title, email, phone FROM core.contacts WHERE company_id = %(id)s "
+        "ORDER BY lower(name), id LIMIT %(most)s", {"id": company_id, "most": CONTACTS})
     double = found[0].pop("may_be_double")
-    return with_notes({**found[0], "systems": systems},
+    return with_notes({**found[0], "contacts": contacts, "systems": systems},
                       run.text(WARNINGS["may_be_double"]) if double else None)
 
 

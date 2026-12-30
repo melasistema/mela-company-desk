@@ -21,7 +21,7 @@ from mela_company_desk.tools.documents import TOOLS
 from mela_company_desk.tools.registry import Caller, Registry
 
 #: What a model and `call` are offered. The chart of the app has a tool of its own.
-NAMES = {tool.name for tool in BUILT_IN} - {"spend_by_whole_month"}
+NAMES = {tool.name for tool in BUILT_IN if not tool.for_people}
 
 
 @pytest.fixture
@@ -141,20 +141,23 @@ def test_the_trend_of_one_supplier(demo, ask):
 # -- companies ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("one", [False, True])
-def test_the_months_of_the_chart(demo, config, one):
+@pytest.mark.parametrize(("name", "direction", "code"), [
+    ("spend_by_whole_month", "received", None), ("spend_by_whole_month", "received", "V001"),
+    ("revenue_by_whole_month", "issued", None), ("revenue_by_whole_month", "issued", "C003")])
+def test_the_months_of_the_chart(demo, config, name, direction, code):
     """With the months in which nothing was bought, in each currency there is."""
-    tool = Registry(config, demo).button("spend_by_whole_month", None)
-    company = ids(demo)["V001"] if one else None
+    tool = Registry(config, demo).button(name, None)
+    company = ids(demo)[code] if code else None
     args = tool.args(months_back=9, company_id=company)
     with Registry(config, demo).reading(tool, ALL, args, person=True) as run:
         rows = tool.run(run, args)["months"]
     wanted = dict(((month, currency), net) for month, currency, net in sql(demo, """
         SELECT date_trunc('month', invoice_date)::date, currency,
             sum(CASE doc_type WHEN 'credit_note' THEN -net ELSE net END)
-        FROM core.invoices WHERE direction = 'received' AND invoice_date <= current_date
+        FROM core.invoices WHERE direction = %s AND invoice_date <= current_date
             AND invoice_date >= date_trunc('month', current_date) - interval '8 months'
-            AND (%s::bigint IS NULL OR company_id = %s) GROUP BY 1, 2""", company, company))
+            AND (%s::bigint IS NULL OR company_id = %s) GROUP BY 1, 2""",
+        direction, company, company))
     currencies = {currency for _, currency in wanted}
     assert len(rows) == 9 * len(currencies) and rows[0]["currency"] == "EUR"
     assert {(r["month"], r["currency"]): r["net"] for r in rows if r["net"]} == wanted

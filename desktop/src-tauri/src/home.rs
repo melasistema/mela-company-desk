@@ -38,6 +38,8 @@ pub fn noun(found: &Value) -> &'static str {
     match has("number") {
         true if has("invoice_date") || has("due_date") => "invoice",
         true if has("order_date") => "order",
+        // The total of one company.
+        false if has("invoices") && has("credit_notes") && !has("company") => "invoice",
         _ => "row",
     }
 }
@@ -99,10 +101,17 @@ pub fn figure(found: &Value, language: &Language) -> Option<Value> {
         .filter(|age| age["from"].is_u64()).filter_map(|age| age["count"].as_u64()).sum();
     let oldest = all.iter().filter_map(|total| total["oldest"].as_i64()).max().unwrap_or(0);
     let rows = language.count(count, noun(found));
-    let line = if count == 0 {
+    // How long until the first one is due, or since when it was.
+    let first = all.iter().filter_map(|total| total["oldest"].as_i64()).max();
+    let line = if let Some(line) = against_before(found, all, language) {
+        line
+    } else if count == 0 {
         language.t("app.empty").into()
     } else if late == 0 {
-        rows
+        match first {
+            Some(days) => language.with("app.first_due", &[("count", &rows), ("when", &due(days, language))]),
+            None => rows,
+        }
     } else if late == count {
         language.with("app.all_late", &[
             ("count", &rows), ("days", &language.count(oldest.unsigned_abs(), "day"))])
@@ -116,6 +125,55 @@ pub fn figure(found: &Value, language: &Language) -> Option<Value> {
         "count": language.number(&count.to_string()), "line": line, "late": late > 0,
         "others": shown.iter().skip(1).map(|total| other(&total.value, &total.currency, language)).collect::<Vec<_>>(),
         "notes": notes(found)}))
+}
+
+/// The total of a period, with the one before it. None: it is not such a total. Without the role to
+/// compare, it says how many invoices there are.
+fn against_before(found: &Value, all: &[Value], language: &Language) -> Option<String> {
+    let months = found["arguments"]["months_back"].as_u64().filter(|_| noun(found) == "invoice")?;
+    let first = all.first()?;
+    let (Some(before), pct) = (first["before"].as_str(), first["change_pct"].as_str()) else {
+        return Some(language.count(first["count"].as_u64()?, "invoice"));
+    };
+    let some = |pct: &str| pct.bytes().any(|b| (b'1'..=b'9').contains(&b));
+    let (key, pct) = match pct {
+        // There is nothing to measure against.
+        None => (if some(before) { "app.before" } else { "app.nothing_before" }, String::new()),
+        Some(pct) if !some(pct) => ("app.same_as_before", String::new()),
+        Some(pct) => match pct.strip_prefix('-') {
+            Some(less) => ("app.less_than_before", language.number(less)),
+            None => ("app.more_than_before", language.number(pct)),
+        },
+    };
+    Some(language.with(key, &[("pct", &pct), ("amount", &language.number(before)),
+                              ("months", &language.number(&months.to_string()))]))
+}
+
+/// "today", "in 4 days".
+pub fn due(days: i64, language: &Language) -> String {
+    match days {
+        1.. => language.count(days.unsigned_abs(), "day"),
+        0 => language.t("app.due_today").into(),
+        _ => language.with("app.in_days", &[("days", &language.count(days.unsigned_abs(), "day"))]),
+    }
+}
+
+/// The months of a list, a chart for each currency. None: not a list of months.
+pub fn charts(found: &Value, language: &Language) -> Option<Value> {
+    let rows = found["rows"].as_array()?;
+    let mut currencies: Vec<&str> = Vec::new();
+    for row in rows {
+        let currency = row["currency"].as_str()?;
+        if !currencies.contains(&currency) {
+            currencies.push(currency);
+        }
+    }
+    let charts: Vec<Value> = currencies.iter().map(|currency| {
+        let months: Vec<&Value> = rows.iter().filter(|row| row["currency"] == *currency).collect();
+        json!({"chart": chart(&months, currency, language), "about": language.with("app.months_shown", &[
+            ("months", &language.number(&months.len().to_string())), ("currency", currency)])})
+    }).filter(|one| !one["chart"].is_null()).collect();
+    Some(json!({"charts": charts, "notes": notes(found)}))
 }
 
 /// Another currency is said, and never added.
@@ -276,6 +334,30 @@ mod tests {
         let none = figure(&json!({"title": "x", "count": 0, "columns": [], "totals": []}), language("en")).unwrap();
         assert_eq!((&none["value"], &none["line"]), (&json!("0"), &json!("Nothing here.")));
         assert!(figure(&json!({"title": "x"}), language("en")).is_none());
+    }
+
+    #[test]
+    fn a_total_against_the_months_before() {
+        let line = |before: Value, pct: Value| {
+            let found = json!({"title": "Spend", "count": 1, "arguments": {"months_back": 12, "company_id": 7},
+                "columns": [{"name": "net"}, {"name": "invoices"}, {"name": "credit_notes"}], "totals": [
+                    {"currency": "EUR", "count": 4, "amount": "net", "sums": {"net": "900.00"}, "before": before, "change_pct": pct}]});
+            figure(&found, language("en")).unwrap()["line"].as_str().unwrap().to_string()
+        };
+        assert_eq!(line(json!("936.00"), json!("-3.85")), "3.85% less than in the 12 months before");
+        assert_eq!(line(json!("800.00"), json!("12.50")), "12.50% more than in the 12 months before");
+        assert_eq!(line(json!("900.00"), json!("0.00")), "as much as in the 12 months before");
+        assert_eq!(line(json!("0"), Value::Null), "nothing in the 12 months before");
+        // Without the role to compare.
+        assert_eq!(line(Value::Null, Value::Null), "4 invoices");
+    }
+
+    #[test]
+    fn the_first_one_due() {
+        let mut some = unpaid();
+        some["totals"] = json!([{"currency": "EUR", "count": 6, "amount": "outstanding", "oldest": -12,
+            "sums": {"outstanding": "40000.00"}, "by_age": [{"from": null, "to": 0, "count": 6, "sum": "40000.00"}]}]);
+        assert_eq!(figure(&some, language("en")).unwrap()["line"], "6 invoices, the first due in 12 days");
     }
 
     fn spend() -> Value {

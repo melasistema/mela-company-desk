@@ -377,6 +377,42 @@ def test_what_the_start_page_shows(folder, home, path, message):
     assert error.startswith(f"desk.yaml: home.{path}: ") and message in error
 
 
+@pytest.mark.parametrize(("entry", "path", "message"), [
+    ({"side": "both"}, "side", "supplier"),
+    ({"as": "bars"}, "as", "figure"),
+    ({"as": "chart"}, "as", "has no months to draw"),
+    ({"tool": "latest_invoices", "as": "figure"}, "as", "has no `totals`"),
+    ({"tool": "customer_revenue", "as": "figure"}, None, None),
+    ({"tool": "revenue_by_whole_month", "as": "chart", "side": "customer"}, None, None),
+])
+def test_what_the_page_of_a_company_shows(folder, entry, path, message):
+    folder.set("desk.yaml", "company_page", 0, {
+        "tool": "supplier_spend", "title": {"it": "Voce"}, "args": {
+            "limit" if entry.get("tool") == "latest_invoices" else "months_back": 12}, **entry})
+    errors = folder.errors()
+    assert len(errors) == (1 if message else 0), errors
+    if message:
+        assert errors[0].startswith(f"desk.yaml: company_page[0].{path}: ") and message in errors[0]
+
+
+def test_a_button_of_a_department_can_be_on_the_page_of_a_company_too(folder):
+    def entry(**more):
+        return {"tool": "supplier_spend", "title": {"it": "Spesa"}, "args": {"months_back": 12},
+                **more}
+
+    folder.set("desk.yaml", "sections", 0, "actions", 1, entry())
+    folder.set("desk.yaml", "company_page", 0, entry(side="supplier", **{"as": "figure"}))
+    assert folder.errors() == []
+    folder.set("desk.yaml", "company_page", 0, entry(args={"months_back": 6}))
+    assert ["another button is called" in error for error in folder.errors()] == [True]
+
+
+def test_only_the_page_of_a_company_has_sides(folder):
+    folder.set("desk.yaml", "sections", 0, "actions", 1, {
+        "tool": "top_suppliers", "title": {"it": "Primi"}, "side": "supplier"})
+    assert ["side" in error for error in folder.errors()] == [True]
+
+
 @pytest.mark.parametrize(("change", "path", "message"), [
     ({"question": {"en": "Who?"}}, "question", "missing in: it"),
     ({"question": {"en": "Who?", "it": "C" * 151}}, "question", "at most 150 characters"),

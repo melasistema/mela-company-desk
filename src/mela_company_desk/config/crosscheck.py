@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from ..db.canonical import ENTITIES, MEASURES, Field
@@ -19,11 +19,15 @@ from .connectors import (
     SqlConnector,
     TransformStep,
 )
+from .desk import Entry
 from .errors import Problem, suggestion
 from .loader import Config
 from .metrics import Metric
 from .notify import CHECKS
 from .tools import CompanyParam
+
+if TYPE_CHECKING:
+    from ..tools.registry import Tool
 
 #: The metrics that built-in tools read: the direction of their invoices, and those tools.
 BUILT_ON = {
@@ -479,7 +483,6 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
     from ..tools import BUILT_IN as BUILT_IN_TOOLS
     from ..tools import declared
     from ..tools.desk import wrong_args
-    from ..tools.registry import Tool
 
     actions = list(config.desk.actions()) if config.desk else []
     used = {action.tool for _, _, action in actions}
@@ -501,7 +504,9 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
     checked: set[str] = set()
     for path, place, action in actions:
         name = action.tool
-        if seen.setdefault(action.id, action) != action:
+        # The same button may be in a department and on the page of a company.
+        same = (name, action.title, action.args)
+        if seen.setdefault(action.id, same) != same:
             yield Problem("desk.yaml", path, f'another button is called "{action.id}"; give this '
                                              "one a `name` of its own")
         if name in disabled:
@@ -546,6 +551,8 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
         if place is None and (tool.company is None or tool.company in action.args):
             yield Problem("desk.yaml", path,
                           f'"{name}" does not ask for a company, so it cannot be on its page')
+        if isinstance(action, Entry):
+            yield from _drawn(path, action, tool)
         for arg, message in wrong_args(action, tool):
             yield Problem("desk.yaml", f"{path}.args" + (f".{arg}" if arg else ""), message)
     yield from _home(config, metrics)
@@ -563,6 +570,25 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
         elif example.tool and example.tool not in asked and example.tool in config.tools:
             yield Problem("desk.yaml", f"{path}.tool",
                           f'the assistant does not see "{example.tool}", which is `for: desk`')
+
+
+def _drawn(path: str, entry: Entry, tool: Tool[Any]) -> Iterator[Problem]:
+    """Whether what is on the page of a company can be drawn as it should."""
+    if entry.as_ == "chart" and tool.table != "months":
+        yield Problem("desk.yaml", f"{path}.as",
+                      f'"{entry.tool}" has no months to draw; a chart is for spend_by_whole_month '
+                      "or revenue_by_whole_month")
+    if entry.as_ != "figure":
+        return
+    if tool.before is None and not (tool.declared and tool.declared.totals):
+        yield Problem("desk.yaml", f"{path}.as",
+                      f'the tool "{entry.tool}" has no `totals`, so there is no figure to show')
+    for param, settings in (tool.declared.params if tool.declared else {}).items():
+        if not isinstance(settings, CompanyParam) and settings.default is None and (
+                param not in entry.args):
+            yield Problem("desk.yaml", f"{path}.as",
+                          f'"{entry.id}" asks for {param} first; give it a `default`, or put it '
+                          "in the `args`")
 
 
 def _home(config: Config, metrics: Collection[str] | None) -> Iterator[Problem]:

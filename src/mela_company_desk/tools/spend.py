@@ -123,6 +123,9 @@ class Trend(Args):
     limit: int = Field(10, ge=1, le=50, description="How many suppliers, for each currency.")
 
 
+#: What the companies of a metric are called in a result.
+_WHO = {SPEND: "suppliers", REVENUE: "customers"}
+
 # Window 0 ends today. No day is in two windows, and the first one is that of supplier_spend.
 _WINDOWS = """
     SELECT k AS nth, CASE WHEN k = 0 THEN 'current' WHEN k = 1 THEN 'previous'
@@ -135,13 +138,19 @@ _WINDOWS = """
     FROM generate_series(0, %(windows)s::integer - 1) k"""
 
 
-def _trend(run: Run, args: Trend) -> Result:
+def _trend(metric: str) -> Any:
+    def trend(run: Run, args: Trend) -> Result:
+        return _compared(run, args, metric)
+    return trend
+
+
+def _compared(run: Run, args: Trend, metric: str) -> Result:
     found = None if args.company_id is None else company(run, args.company_id)
     params = {"months": args.window_months, "windows": args.windows, "id": args.company_id,
               "limit": args.limit, "own": _own(run)}
     windows = run.rows(f"{_WINDOWS} ORDER BY k", params)
     order = {"current": "net", "increase": "change", "decrease": "-change"}[args.rank_by]
-    rows = _over(run, SPEND, f"""
+    rows = _over(run, metric, f"""
         WITH w AS ({_WINDOWS}),
         spend AS (
             SELECT w.nth, s.currency, s.company_id, s.company,
@@ -178,10 +187,10 @@ def _trend(run: Run, args: Trend) -> Result:
     note = _doubt(run, rows)
 
     labels = {w["nth"]: w["label"] for w in windows}
-    suppliers: dict[tuple[str, int | None], Result] = {}
+    companies: dict[tuple[str, int | None], Result] = {}
     for row in rows:
         key = row["currency"], row["company_id"]
-        entry = suppliers.setdefault(key, {
+        entry = companies.setdefault(key, {
             "company_id": row["company_id"], "company": row["company"],
             "currency": row["currency"], "periods": []})
         if row["change"] is not None:
@@ -192,11 +201,11 @@ def _trend(run: Run, args: Trend) -> Result:
             if row.get(name) is not None})
     result: Result = {
         "periods": [{k: v for k, v in w.items() if k != "nth"} for w in windows],
-        "suppliers": [e for (_, id), e in suppliers.items() if id is not None],
-        "all_suppliers": [{k: v for k, v in e.items() if not k.startswith("company")}
-                          for (_, id), e in suppliers.items() if id is None]}
-    if found:  # one supplier is not all of them
-        del result["all_suppliers"]
+        _WHO[metric]: [e for (_, id), e in companies.items() if id is not None],
+        f"all_{_WHO[metric]}": [{k: v for k, v in e.items() if not k.startswith("company")}
+                                for (_, id), e in companies.items() if id is None]}
+    if found:  # one company is not all of them
+        del result[f"all_{_WHO[metric]}"]
         result = {"company": found, **result}
     return with_notes(result, note,
                       run.text("note.same_company") if "may_be_same_as" in (found or {}) else None,
@@ -213,10 +222,16 @@ class WholeMonths(Args):
         "One supplier, by the id from find_company. Leave out for all."))
 
 
-def _whole_months(run: Run, args: WholeMonths) -> Result:
+def _whole_months(metric: str) -> Any:
+    def months(run: Run, args: WholeMonths) -> Result:
+        return _by_month(run, args, metric)
+    return months
+
+
+def _by_month(run: Run, args: WholeMonths, metric: str) -> Result:
     """Also the months without an invoice, so that a chart has no gap that nobody sees."""
     found = None if args.company_id is None else company(run, args.company_id)
-    rows = _over(run, SPEND, """
+    rows = _over(run, metric, """
         WITH m AS (
             SELECT k::date AS month, least((k + interval '1 month')::date - 1, CURRENT_DATE) AS last
             FROM generate_series(
@@ -271,7 +286,7 @@ TOOLS: tuple[Tool[Any], ...] = (
     Tool("supplier_spend", f"""
         How much we spent with one supplier over a period: net, VAT and gross, credit notes
         deducted, for each currency. {_DOUBT}""", CompanyPeriod, _total(SPEND), (SPEND,),
-         table="totals", company="company_id"),
+         table="totals", company="company_id", before="spend_trend"),
     Tool("top_suppliers", f"""
         Suppliers ranked by what we spent with them over a period, with their share and the total
         of all suppliers. Use it for the biggest, most important or most valuable supplier, and
@@ -279,7 +294,7 @@ TOOLS: tuple[Tool[Any], ...] = (
     Tool("customer_revenue", f"""
         How much we invoiced to one customer over a period: net, VAT and gross, credit notes
         deducted, for each currency. {_DOUBT}""", CompanyPeriod, _total(REVENUE), (REVENUE,),
-         table="totals", company="company_id"),
+         table="totals", company="company_id", before="revenue_trend"),
     Tool("top_customers", f"""
         Customers ranked by what we invoiced to them over a period, with their share and the total
         of all customers. Use it for the biggest or best customer, and for total revenue.
@@ -288,10 +303,18 @@ TOOLS: tuple[Tool[Any], ...] = (
         Compares spend across periods of equal length that end today, for each supplier and for all
         together, with the change from one period to the one before and its direction. Use it for
         every question about growth, decline or 'compared with before', instead of working out
-        dates or differences. {_DOUBT}""", Trend, _trend, (SPEND,),
+        dates or differences. {_DOUBT}""", Trend, _trend(SPEND), (SPEND,),
          flat=_side_by_side, company="company_id"),
     Tool("spend_by_whole_month", """
         Net spend for each calendar month, credit notes deducted, for the chart of the desktop
-        app.""", WholeMonths, _whole_months, (SPEND,), table="months", company="company_id",
+        app.""", WholeMonths, _whole_months(SPEND), (SPEND,), table="months",
+         company="company_id", for_people=True),
+    Tool("revenue_trend", """
+        Compares revenue across periods of equal length that end today, for the page of a customer
+        in the desktop app.""", Trend, _trend(REVENUE), (REVENUE,), company="company_id",
          for_people=True),
+    Tool("revenue_by_whole_month", """
+        Net revenue for each calendar month, credit notes deducted, for the chart of the desktop
+        app.""", WholeMonths, _whole_months(REVENUE), (REVENUE,), table="months",
+         company="company_id", for_people=True),
 )

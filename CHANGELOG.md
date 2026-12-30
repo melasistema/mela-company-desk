@@ -36,6 +36,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - What there is to check shows the two invoices of a possible duplicate side by
   side, with what is the same, and each company that shares a bank account with
   the way to its page. The whole lists are one click away, with their counts.
+- The page of a company in the desktop app shows how things stand: what is to be
+  paid or overdue, the spend or revenue over 12 months against the 12 before,
+  the open orders, the latest invoices with their status, the months as bars,
+  the contacts, and the documents that name it. What the checks found about the
+  company comes first. A company that is both supplier and customer has the two
+  one after the other, and never one sum of the two. In `desk.yaml` an entry of
+  `company_page` says with `side` whom it is for, and with `as` whether it is a
+  `figure`, a `table` or a `chart`; without them it is a table, as before.
 - `mela-company-desk briefing` says what it is doing while a model writes, which
   can take minutes, and that nothing was stored if it is stopped.
 - `POST /desk/{button}` takes `summary: true`, for the totals of a list without
@@ -44,10 +52,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   briefing. Findings in `GET /alerts` have a `title`, an `about` and their `facts` as
   fields, and `lists` names the buttons with the whole lists. A briefing has
   `figures`.
+- The desktop app has a switch between light and dark, and one for the language,
+  next to the search. The languages are the ones the app comes with. In the
+  settings, which have both too, each can also follow the computer. A window
+  narrower than 768 pixels has them only there.
 
 ### Changed
 
-- The desktop app has a new look, light or dark as the system is, with its own
+- The desktop app has a new look, light or dark, with its own
   typefaces (Inter and Sora, both under the SIL Open Font License) and a new
   icon. A test checks that every text can be read on its ground.
 - The favourites are now called pinned actions. Those that were set stay.

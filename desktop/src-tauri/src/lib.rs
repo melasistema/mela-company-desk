@@ -24,7 +24,7 @@ use std::sync::mpsc;
 use client::Failure;
 use desk::Desk;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, State, WindowEvent, ipc::Channel};
+use tauri::{AppHandle, Manager, State, Theme, WindowEvent, ipc::Channel};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -42,10 +42,22 @@ async fn call(app: AppHandle, desk: State<'_, Desk>, command: String, given: Val
     if ["connect", "disconnect", "language", "alerts", "attention"].contains(&command.as_str()) {
         tray::refresh(&app);
     }
+    if command == "theme" {
+        dress(&app, &desk);
+    }
     if command == "connect" && answer.is_ok() {
         tray::check_now(&app);
     }
     answer
+}
+
+/// The frame of the window, and what the system draws in it, like the page.
+fn dress(app: &AppHandle, desk: &Desk) {
+    app.set_theme(match desk.theme().as_str() {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    });
 }
 
 /// What the app does without its window. Null in `given` changes nothing.
@@ -91,6 +103,7 @@ pub fn run() {
             let file = app.path().app_config_dir()?.join("settings.json");
             app.manage(Desk::new(file, Box::new(settings::Keychain)));
             let app = app.handle();
+            dress(app, &app.state::<Desk>());
             // Some Linux desktops have no tray. The window then closes as any other.
             let tray = tray::build(app).is_ok();
             if !(tray && std::env::args().any(|arg| arg == IN_THE_TRAY)) {

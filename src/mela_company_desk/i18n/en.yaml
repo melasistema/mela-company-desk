@@ -64,6 +64,7 @@ columns:                    # headings of the lists that people see
   outstanding: Outstanding
   currency: Currency
   last_payment: Last payment
+  payment: Status
   purchase_order: Purchase order
   cost_center: Cost centre
   unconfirmed: To be confirmed
@@ -138,6 +139,11 @@ texts:
   app.settings: "Settings"
   app.language: "Language"
   app.language_system: "As on this computer"
+  app.theme: "Look"
+  app.theme_light: "Light"
+  app.theme_dark: "Dark"
+  app.to_light: "Switch to the light look"
+  app.to_dark: "Switch to the dark look"
   app.disconnect: "Disconnect this computer"
   app.disconnect_hint: "Removes the key from the keychain. To connect again you need the key."
   app.export: "Export CSV"
@@ -234,6 +240,22 @@ texts:
   app.by_month: "By month, net"
   app.overdue: "Overdue"
   app.in_days: "in {days}"
+  app.first_due: "{count}, the first due {when}"
+  app.due: "due {when}"
+  app.days_late: "{days} late"
+  app.more_than_before: "{pct}% more than in the {months} months before"
+  app.less_than_before: "{pct}% less than in the {months} months before"
+  app.same_as_before: "as much as in the {months} months before"
+  app.nothing_before: "nothing in the {months} months before"
+  app.without_field: "Without “{field}”: {what}"
+  app.as_supplier: "As a supplier"
+  app.as_customer: "As a customer"
+  app.contact: "Contact"
+  app.contacts: "Contacts"
+  app.no_dealings: "There are no invoices or orders with this company yet."
+  app.no_document_names: "None of the documents that you may read names this company."
+  app.as_list: "As a list"
+  app.months_shown: "{months} months, {currency}"
   app.due_today: "today"
   app.not_due: "Not due yet"
   app.age: "{from} to {to} days late"
@@ -288,6 +310,8 @@ texts:
   tool.top_customers: "Top customers"
   tool.spend_trend: "Spend compared over time"
   tool.spend_by_whole_month: "Spend by calendar month"
+  tool.revenue_trend: "Revenue compared over time"
+  tool.revenue_by_whole_month: "Revenue by calendar month"
   tool.search_documents: "Search in the documents"
   tool.get_document: "Read a document"
   tool.list_documents: "List of documents"
@@ -470,6 +494,8 @@ texts:
   note.checked: "Left out, because somebody checked them and said they are fine: {count}."
   value.invoice: "Invoice"
   value.credit_note: "Credit note"
+  value.paid: "Paid"
+  value.unpaid: "Unpaid"
   value.received: "Received"
   value.issued: "Issued"
   value.purchase: "Purchase"

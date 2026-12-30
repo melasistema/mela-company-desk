@@ -24,6 +24,7 @@ def _latest(run: Run, args: LatestInvoices) -> Result:
         SELECT i.number, i.doc_type, i.invoice_date, i.due_date, i.net, i.vat, i.gross,
             i.currency, i.cost_center, o.number AS purchase_order, p.paid,
             i.gross - p.paid AS outstanding, p.last_payment, p.other_currency,
+            CURRENT_DATE - i.due_date AS days_overdue,
             EXISTS (SELECT FROM core.match_suggestion_invoices m
                     WHERE m.invoice_id = i.id) AS unconfirmed
         FROM core.invoices i
@@ -45,12 +46,30 @@ def _latest(run: Run, args: LatestInvoices) -> Result:
             del row["paid"], row["outstanding"], row["last_payment"]
         if not row["unconfirmed"]:
             del row["unconfirmed"]
+        _stands(row, run.person)
     return with_notes(
         {"company": found, "direction": args.direction, "invoices": rows},
         run.text("note.unconfirmed") if unconfirmed else None,
         run.text("note.same_company") if "may_be_same_as" in found else None,
         run.text("note.other_currency") if other else None,
         None if known or not rows else run.text("note.no_payments"))
+
+
+def _stands(row: Result, person: bool) -> None:
+    """For a list that people read: how it stands with this invoice, in a word, and how late it is
+    while something is open. A model reads the amounts."""
+    days = row.pop("days_overdue")
+    if not person:
+        return
+    credit = row["doc_type"] == "credit_note"
+    if credit:
+        row["payment"] = "credit_note"
+        # Nobody owes what is open of it, and in the column of what is owed it would look so.
+        if "outstanding" in row:
+            row["outstanding"] = None
+    elif "outstanding" in row:
+        row["payment"] = "unpaid" if row["outstanding"] > 0 else "paid"
+    row["days_overdue"] = days if row.get("payment") == "unpaid" else None
 
 
 class Overdue(Args):

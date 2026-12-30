@@ -2,6 +2,7 @@
    src-tauri/src/look_tests.rs works out the contrast of the pairs, and finds a colour that is
    written anywhere else. */
 :root {
+  color-scheme: light;
   --bg-ground: #EEF4F8;
   --bg-deep: #E3ECF2;
   --bg-panel: #FFFFFF;
@@ -31,34 +32,34 @@
   --chart-bar: #1D6FA5;
   --chart-track: #E3EBF1;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-ground: #0B1622;
-    --bg-deep: #08111A;
-    --bg-panel: #13212F;
-    --bg-hover: #1B2D3E;
-    --bg-selected: #17354D;
-    --line-soft: #1F3142;
-    --line-control: #607A8F;
-    --text-main: #E6EEF4;
-    --text-soft: #9FB0BE;
-    --text-disabled: #5B7185;
-    --text-accent: #38BDF8;
-    --text-on-accent: #FFFFFF;
-    --accent-solid: #1D6FA5;
-    --accent-hover: #2178B2;
-    --accent-pressed: #155780;
-    --focus-ring: #38BDF8;
-    --critical-text: #FF9D92;
-    --critical-soft: #38282F;
-    --warning-text: #F5C26B;
-    --warning-soft: #352F2A;
-    --good-text: #5FD3A4;
-    --good-soft: #16332F;
-    --shadow: #00000099;
-    --chart-bar: #2E8BC6;
-    --chart-track: #24384A;
-  }
+/* app.js says which one is on: the one of the system, or the one that somebody chose. */
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg-ground: #0B1622;
+  --bg-deep: #08111A;
+  --bg-panel: #13212F;
+  --bg-hover: #1B2D3E;
+  --bg-selected: #17354D;
+  --line-soft: #1F3142;
+  --line-control: #607A8F;
+  --text-main: #E6EEF4;
+  --text-soft: #9FB0BE;
+  --text-disabled: #5B7185;
+  --text-accent: #38BDF8;
+  --text-on-accent: #FFFFFF;
+  --accent-solid: #1D6FA5;
+  --accent-hover: #2178B2;
+  --accent-pressed: #155780;
+  --focus-ring: #38BDF8;
+  --critical-text: #FF9D92;
+  --critical-soft: #38282F;
+  --warning-text: #F5C26B;
+  --warning-soft: #352F2A;
+  --good-text: #5FD3A4;
+  --good-soft: #16332F;
+  --shadow: #00000099;
+  --chart-bar: #2E8BC6;
+  --chart-track: #24384A;
 }
 /* The way around is dark in both themes. */
 #rail, #tabs {
@@ -156,6 +157,14 @@ button:disabled { cursor: default; }
 .who b { display: block; font: var(--head); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who span { display: block; font: var(--small); color: var(--text-soft); }
 #bar .mark { display: none; }
+/* How the app looks and what it speaks. A narrower window has both in the settings only. */
+.looks { flex: none; display: flex; align-items: center; color: var(--text-soft); }
+.looks > :hover { background: var(--bg-hover); color: var(--text-main); }
+.tongue { position: relative; display: grid; place-items: center; min-width: var(--control); height: var(--control);
+          border-radius: 24px; font-weight: 600; text-transform: uppercase; }
+.tongue select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; text-transform: none; }
+.tongue:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (max-width: 767px) { .looks { display: none; } }
 .search { position: relative; flex: 1; }
 #bar .search { min-width: 200px; max-width: 380px; margin-left: auto; }
 .search > .icon { position: absolute; top: calc(var(--control) / 2 - 8px); left: 12px; color: var(--text-soft); pointer-events: none; }
@@ -413,9 +422,26 @@ td.at-late .badge { margin: -2px -8px -2px 0; }
 .facts dt { color: var(--text-soft); }
 .facts dd { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
 .facts dd > span { display: block; }
+.facts dd .soft { display: block; }
+.facts dd > span + span { margin-top: 4px; }
 .facts .code { margin-left: 4px; color: var(--text-soft); }
 .about .scroll { margin: 0 -16px -16px; border-width: 1px 0 0; border-radius: 0 0 13px 13px; }
 .about .sum { margin-bottom: 12px; }
+.company { gap: var(--gap); }
+.company > h2:not(:first-child) { margin-top: 16px; }
+.waiting:not(:empty) { margin-bottom: 16px; }
+button.note { width: 100%; border: 0; text-align: left; margin-bottom: 0; }
+button.note + .note { margin-top: 8px; }
+button.note .grow { flex: 1; min-width: 0; }
+button.note .grow > * { display: block; }
+button.note:hover b { text-decoration: underline; }
+.note.critical { background: var(--critical-soft); }
+.note.critical > .icon:first-child { color: var(--critical-text); }
+.ways .grow { flex: 1; min-width: 0; }
+.ways .grow > * { display: block; }
+.ways .way:has(.grow) { padding: 8px 0; }
+.paid { display: inline-flex; align-items: center; gap: 4px; }
+.paid .icon { color: var(--good-text); }
 .none { order: 1; }
 .none b { margin-right: 4px; }
 
@@ -568,7 +594,7 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .sides { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
   .sides > .first { order: -1; }
   #bar .main .long { display: none; }
-  .figures { order: -2; }
+  .today .figures { order: -2; }
   .key .value { font-size: 20px; }
   .attention { order: -1; }
   .spare { display: none; }
@@ -647,6 +673,12 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .cards { display: block; background: var(--bg-panel); border: 1px solid var(--line-soft); border-radius: 14px; overflow: hidden; }
   .cards li + li { border-top: 1px solid var(--line-soft); }
   .cards li:has([aria-expanded=true]) { background: var(--bg-hover); }
+  /* Twelve names do not fit: the last month is always one of those shown. */
+  .months:has(:nth-child(9)) > :nth-last-child(even) { visibility: hidden; }
+  .facts > div { grid-template-columns: 88px minmax(0, 1fr); }
+  .company .top:has(> .small) { flex-wrap: wrap; }
+  .company .top:has(> .small) h2 { flex-basis: 100%; }
+  .company .top > .small { flex: 1; }
   .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%;
          min-height: 48px; padding: 12px 16px; border: 0; background: none; text-align: left; }
   .row:focus-visible { outline-offset: -2px; border-radius: 14px; }

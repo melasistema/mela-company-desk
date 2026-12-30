@@ -37,17 +37,26 @@ with their totals, and go to a spreadsheet when needed. The figures that matter 
 on the start page, and each one opens the list it is the total of. Which buttons and
 figures there are, and for whom, is set in config files.
 
+**All about one company, on one page.** What is still to be paid or overdue, the spend or
+revenue of 12 months against the 12 before, the open orders, the latest invoices and
+whether they are paid, the contacts, and the documents that name it. If one of its
+invoices may be there twice, that comes first. Who is both supplier and customer has
+both sides, one after the other.
+
+![The page of a supplier: what is to be paid, the spend of 12 months against the 12 before, the latest invoices with their status, the months as bars, the contact and the framework contract](docs/company.png)
+
 **An assistant for the rest.** For a question that no list answers, people ask in their own
 words. One answer can join what was spent with a supplier, from the invoices, and what the
 contract with them says. It shows what it is looking up, then the text, the result of the check,
 the lists the figures come from and the pages of the documents. If a list already has the
-answer, it is offered first. A company can leave the assistant out.
+answer, it is offered first. It suggests questions to start from, which a company writes
+itself, and a company can leave the assistant out.
 
 ![The assistant: what was spent with a supplier, next to the price in the contract, with the document and the list behind it](docs/assistant.png)
 
 **One window instead of three logins.** A desktop app for macOS, Windows and Linux
-shows those buttons, and a page for each company with all that your systems know about
-it. One search field finds a company or a list. It always says how old the data is.
+shows the figures, the lists and the companies. One search field finds a company, a list or
+a document. The window works as narrow as a phone, and always says how old the data is.
 
 **Never make up a number.** The AI model chooses which question to ask the
 data and writes the sentence; every figure comes from fixed queries, and every
@@ -75,10 +84,12 @@ allowed to read it. For everybody else its documents are not there: not in a sea
 not in a count, not in an answer of the AI.
 
 **Work on its own.** On Monday morning a briefing is ready: what was spent and with whom, who
-owes you money, and what to do first. It is complete without an AI, and whoever may not see all
+owes you money, and what to do first, with the figures on top and the lists behind them one
+click away. It is complete without an AI, and whoever may not see all
 of its figures does not see it at all. There is also a notification on the
 computer for duplicate invoices, bank accounts shared by two companies and curated
-documents due for review. Each person is told only what they may see, and only once. The
+documents due for review. The app shows the two invoices side by side, with what is the
+same. Each person is told only what they may see, and only once. The
 notification has no names and no amounts, and a monthly fee is no duplicate to it. The same
 can go to a chat channel every night.
 

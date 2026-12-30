@@ -65,6 +65,7 @@ columns:                    # le intestazioni degli elenchi
   outstanding: Da saldare
   currency: Valuta
   last_payment: Ultimo pagamento
+  payment: Stato
   purchase_order: Ordine d'acquisto
   cost_center: Centro di costo
   unconfirmed: Da confermare
@@ -139,6 +140,11 @@ texts:
   app.settings: "Impostazioni"
   app.language: "Lingua"
   app.language_system: "Come su questo computer"
+  app.theme: "Aspetto"
+  app.theme_light: "Chiaro"
+  app.theme_dark: "Scuro"
+  app.to_light: "Passa all'aspetto chiaro"
+  app.to_dark: "Passa all'aspetto scuro"
   app.disconnect: "Disconnetti questo computer"
   app.disconnect_hint: >-
     Toglie la chiave dal portachiavi. Per connetterti di nuovo ti servirà la chiave.
@@ -239,6 +245,22 @@ texts:
   app.by_month: "Per mese, imponibile"
   app.overdue: "Ritardo"
   app.in_days: "tra {days}"
+  app.first_due: "{count}, la prima scade {when}"
+  app.due: "scade {when}"
+  app.days_late: "{days} di ritardo"
+  app.more_than_before: "{pct}% in più rispetto ai {months} mesi precedenti"
+  app.less_than_before: "{pct}% in meno rispetto ai {months} mesi precedenti"
+  app.same_as_before: "come nei {months} mesi precedenti"
+  app.nothing_before: "niente nei {months} mesi precedenti"
+  app.without_field: "Senza “{field}”: {what}"
+  app.as_supplier: "Come fornitore"
+  app.as_customer: "Come cliente"
+  app.contact: "Contatto"
+  app.contacts: "Contatti"
+  app.no_dealings: "Con questa azienda non ci sono ancora fatture né ordini."
+  app.no_document_names: "Nessuno dei documenti che puoi leggere nomina questa azienda."
+  app.as_list: "Come elenco"
+  app.months_shown: "{months} mesi, {currency}"
   app.due_today: "oggi"
   app.not_due: "Non ancora scadute"
   app.age: "Da {from} a {to} giorni di ritardo"
@@ -296,6 +318,8 @@ texts:
   tool.top_customers: "Clienti principali"
   tool.spend_trend: "Andamento della spesa"
   tool.spend_by_whole_month: "Spesa per mese di calendario"
+  tool.revenue_trend: "Fatturato a confronto nel tempo"
+  tool.revenue_by_whole_month: "Fatturato per mese di calendario"
   tool.search_documents: "Ricerca nei documenti"
   tool.get_document: "Lettura di un documento"
   tool.list_documents: "Elenco dei documenti"
@@ -484,6 +508,8 @@ texts:
   note.checked: "Escluse, perché qualcuno le ha controllate e ha detto che vanno bene: {count}."
   value.invoice: "Fattura"
   value.credit_note: "Nota di credito"
+  value.paid: "Pagata"
+  value.unpaid: "Da pagare"
   value.received: "Ricevuta"
   value.issued: "Emessa"
   value.purchase: "Acquisto"

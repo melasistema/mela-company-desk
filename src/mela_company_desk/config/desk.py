@@ -51,6 +51,21 @@ type Button = Annotated[
 ]
 
 
+class Entry(Action):
+    """What the page of a company shows. Without `side` and `as` it is a table on every page."""
+
+    #: Only for a company that is one, and among what it is as such.
+    side: Literal["supplier", "customer"] | None = None
+    #: figure: the total of the list, which a click opens. chart: the months, as bars.
+    as_: Literal["figure", "table", "chart"] = Field("table", alias="as")
+
+
+type CompanyButton = Annotated[
+    Annotated[Name, Tag("<name>")] | Annotated[Entry, Tag("<action>")],
+    Discriminator(_short),
+]
+
+
 #: What the desktop app can draw next to a department. `desktop/ui/icons.js` has the same names.
 type Icon = Literal[
     "bank", "box", "cart", "chart", "file", "invoice", "people", "sales", "tools", "truck"]
@@ -106,7 +121,7 @@ class Example(Model):
 class Desk(Model):
     sections: Annotated[list[Section], Field(min_length=1)]
     #: Queries that take a company, shown on its page with that company filled in.
-    company_page: list[Button] = []
+    company_page: list[CompanyButton] = []
     home: Home | None = None
     #: What the assistant suggests before the first question.
     examples: Annotated[list[Example], Field(max_length=6)] = []
@@ -117,7 +132,8 @@ class Desk(Model):
             for j, button in enumerate(section.actions):
                 yield f"sections[{i}].actions[{j}]", i, _action(button)
         for i, button in enumerate(self.company_page):
-            yield f"company_page[{i}]", None, _action(button)
+            yield f"company_page[{i}]", None, (
+                Entry(tool=button) if isinstance(button, str) else button)
 
 
 def _action(button: str | Action) -> Action:

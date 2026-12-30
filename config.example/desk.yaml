@@ -56,19 +56,26 @@ sections:
       - { tool: list_documents, name: all_documents, title: { en: All documents, it: Tutti i documenti } }
       - { tool: knowledge_review, title: { en: Documents to review, it: Documenti da rivedere } }
 
-# Shown on the page of one company, with that company filled in.
+# Shown on the page of one company, with that company filled in. `side` is for a company that is a
+# supplier or a customer: whoever is both has the two one after the other. `as: figure` shows the
+# total of the list, which a click opens, and `as: chart` the months. Without them it is a table.
 company_page:
-  - { tool: supplier_spend, title: { en: "Spend, 12 months", it: "Spesa, 12 mesi" }, args: { months_back: 12 } }
-  - { tool: customer_revenue, title: { en: "Revenue, 12 months", it: "Fatturato, 12 mesi" }, args: { months_back: 12 } }
+  - { tool: supplier_invoices_to_pay, name: to_pay_to_supplier, title: { en: To pay, it: Da pagare }, args: { days: 365 }, side: supplier, as: figure }
+  - { tool: supplier_spend, title: { en: "Spend, 12 months", it: "Spesa, 12 mesi" }, args: { months_back: 12 }, side: supplier, as: figure }
+  - { tool: open_orders, name: purchase_orders_of_company, title: { en: Open purchase orders, it: Ordini di acquisto aperti }, args: { direction: purchase }, side: supplier, as: figure }
   - tool: latest_invoices
     name: latest_from_supplier
     title: { en: Latest invoices received, it: Ultime fatture ricevute }
     args: { direction: received, limit: 10 }
+    side: supplier
+  - { tool: spend_by_whole_month, name: spend_of_company, title: { en: "Spend by month, net", it: "Spesa per mese, netto" }, args: { months_back: 12 }, side: supplier, as: chart }
+  - { tool: unpaid_customer_invoices, name: unpaid_by_customer, title: { en: Overdue, it: Scaduto }, side: customer, as: figure }
+  - { tool: customer_revenue, title: { en: "Revenue, 12 months", it: "Fatturato, 12 mesi" }, args: { months_back: 12 }, side: customer, as: figure }
+  - { tool: open_orders, name: sales_orders_of_company, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales }, side: customer, as: figure }
   - tool: latest_invoices
     name: latest_to_customer
     title: { en: Latest invoices issued, it: Ultime fatture emesse }
     args: { direction: issued, limit: 10 }
-  - { tool: unpaid_customer_invoices, name: unpaid_by_customer, args: { overdue_only: false } }
-  - { tool: open_orders, name: purchase_orders_of_company, title: { en: Open purchase orders, it: Ordini di acquisto aperti }, args: { direction: purchase } }
-  - { tool: open_orders, name: sales_orders_of_company, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales } }
+    side: customer
+  - { tool: revenue_by_whole_month, name: revenue_of_company, title: { en: "Revenue by month, net", it: "Fatturato per mese, netto" }, args: { months_back: 12 }, side: customer, as: chart }
   - { tool: list_documents, name: documents_of_company, title: { en: Documents, it: Documenti } }

@@ -77,6 +77,12 @@ struct Button {
     name: String,
     title: String,
     params: Vec<Param>,
+    /// On the page of a company: "supplier" or "customer". None: for every company.
+    #[serde(default)]
+    side: Option<String>,
+    /// There too: "figure", "chart", "documents", or else a table. An older server says nothing.
+    #[serde(default, rename = "as")]
+    look: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -164,6 +170,8 @@ struct Ask {
     page: Option<u64>,
     /// On the page of this company.
     company: Option<i64>,
+    /// Only the columns that matter most, on that page.
+    brief: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -209,9 +217,11 @@ impl Desk {
             "connect" => self.connect(&word("server"), &word("key")).await,
             "disconnect" => self.disconnect(),
             "language" => self.set_language(&word("code")),
+            "theme" => self.set_theme(&word("code")),
             "home" => self.home().await,
             "pin" => self.pin(&word("name"), given["on"] == true),
-            "figure" => self.figure(&word("name")).await,
+            "figure" => self.figure(&word("name"), given["company"].as_i64()).await,
+            "chart" => self.chart(&word("name"), given["company"].as_i64()).await,
             "lead" => self.lead().await,
             "attention" => self.attention().await,
             "sources" => self.sources().await,
@@ -221,6 +231,7 @@ impl Desk {
             "actions" => Ok(self.actions(&word("text"))),
             "companies" => self.companies(&word("text")).await,
             "company" => self.company(given["id"].as_i64().unwrap_or_default()).await,
+            "company_findings" => self.company_findings(given["id"].as_i64().unwrap_or_default()).await,
             "document" => self.document(given).await,
             "list" => self.list(given).await,
             "fitting" => Ok(self.fitting(&word("text"))),
@@ -303,6 +314,7 @@ impl Desk {
             .map(|l| json!({"code": l.code, "name": l.name})).collect();
         Ok(json!({
             "language": language.code, "texts": language.texts, "chosen": settings.language,
+            "theme": settings.theme,
             "languages": languages, "server": settings.server,
             "connected": has_key && !settings.server.is_empty(), "problem": problem,
             "version": env!("CARGO_PKG_VERSION")}))
@@ -375,6 +387,19 @@ impl Desk {
         self.start()
     }
 
+    fn set_theme(&self, code: &str) -> Answer {
+        if !["", "light", "dark"].contains(&code) {
+            return Err(self.failure("error.invalid", &[]));
+        }
+        self.change(|settings| settings.theme = code.into())?;
+        self.start()
+    }
+
+    /// Empty: the one of the system.
+    pub fn theme(&self) -> String {
+        self.state().settings.theme.clone()
+    }
+
     // -- the start page -------------------------------------------------------
 
     async fn home(&self) -> Answer {
@@ -418,12 +443,39 @@ impl Desk {
         Ok(json!(self.state().settings.favourites))
     }
 
-    /// One figure: the total of the list that its button opens.
-    async fn figure(&self, name: &str) -> Answer {
-        let button = self.button(name)?;
+    /// One figure: the total of the list that its button opens. `company`: on the page of this one.
+    async fn figure(&self, name: &str, company: Option<i64>) -> Answer {
+        let (button, arguments) = self.asked(name, company)?;
         let server = self.server()?;
-        let found = self.client.post(&server, &path(&button), &summary(&Map::new())).await?;
-        home::figure(&found, server.language).ok_or_else(|| self.too_different())
+        let found = self.client.post(&server, &path(&button), &summary(&arguments)).await?;
+        let mut shown = home::figure(&found, server.language).ok_or_else(|| self.too_different())?;
+        // Nothing overdue is good to know, and what is not due yet too.
+        if company.is_some() && found["count"] == 0
+            && let Some((field, wider)) = self.wider(&button, &arguments).await
+            && let Some(rest) = home::figure(&wider, server.language) {
+            shown["line"] = json!(server.language.with("app.without_field", &[
+                ("field", &field.title), ("what", rest["line"].as_str().unwrap_or_default())]));
+        }
+        Ok(shown)
+    }
+
+    /// The months of a list as bars, a chart for each currency.
+    async fn chart(&self, name: &str, company: Option<i64>) -> Answer {
+        let (button, arguments) = self.asked(name, company)?;
+        let server = self.server()?;
+        let found = self.client.post(&server, &path(&button), &body(&arguments, None, Some(1))).await?;
+        home::charts(&found, server.language).ok_or_else(|| self.too_different())
+    }
+
+    /// A button with what it asks from the start.
+    fn asked(&self, name: &str, company: Option<i64>) -> Result<(Button, Map<String, Value>), Failure> {
+        let button = self.button(name)?;
+        // On the start page the server fills in what is not said.
+        let arguments = match company {
+            Some(_) => arguments(&button, &Ask { company, ..Ask::default() }, self.language())?,
+            None => Map::new(),
+        };
+        Ok((button, arguments))
     }
 
     async fn lead(&self) -> Answer {
@@ -610,10 +662,19 @@ impl Desk {
         card(&found, server.language)
             .map(|mut card| {
                 card["id"] = json!(id);
-                card["lists"] = layout.company_page.iter().map(shown).collect();
+                arrange(&mut card, &found, &layout.company_page, server.language);
                 card
             })
             .ok_or_else(|| self.too_different())
+    }
+
+    /// What there is to check about this company: the same as on that page, and nothing else.
+    async fn company_findings(&self, id: i64) -> Answer {
+        if !self.state().layout.alerts {
+            return Ok(json!([]));
+        }
+        let (found, _) = self.found(&self.server()?).await?;
+        Ok(found.about(id, self.language()))
     }
 
     // -- one document ---------------------------------------------------------
@@ -664,6 +725,9 @@ impl Desk {
             shown["see_also"] = about.iter().map(|one| json!({
                 "id": one["document_id"], "title": text(&one["title"])})).collect();
         }
+        if ask.brief {
+            table.shorten();
+        }
         if table.rows.is_empty() {
             shown["hint"] = self.without_filter(&button, &arguments).await;
         }
@@ -674,23 +738,22 @@ impl Desk {
     /// Of an empty list: what is there without the box that somebody ticked, or that was ticked
     /// from the start. Null if that is empty too.
     async fn without_filter(&self, button: &Button, arguments: &Map<String, Value>) -> Value {
-        let Some(box_) = button.params.iter()
-            .find(|p| p.kind == "boolean" && arguments.get(&p.name) == Some(&Value::Bool(true))) else {
-            return Value::Null;
-        };
+        let Some((field, found)) = self.wider(button, arguments).await else { return Value::Null };
+        let language = self.language();
+        json!({"field": field.name, "text": language.with("app.filter_empty", &[
+            ("field", &field.title),
+            ("count", &language.count(found["count"].as_u64().unwrap_or_default(), home::noun(&found)))])})
+    }
+
+    /// The box, and the totals without it. None if there is no such box, or nothing without it.
+    async fn wider<'a>(&self, button: &'a Button, arguments: &Map<String, Value>) -> Option<(&'a Param, Value)> {
+        let field = button.params.iter()
+            .find(|p| p.kind == "boolean" && arguments.get(&p.name) == Some(&Value::Bool(true)))?;
         let mut wider = arguments.clone();
-        wider.insert(box_.name.clone(), json!(false));
-        let Ok(server) = self.server() else { return Value::Null };
+        wider.insert(field.name.clone(), json!(false));
         // A hint is worth no error.
-        let Ok(found) = self.client.post(&server, &path(button), &summary(&wider)).await else {
-            return Value::Null;
-        };
-        match found["count"].as_u64() {
-            None | Some(0) => Value::Null,
-            Some(count) => json!({"field": box_.name, "text": server.language.with("app.filter_empty", &[
-                ("field", &box_.title),
-                ("count", &server.language.count(count, home::noun(&found)))])}),
-        }
+        let found = self.client.post(&self.server().ok()?, &path(button), &summary(&wider)).await.ok()?;
+        (found["count"].as_u64()? > 0).then_some((field, found))
     }
 
     /// A list as CSV, with the name for its file.
@@ -803,6 +866,37 @@ fn field(param: &Param, value: Option<&Value>, language: &Language) -> Value {
            "required": param.required, "value": shown, "choices": choices, "max_length": param.max_length})
 }
 
+/// What the page of a company shows, and where. A side is only there for a company that is one, and
+/// whoever is both has the two one after the other.
+fn arrange(card: &mut Value, found: &Value, page: &[Button], language: &Language) {
+    let is = |side: &str| found[format!("is_{side}")] == true;
+    let sided = page.iter().any(|b| b.side.is_some());
+    let both = is("supplier") && is("customer");
+    let group = |side: Option<&str>| {
+        let of: Vec<&Button> = page.iter()
+            .filter(|b| b.side.as_deref() == side && b.look.as_deref() != Some("documents")).collect();
+        let (figures, panels): (Vec<&Button>, Vec<&Button>) =
+            of.iter().partition(|b| b.look.as_deref() == Some("figure"));
+        (!of.is_empty()).then(|| json!({
+            "title": side.filter(|_| both).map(|side| language.t(&format!("app.as_{side}")).to_string()),
+            "figures": figures.into_iter().map(shown).collect::<Vec<_>>(),
+            "panels": panels.into_iter().map(|b| json!({
+                "name": b.name, "title": b.title, "chart": b.look.as_deref() == Some("chart")})).collect::<Vec<_>>()}))
+    };
+    let sides = ["supplier", "customer"].into_iter().filter(|side| is(side)).map(Some);
+    card["groups"] = sides.chain([None]).filter_map(group).collect();
+    card["documents"] = page.iter().filter(|b| b.look.as_deref() == Some("documents")).map(shown).collect();
+    card["empty"] = json!((sided && !is("supplier") && !is("customer")).then(|| language.t("app.no_dealings")));
+}
+
+/// Somebody at the company: what is said of the company itself is not said again.
+fn person(one: &Value, company: &Value) -> Value {
+    let own = |name: &str| Some(text(&one[name])).filter(|said| !said.is_empty() && *said != text(&company[name]));
+    let name = own("job_title").iter().fold(text(&one["name"]), |name, title| format!("{name}, {title}"));
+    let reach: Vec<String> = [own("email"), own("phone")].into_iter().flatten().collect();
+    json!({"name": name, "reach": reach})
+}
+
 /// The head of a company's page. None: not the answer of a server that this app knows.
 fn card(found: &Value, language: &Language) -> Option<Value> {
     let kinds: Vec<String> = ["is_supplier", "is_customer"].into_iter()
@@ -818,8 +912,12 @@ fn card(found: &Value, language: &Language) -> Option<Value> {
         let ids = system["ids"].as_array()?.iter().map(text);
         systems.push(json!({"name": system["name"].as_str()?, "ids": ids.collect::<Vec<_>>().join(", ")}));
     }
+    let contacts: Vec<Value> = found["contacts"].as_array().into_iter().flatten()
+        .map(|one| person(one, found)).collect();
     Some(json!({
         "title": found["company"].as_str()?, "kinds": kinds, "facts": facts,
+        "contacts_title": language.t(if contacts.len() == 1 { "app.contact" } else { "app.contacts" }),
+        "contacts": contacts,
         "systems": systems, "systems_title": language.column("systems"),
         "notes": found["notes"].as_array().cloned().unwrap_or_default()}))
 }

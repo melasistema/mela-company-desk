@@ -167,6 +167,59 @@ function drawWays(now) {
 /** The number of open findings. All of them are filled in together. */
 const counted = () => el("span", { class: "count", hidden: !waiting }, String(waiting));
 
+// -- the look and the language --------------------------------------------------
+
+const night = window.matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => app.theme ? app.theme === "dark" : night.matches;
+
+function paint() {
+  document.documentElement.dataset.theme = isDark() ? "dark" : "light";
+  $("theme")?.replaceWith(themeButton());
+  if ($("look")) $("look").value = app.theme;
+}
+night.addEventListener("change", paint);
+paint();
+
+/** What is chosen in the bar or in the settings is kept. Gives what went wrong, if anything did. */
+async function choose(command, code) {
+  let found;
+  try {
+    found = await core(command, { code });
+  } catch (failure) {
+    return failure;
+  }
+  started(found);
+  if (command === "language") {
+    // The titles of the buttons are in the language too, and so is what the panels had.
+    if (home) home = await core("home").catch(() => ({ ...home, shown: {} }));
+    show();
+  }
+  return null;
+}
+const chosen = async (command, code) => {
+  const failure = await choose(command, code);
+  if (failure) say(failure.message ?? String(failure));
+};
+
+function themeButton() {
+  const text = t(isDark() ? "app.to_light" : "app.to_dark");
+  return el("button", { class: "quiet", id: "theme", title: text, "aria-label": text, onclick: async () => {
+    await chosen("theme", isDark() ? "light" : "dark");
+    $("theme")?.focus();
+  } }, icon(isDark() ? "sun" : "moon", 20));
+}
+
+/** The languages that the app has, whichever they are. */
+function languageField() {
+  if (app.languages.length < 2) return null;
+  const field = el("select", { id: "tongue", "aria-label": t("app.language"), onchange: async () => {
+    await chosen("language", field.value);
+    $("tongue")?.focus();
+  } }, app.languages.map((one) => el("option", { value: one.code }, one.name)));
+  field.value = app.language;
+  return el("label", { class: "tongue", title: t("app.language") }, el("span", { "aria-hidden": "true" }, app.language), field);
+}
+
 // -- the bar and the foot -------------------------------------------------------
 
 function drawBar(screen) {
@@ -190,6 +243,7 @@ function drawBar(screen) {
           if (!talk.working) question();
         }
       } }),
+    el("div", { class: "looks" }, themeButton(), languageField()),
     home.assistant && screen !== "assistant" ? el("button", { class: "main", onclick: () => open("assistant") },
       icon("chat"), el("span", { class: "long" }, t("app.assistant")),
       el("span", { class: "brief" }, t("app.ask"))) : "");
@@ -374,11 +428,11 @@ async function drawHome(now) {
   if (window.matchMedia("(min-width: 600px)").matches) $("search")?.focus({ preventScroll: true });
 }
 
-/** One panel of the start page. Each asks for itself, so that a slow one holds up no other. What was
+/** One panel of the start page, or of the page of a company. Each asks for itself, so that a slow one holds up no other. What was
     there the last time stays until the new answer has come. */
 function part(now, tag, look, command, given, draw) {
   const node = el(tag, { class: look || null }, loading());
-  const key = `${command} ${given.name ?? ""}`;
+  const key = JSON.stringify([command, given]);
   const known = (home.shown ??= {})[key];
   if (known) node.replaceChildren(...draw(known));
   const load = async () => {
@@ -409,9 +463,9 @@ const keyOf = (name, found) => [el("span", { class: "label" }, name),
   el("span", { class: found.late ? "means late" : "means" }, found.late ? icon("warn", 14) : null,
     el("span", {}, [found.line, ...found.others].join(", ")))];
 
-/** The total of a list, and the way to it. */
-const drawFigure = (button, found) => [el("button", { class: "panel key",
-  onclick: () => open("list", { name: button.name }) }, keyOf(button.title, found),
+/** The total of a list, and the way to it. `about`: the company of the page. */
+const drawFigure = (button, found, about = {}) => [el("button", { class: "panel key",
+  onclick: () => open("list", { name: button.name, ...about }) }, keyOf(button.title, found),
   found.notes.map((text) => el("span", { class: "means" }, text)))];
 
 function drawLead(found) {
@@ -711,7 +765,7 @@ function drawRows(table, { sort, sorted, turned, most }) {
       ? el("button", { class: "link", onclick: () => open("company", { id: row.company }) }, cell)
       : column.name === "title" && row.document !== null
         ? documentLink(cell, row.document, row.document_page)
-        : column.place === "late" && row.late ? el("span", { class: "badge critical" }, cell) : cell;
+        : column.place === "late" ? drawLate(row, cell) : cell;
     // A date or a number of a document stays on one line.
     return el("td", { class: [column.figure ? "figure" : cell.length < 20 ? "short" : "", `at-${column.place}`,
       column.spare ? "spare" : ""].join(" ") }, shown);
@@ -721,6 +775,10 @@ function drawRows(table, { sort, sorted, turned, most }) {
       el("thead", {}, el("tr", {}, heads)), el("tbody", {}, rows))),
     drawPages(table, turned)].filter(Boolean);
 }
+
+/** How late it is, or that it is paid: never by the colour alone. */
+const drawLate = (row, cell) => row.late ? el("span", { class: "badge critical" }, cell)
+  : row.paid ? el("span", { class: "paid" }, icon("check", 14), cell) : cell;
 
 /** A row on a phone: two lines, and a push opens the rest in place. */
 function card(table, row) {
@@ -733,7 +791,7 @@ function card(table, row) {
     // A date alone does not say which it is.
     line.length || late ? el("span", { class: "soft line" }, line.flatMap((one, i) => [i ? " · " : "",
       el("span", { class: "short" }, /^\d{4}-\d\d-\d\d$/.test(one.cell) ? `${one.title} ${one.cell}` : one.cell)])) : null,
-    late ? el("span", { class: row.late ? "badge critical" : "soft" }, late.cell) : null];
+    late ? el("span", { class: row.late ? "late" : "soft late" }, drawLate(row, late.cell)) : null];
   const ways = [row.company === null ? null : [t("app.open_company"), "company", { id: row.company }],
     row.document === null ? null : [t("app.open_document"), "document", { id: row.document, page: row.document_page }],
   ].filter(Boolean).map(([text, screen, given]) => el("button", { class: "link", onclick: () => open(screen, given) },
@@ -765,6 +823,7 @@ const drawFacts = (facts) => el("section", { class: "panel first" }, el("h2", {}
   el("dl", { class: "facts" }, facts.map(([name, value]) => el("div", {}, el("dt", {}, name),
     el("dd", {}, value)))));
 
+/** What it is as a supplier, then as a customer. Who it is stands beside the first of the two. */
 async function drawCompany(now) {
   $("main").append(loading());
   const answer = await ask("company", { id: now.id });
@@ -775,21 +834,80 @@ async function drawCompany(now) {
   }
   const { found } = answer;
   const heading = title(found.title);
-  const lists = found.lists.map((list) => ({ ...list, node: el("section", { class: "panel about" },
-    el("h2", {}, list.title), loading()) }));
+  const about = { company: now.id, about: found.title };
   const facts = found.facts.map((one) => [one.title, one.value]);
+  if (found.contacts.length) {
+    facts.push([found.contacts_title, found.contacts.map((one) => el("span", {}, one.name,
+      one.reach.map((way) => el("span", { class: "soft" }, way))))]);
+  }
   if (found.systems.length) {
     facts.push([found.systems_title, found.systems.map((one) => el("span", {}, one.name, " ",
       el("span", { class: "code" }, one.ids)))]);
   }
+  const tables = [];
+  // What is said at the top of the page is not said again.
+  const unsaid = (one) => ({ ...one, notes: one.notes.filter((text) => !found.notes.includes(text)) });
+  const panel = (one) => {
+    if (one.chart) return part(now, "section", "panel", "chart", { name: one.name, company: now.id }, (months) => drawMonths(one, unsaid(months), about));
+    const list = { ...one, unsaid, node: el("section", { class: "panel about" }, el("h2", {}, one.title), loading()) };
+    tables.push(list);
+    return list.node;
+  };
+  const beside = el("div", { class: "stack" }, drawFacts(facts), found.documents.map((one) =>
+    part(now, "section", "panel", "list", { name: one.name, company: now.id }, (papers) => drawPapers(one, papers, about))));
+  const groups = found.groups.flatMap((group, i) => [
+    group.title ? el("h2", {}, group.title) : null,
+    group.figures.length ? el("div", { class: "figures" }, group.figures.map((button) =>
+      part(now, "div", "", "figure", { name: button.name, company: now.id }, (figure) => drawFigure(button, unsaid(figure), about)))) : null,
+    group.panels.length || !i ? el("div", { class: "sides" }, el("div", { class: "stack" }, group.panels.map(panel)),
+      i ? null : beside) : null]);
+  if (!groups.length) {
+    groups.push(el("div", { class: "sides" }, found.empty ? el("p", { class: "panel soft" }, found.empty) : null, beside));
+  }
+  const waits = el("div", { class: "waiting" });
   $("main").replaceChildren(
     head(heading, { back: true, beside: found.kinds.map((kind) => el("span", { class: "badge" }, kind)) }),
-    ...found.notes.map((text) => note(text, true)),
-    el("div", { class: "sides" }, el("div", { class: "stack" }, lists.map((list) => list.node)),
-      drawFacts(facts)));
+    ...found.notes.map((text) => note(text, true)), waits, el("div", { class: "stack company" }, groups));
   heading.focus({ preventScroll: true });
-  await Promise.all(lists.map((list) => fill(list, now.id, found.title)));
+  if (home?.alerts) drawWaiting(waits, now.id);
+  await Promise.all(tables.map((list) => fill(list, now.id, found.title)));
   if (trail.at(-1) === now) settle(now);
+}
+
+/** What the checks found about this company, before anybody pays it. Without an answer the page is as it was. */
+async function drawWaiting(node, id) {
+  const answer = await ask("company_findings", { id });
+  if (!answer?.found) return;
+  node.replaceChildren(...answer.found.map((one) => {
+    const [drawn, look] = KINDS[one.event] ?? ["warn", "warning"];
+    return el("button", { class: `note ${look}`, onclick: () => open("alerts") }, icon(drawn),
+      el("span", { class: "grow" }, el("b", {}, one.title), el("span", {}, one.text),
+        one.to_do ? el("span", { class: "soft" }, one.to_do) : null), icon("right"));
+  }));
+  refreshCount();
+}
+
+/** The months as bars, one chart for each currency, and the way to the amounts. */
+function drawMonths(one, { charts, notes }, about) {
+  const top = el("div", { class: "top" }, el("h2", {}, one.title), charts.length === 1 ? el("span", { class: "soft small" }, charts[0].about) : null,
+    charts.length ? el("button", { class: "link", onclick: () => open("list", { name: one.name, ...about }) },
+      t("app.as_list"), icon("right")) : null);
+  if (!charts.length) return [top, el("p", { class: "soft" }, notes[0] ?? t("app.empty"))];
+  return [top, ...notes.map((text) => el("p", { class: "soft small" }, text)), ...charts.flatMap((each) => [
+    charts.length > 1 ? el("p", { class: "soft small" }, each.about) : null, drawChart(each.chart)]).filter(Boolean)];
+}
+
+/** The documents that name this company. */
+function drawPapers(one, { table }, about) {
+  const at = (name) => table.columns.findIndex((column) => column.name === name);
+  const [name, folder] = [at("title"), at("folder")];
+  const all = table.pages > 1 ? el("button", { class: "link", onclick: () => open("list", { name: one.name, ...about }) },
+    table.count, icon("right")) : null;
+  return [el("div", { class: "top" }, el("h2", {}, one.title), all),
+    ...(table.rows.length ? [first(table.rows.map((row) => el("li", {}, el("button", { class: "way", onclick: () =>
+      open("document", { id: row.document }) }, icon("file"), el("span", { class: "grow" }, el("b", {}, row.cells[name]),
+      folder < 0 ? null : el("span", { class: "soft small" }, row.cells[folder])), icon("right", 14)))), "ways")].flat()
+      : [el("p", { class: "soft" }, t("app.no_document_names"))])];
 }
 
 // -- one document ---------------------------------------------------------------
@@ -971,24 +1089,24 @@ async function drawBriefing(now) {
   settle(now);
 }
 
-const FEW = 8;
+const FEW = 5;
 
 /** One list on the page of a company. An empty one takes one line, under the others. */
 async function fill(list, company, about) {
-  const answer = await ask("list", { name: list.name, company });
+  const answer = await ask("list", { name: list.name, company, brief: true });
   if (!answer) return;
   const name = el("h2", {}, list.title);
   if (answer.failure) {
     list.node.replaceChildren(name, failed(answer.failure, () => fill(list, company, about)));
     return;
   }
-  const { table } = answer.found;
+  const table = list.unsaid(answer.found.table);
   if (!table.rows.length) {
     list.node.className = "none soft";
     list.node.replaceChildren(el("b", {}, list.title), ` ${table.notes.join(" ") || t("app.empty")}`);
     return;
   }
-  const more = table.rows.length > FEW || table.pages > 1 || answer.found.fields.length > 0;
+  const more = table.rows.length > FEW || table.pages > 1 || table.cut || answer.found.fields.length > 0;
   list.node.replaceChildren(el("div", { class: "top" }, name, more
     ? el("button", { class: "link", onclick: () => open("list", { name: list.name, company, about }) },
       table.count, icon("right")) : null),
@@ -1182,20 +1300,18 @@ function drawConnect(now) {
   // Not type=password with a name: no browser part should offer to keep it.
   const key = el("input", { type: "password", autocomplete: "off", spellcheck: "false" });
   const connect = el("button", { class: first ? "main" : "plain" }, t("app.connect"));
-  const language = el("select", { onchange: async () => {
-    const answer = await ask("language", { code: language.value });
-    if (answer?.failure) problem.replaceChildren(failed(answer.failure));
-    if (!answer?.found) return;
-    started(answer.found);
-    // The titles of the buttons are in the language too.
-    if (home) {
-      home = (await ask("home"))?.found ?? null;
-      refreshSources();
-    }
-    show();
-  } }, el("option", { value: "" }, t("app.language_system")),
-    app.languages.map((one) => el("option", { value: one.code }, one.name)));
-  language.value = app.chosen;
+  const choice = (command, now, options) => {
+    const field = el("select", { onchange: async () => {
+      const failure = await choose(command, field.value);
+      if (failure) problem.replaceChildren(failed(failure));
+    } }, el("option", { value: "" }, t("app.language_system")),
+      options.map(([code, name]) => el("option", { value: code }, name)));
+    field.value = now;
+    return field;
+  };
+  const language = choice("language", app.chosen, app.languages.map((one) => [one.code, one.name]));
+  const theme = choice("theme", app.theme, [["light", t("app.theme_light")], ["dark", t("app.theme_dark")]]);
+  theme.id = "look";
   const hint = (text) => el("small", {}, text);
 
   // What the app does without its window.
@@ -1235,6 +1351,7 @@ function drawConnect(now) {
       t("app.key_show")),
     problem, connect);
   const languages = el("section", { class: "panel" }, el("label", {}, el("b", {}, t("app.language")), language),
+    el("label", {}, el("b", {}, t("app.theme")), theme),
     first ? null : background);
   const heading = title(t(first ? "app.connect_title" : "app.settings"));
   $("main").append(el("div", { class: "settings stack" },
@@ -1261,6 +1378,7 @@ function drawConnect(now) {
 function started(found) {
   app = found;
   document.documentElement.lang = app.language;
+  paint();
 }
 
 // -- the keyboard ---------------------------------------------------------------
