@@ -339,11 +339,13 @@ async fn the_figures_of_the_start_page() {
     let (it, fake) = connected_to("/desk", |desk| {
         desk["home"] = json!({"figures": ["to_pay", "gone"], "lead": "supplier_spend", "lead_list": "to_pay"});
         desk["briefing_of"] = json!("2026-12-28");
+        desk["examples"] = json!([{"question": "Who owes us?", "icon": null}]);
         desk["sections"][0]["buttons"][0]["params"][1]["name"] = json!("months_back");
     }).await;
     let home = it.desk.call("home", json!({})).await.unwrap();
     assert_eq!(home["figures"], json!([{"name": "to_pay", "title": "Da pagare"}]));
     assert_eq!((&home["lead"], &home["briefing_of"]), (&json!("supplier_spend"), &json!("Briefing of 2026-12-28")));
+    assert_eq!(home["examples"], json!([{"question": "Who owes us?", "icon": null}]));
     // Without arguments, so that the list it opens has the same total.
     let failed = it.desk.call("figure", json!({"name": "to_pay"})).await.unwrap_err();
     assert_eq!(fake.body(), json!({"arguments": {}, "summary": true}));
@@ -361,6 +363,7 @@ async fn a_company_that_has_not_set_a_start_page() {
     let (it, _fake) = connected().await;
     let home = it.desk.call("home", json!({})).await.unwrap();
     assert_eq!((&home["figures"], &home["lead"], &home["briefing_of"]), (&json!([]), &Value::Null, &Value::Null));
+    assert_eq!(home["examples"], json!([]));  // an older server says nothing about them
 }
 
 #[tokio::test]

@@ -75,13 +75,17 @@ class Desk:
 
     def layout(self, caller: Caller) -> Result:
         """What the app draws. A button this caller may not use is not there, nor is a section
-        that has none left. `assistant`: whether there is a model, and a tool for it."""
+        that has none left. `assistant`: whether there is a model, and a tool for it.
+        `examples`: the questions it suggests, without those that need another tool."""
         desk = self._config.desk
         companies = isinstance(self._registry.button(_FINDER, caller.roles), Tool)
         documents = isinstance(self._registry.button("get_document", caller.roles), Tool)
-        may = {"companies": companies, "documents": documents,
-               "assistant": self._config.llm is not None
-               and bool(self._registry.tools(caller.roles))}
+        offered = {tool.name for tool in self._registry.tools(caller.roles)
+                   } if self._config.llm else set()
+        may = {"companies": companies, "documents": documents, "assistant": bool(offered),
+               "examples": [{"question": one.question[caller.language], "icon": one.icon}
+                            for one in (desk.examples if desk and offered else [])
+                            if one.tool is None or one.tool in offered]}
         if desk is None:
             return {"sections": [], "company_page": [], "home": None, **may}
         places: dict[int | None, list[Result]] = {}

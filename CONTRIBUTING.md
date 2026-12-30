@@ -375,6 +375,19 @@ home:
 
 All of it is optional. Whoever may not use a tool does not see its figure.
 
+`examples` are the questions that the assistant suggests before the first one:
+
+```yaml
+examples:
+  - question: { en: "Which customers owe us money?", it: "Quali clienti ci devono soldi?" }
+    icon: invoice                # optional, one of those above
+    tool: overdue_receivables    # optional: only for whoever may use it
+```
+
+There can be 6, in every language of the company, of up to 150 characters. A click writes
+the question in the field and does not send it. `tool` is the only thing that hides one, so
+a question should not name what only some people may know.
+
 `--csv FILE` writes the whole list to a new file, inside the container, and refuses one
 of more than 50,000 rows. In a language with a decimal comma its columns are separated
 by semicolons, as spreadsheets there expect.

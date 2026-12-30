@@ -25,6 +25,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about. If it is empty only because of a box that is ticked, it says what there
   is without it. On a phone each row has two lines and opens to the rest, and
   the order is chosen above the list.
+- The assistant suggests questions to start from. A click writes one in the
+  field, where it can be changed before it is sent. A company writes its own
+  under `examples` in `desk.yaml`, and nobody sees one that needs a tool they
+  may not use.
 - `POST /desk/{button}` takes `summary: true`, for the totals of a list without
   its rows. `GET /desk/lead` gives the figures of the large panel, and
   `GET /desk` the settings of the start page and the date of the latest

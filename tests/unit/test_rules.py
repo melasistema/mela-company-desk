@@ -377,6 +377,25 @@ def test_what_the_start_page_shows(folder, home, path, message):
     assert error.startswith(f"desk.yaml: home.{path}: ") and message in error
 
 
+@pytest.mark.parametrize(("change", "path", "message"), [
+    ({"question": {"en": "Who?"}}, "question", "missing in: it"),
+    ({"question": {"en": "Who?", "it": "C" * 151}}, "question", "at most 150 characters"),
+    ({"icon": "apple"}, "icon", "should be"),
+    ({"tool": "top_supplier"}, "tool", 'did you mean "top_suppliers"?'),
+    ({"tool": "spend_by_whole_month"}, "tool", "no tool for the assistant"),
+    ({"tool": "by_month"}, "tool", "`for: desk`"),
+])
+def test_the_questions_to_start_from(folder, change, path, message):
+    folder.set(TOOL, "for", "desk")
+    folder.set("instructions.yaml", "guidance", DELETE)
+    good = {"question": {"en": "Who?", "it": "Chi?"}, "icon": "cart", "tool": "top_suppliers"}
+    folder.set("desk.yaml", "examples", [good])
+    assert folder.errors() == []
+    folder.set("desk.yaml", "examples", [{**good, **change}])
+    error, = folder.errors()
+    assert error.startswith(f"desk.yaml: examples[0].{path}") and message in error
+
+
 def test_a_figure_needs_nobody_to_fill_in_a_field(folder):
     folder.set(TOOL, "totals", ["net"])
     folder.set(TOOL, "params", "months", "default", DELETE)

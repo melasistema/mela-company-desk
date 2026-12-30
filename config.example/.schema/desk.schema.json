@@ -65,6 +65,44 @@
         }
       ]
     },
+    "Example": {
+      "additionalProperties": false,
+      "description": "A question to start from. A click writes it in the field; nobody has asked it yet.",
+      "properties": {
+        "question": {
+          "$ref": "#/$defs/Titles"
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Icon"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool"
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "title": "Example",
+      "type": "object"
+    },
     "Home": {
       "additionalProperties": false,
       "description": "What the start page shows above the buttons. Without it there are only buttons.",
@@ -211,6 +249,15 @@
         }
       ],
       "default": null
+    },
+    "examples": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Example"
+      },
+      "maxItems": 6,
+      "title": "Examples",
+      "type": "array"
     }
   },
   "required": [

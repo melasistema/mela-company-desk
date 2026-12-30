@@ -425,6 +425,10 @@ td.at-late .badge { margin: -2px -8px -2px 0; }
 .words p + h3 { margin-top: 16px; }
 
 /* The assistant. */
+.examples { max-width: 720px; margin-top: 24px; padding: 16px 16px 4px; }
+.examples > h2 { margin-bottom: 8px; }
+.examples button:hover { color: var(--text-accent); }
+.examples button > .icon:first-child { color: var(--text-accent); }
 body[data-screen=assistant] #main { display: flex; flex-direction: column; padding-bottom: 0; }
 #talk { flex: 1; }
 #talk, .ask { width: 100%; max-width: 920px; }
@@ -574,7 +578,7 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .key .label { font: var(--body); font-weight: 600; color: var(--text-main); }
   .key .value { grid-row: 1; grid-column: 2; font: var(--body); font-weight: 600; }
   .key .means { grid-column: 1 / -1; }
-  .waits li:nth-child(n + 4) { display: none; }
+  .attention li:nth-child(n + 4) { display: none; }
   .waits button { min-height: 56px; }
   .ages { grid-auto-flow: row; gap: 12px; }
   .ages li { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: baseline; }

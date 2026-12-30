@@ -179,6 +179,7 @@ texts:
   app.assistant_hint: >-
     Per ciò a cui nessun elenco risponde. Cerca nei tuoi dati e nei tuoi documenti, e ogni cifra viene
     controllata prima che tu la veda. Può volerci un minuto.
+  app.examples: "Per esempio"
   app.assistant_example: "Per esempio: “Quanto abbiamo speso con … negli ultimi 3 mesi, e che cosa dice il contratto sugli sconti?”"
   app.ask_for: "Chiedi all'assistente: “{text}”"
   app.question: "La tua domanda"

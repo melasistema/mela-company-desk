@@ -57,6 +57,8 @@ type Icon = Literal[
 
 #: As many letters as fit under an icon.
 SHORT = 12
+#: As many as fit on three lines of a phone.
+QUESTION = 150
 
 
 def _fits(titles: dict[str, str]) -> dict[str, str]:
@@ -85,11 +87,29 @@ class Home(Model):
     lead_list: Name | None = None
 
 
+def _asked(titles: dict[str, str]) -> dict[str, str]:
+    for language, text in titles.items():
+        if len(text) > QUESTION:
+            fail(f"{language}: should have at most {QUESTION} characters, it has {len(text)}")
+    return titles
+
+
+class Example(Model):
+    """A question to start from. A click writes it in the field; nobody has asked it yet."""
+
+    question: Annotated[Titles, AfterValidator(_asked)]
+    icon: Icon | None = None
+    #: What answers it: whoever may not use this tool does not see the question.
+    tool: Name | None = None
+
+
 class Desk(Model):
     sections: Annotated[list[Section], Field(min_length=1)]
     #: Queries that take a company, shown on its page with that company filled in.
     company_page: list[Button] = []
     home: Home | None = None
+    #: What the assistant suggests before the first question.
+    examples: Annotated[list[Example], Field(max_length=6)] = []
 
     def actions(self) -> Iterator[tuple[str, int | None, Action]]:
         """Each with its place in the file, and its section (None: the page of a company)."""

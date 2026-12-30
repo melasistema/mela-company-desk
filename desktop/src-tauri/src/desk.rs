@@ -30,6 +30,9 @@ struct Layout {
     /// Whether there is a model, and this caller may use it.
     #[serde(default)]
     assistant: bool,
+    /// Questions to start from. Not there on an older server.
+    #[serde(default)]
+    examples: Vec<Example>,
     /// Whether there is something for this caller in /alerts. Not there on an older server.
     #[serde(default)]
     alerts: bool,
@@ -42,6 +45,12 @@ struct Layout {
     /// What is above the buttons. Not there if the company has not set it, or on an older server.
     #[serde(default)]
     home: Option<Home>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Example {
+    question: String,
+    icon: Option<String>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -387,6 +396,7 @@ impl Desk {
             "company": info.company,
             "roles": server.language.with("app.roles", &[("roles", &me.roles.join(", "))]),
             "sections": sections, "companies": layout.companies, "assistant": layout.assistant,
+            "examples": layout.examples,
             "alerts": layout.alerts, "briefing": layout.briefing,
             "briefing_of": layout.briefing_of.as_ref().map(|date|
                 server.language.with("app.briefing_of", &[("date", date)])),

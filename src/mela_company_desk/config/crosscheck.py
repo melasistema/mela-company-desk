@@ -549,6 +549,20 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
         for arg, message in wrong_args(action, tool):
             yield Problem("desk.yaml", f"{path}.args" + (f".{arg}" if arg else ""), message)
     yield from _home(config, metrics)
+    asked = {tool.name for tool in BUILT_IN_TOOLS if not tool.only_a_button}
+    asked |= {name for name, own in config.tools.items() if own.for_ != "desk"}
+    for i, example in enumerate(config.desk.examples):
+        path = f"examples[{i}]"
+        yield from _titles(config, "desk.yaml", f"{path}.question", example.question)
+        if example.tool in disabled:
+            yield Problem("desk.yaml", f"{path}.tool",
+                          f'the tool "{example.tool}" is disabled in instructions.yaml')
+        elif example.tool and example.tool not in tools | asked:
+            yield Problem("desk.yaml", f"{path}.tool",
+                          _unknown("tool for the assistant", example.tool, asked))
+        elif example.tool and example.tool not in asked and example.tool in config.tools:
+            yield Problem("desk.yaml", f"{path}.tool",
+                          f'the assistant does not see "{example.tool}", which is `for: desk`')
 
 
 def _home(config: Config, metrics: Collection[str] | None) -> Iterator[Problem]:

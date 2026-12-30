@@ -10,6 +10,20 @@ home:
   lead: supplier_spend
   lead_list: spend_by_supplier
 
+# What the assistant suggests before the first question. A click writes the question in the field, to
+# be changed or sent. Whoever may not use `tool` does not see it. Do not name here what only some
+# people may know.
+examples:
+  - question: { en: "Who is our most valuable supplier over the last 12 months?", it: "Chi è il nostro fornitore più importante degli ultimi 12 mesi?" }
+    icon: cart
+    tool: top_suppliers
+  - question: { en: "Is our spending with suppliers growing compared with the previous three months?", it: "La spesa con i fornitori sta crescendo rispetto ai tre mesi precedenti?" }
+    icon: chart
+    tool: spend_trend
+  - question: { en: "Which customers owe us money past the due date?", it: "Quali clienti ci devono soldi oltre la scadenza?" }
+    icon: invoice
+    tool: overdue_receivables
+
 sections:
   - title: { en: Administration, it: Amministrazione }
     short: { en: Admin, it: Ammin. }

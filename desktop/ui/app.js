@@ -1005,6 +1005,7 @@ function drawAssistant(now) {
   const field = el("textarea", { id: "question", rows: 1, maxlength: 4000, "aria-label": t("app.question"),
     oninput: async () => {
       talk.draft = field.value;
+      grow(field);
       const mine = ++round;
       const found = await core("fitting", { text: field.value }).catch(() => []);
       if (mine === round) offer(field.value.trim() ? found : []);
@@ -1030,19 +1031,36 @@ function drawAssistant(now) {
   settle(now);
 }
 
+/** As many lines as the question has, up to five. */
+function grow(field) {
+  field.rows = 1;
+  while (field.rows < 5 && field.scrollHeight > field.clientHeight) field.rows += 1;
+}
+
 function drawTalk() {
   const field = $("question");
   if (!field) return;
   $("talk").replaceChildren(...(talk.items.length ? talk.items.map(drawItem)
     : [el("p", { class: "soft" }, t("app.assistant_hint")),
-       el("p", { class: "soft" }, t("app.assistant_example"))]));
+       home.examples.length ? drawExamples() : el("p", { class: "soft" }, t("app.assistant_example"))]));
   $("again").hidden = !talk.items.length;
   $("send").hidden = Boolean(talk.working);
   $("stop").hidden = !talk.working;
   field.placeholder = t(talk.items.length ? "app.follow_up" : "app.question");
   field.value = talk.draft;
+  grow(field);
   field.focus({ preventScroll: true });
 }
+
+/** A click writes the question in the field, as if somebody had typed it. It is not sent: it can be
+    changed first, and a list that answers it is offered above the field. */
+const drawExamples = () => el("section", { class: "panel examples" }, el("h2", {}, t("app.examples")),
+  el("ul", { class: "waits" }, home.examples.map((one) => el("li", {}, el("button", { onclick: () => {
+    const field = $("question");
+    field.value = one.question;
+    field.dispatchEvent(new Event("input"));
+    field.focus({ preventScroll: true });
+  } }, icon(one.icon ?? "chat"), el("span", { class: "grow" }, one.question), icon("right"))))));
 
 function drawItem(item) {
   item.node = el("article", { class: "item" }, el("h2", {}, item.text));

@@ -146,6 +146,24 @@ def test_a_list_without_such_columns_says_no_more(demo, config, push):
         "currency", "count", "amount", "sums", "companies"}
 
 
+def test_the_questions_to_start_from(demo, config, push):
+    def asked(config, caller):
+        return [one["question"] for one in Desk(config, Registry(config, demo)
+                                                ).layout(caller)["examples"]]
+
+    overdue, top, dinner = asked(config, ALL)
+    assert overdue == "Which customers owe us money past the due date?"
+    assert push.desk.layout(ALL)["examples"][0]["icon"] == "invoice"
+    # What these roles may not ask is not suggested, and one without a tool is for everybody.
+    staff = Caller("k", frozenset({"staff"}), "it")
+    assert asked(config, staff) == ["Quanto posso spendere per la cena quando viaggio per lavoro?"]
+    first = config.desk.examples[0].model_copy(update={"tool": None})
+    changed = dataclasses.replace(
+        config, desk=config.desk.model_copy(update={"examples": [first]}))
+    assert len(asked(changed, staff)) == 1
+    assert asked(dataclasses.replace(config, llm=None), ALL) == []
+
+
 def test_what_is_above_the_buttons(demo, config, push):
     desk = push.desk
     assert desk.layout(ALL)["home"] == {
@@ -374,7 +392,7 @@ def test_buttons_per_role(demo, config):
     assert pusher(demo, config, nobody).desk.layout(nobody) == {
         "sections": [], "company_page": [],
         "home": {"figures": [], "lead": None, "lead_list": None},
-        "companies": False, "documents": False, "assistant": False}
+        "companies": False, "documents": False, "assistant": False, "examples": []}
     changed = dataclasses.replace(config, roles=Roles(tools={"staff": ["open_orders"]}))
     assert "there is no button" in pusher(demo, changed, staff)("all_suppliers", ok=False)
 
