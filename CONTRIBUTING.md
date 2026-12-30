@@ -39,7 +39,7 @@ Then:
 docker compose exec -T app pytest -q   # the whole suite, in the container
 pytest tests/unit                      # what runs without a database
 
-ruff check src tests                   # what CI lints
+ruff check src tests .github           # what CI lints
 mypy                                   # strict
 
 mela-company-desk config check         # validate a config folder
@@ -611,24 +611,34 @@ Several things follow:
 
 Subjects follow [Conventional Commits](https://www.conventionalcommits.org/):
 `type(scope): subject`. The hook in `.githooks/commit-msg` refuses anything
-else, and CI runs the same script over a pull request. The scopes:
+else, and CI runs the same script over every push of `develop` and every pull request. The scopes:
 
     connectors, identity, metrics, tools, agent, providers, documents,
     briefing, alerts, api, cli, desktop, i18n, config, db, eval, deps, release
 
 ## Releases
 
-A release is a tag. Bump the version in `pyproject.toml`,
-`src/mela_company_desk/__init__.py`, and `Cargo.toml` and `Cargo.lock` in
-`desktop/src-tauri/`, head the CHANGELOG section with it in your
-own words. If the desktop app has changed, run the Desktop workflow for all
-systems before the tag. Then:
+Work goes to `develop`, where every push runs lint, types and tests, and those of the
+desktop app if something they read has changed. Merging it into `master` and
+pushing makes the release:
 
 ```bash
-git commit -am "chore(release): 0.2.0"
-git tag -a v0.2.0 -m "v0.2.0"
-git push && git push origin v0.2.0
+git switch master && git pull
+git merge develop
+git push                               # tests nothing again that passed on develop
 ```
 
-The release workflow refuses a tag that disagrees with the package and uses
-the CHANGELOG section as the release notes.
+CI works out the version from the commits since the last tag. A `feat` raises the minor
+version; a `fix`, `perf` or `revert` the patch; a breaking change the minor version below
+1.0.0 and the major one after that. Without any of these there is no release. It then writes
+the version files and the CHANGELOG, commits, tags and publishes. What was written by hand
+under `[Unreleased]` comes first in the section, followed by the list of commits.
+
+Afterwards bring the release commit back, or the next merge is not what was tested:
+
+```bash
+git switch develop && git pull origin master    # push it with the next work
+```
+
+`python .github/release.py cut --dry-run` shows the next release and changes nothing. The
+packages of the desktop app are made by the Desktop workflow, which somebody has to start.

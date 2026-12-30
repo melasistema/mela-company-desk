@@ -9,7 +9,7 @@ supplier, who owes money, what the latest invoice said or what a contract
 promises — and answers from the company's own CRM, ERP, e-invoices and
 documents, with an AI model of its choosing, local or hosted.
 
-> **Status: 0.1.0, the first release.** Still in active development.
+> **Status: released, and still in active development.**
 
 ![The start page of the desktop app: supplier spend by month, what needs attention, three key figures, and below them a button for each list, by department](docs/desk.png)
 

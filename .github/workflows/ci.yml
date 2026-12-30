@@ -1,35 +1,68 @@
 name: CI
 
+# Work goes to `develop`, and every push of it is tested. A push of `master` releases what was
+# tested there: the version and the CHANGELOG follow from the commits (.github/release.py).
+
 on:
   push:
-    branches: [master]
+    branches: [develop, master]
   pull_request:
 
-# A newer push makes the run of the one before it pointless.
+permissions:
+  contents: read
+
+# A newer push makes the run of the one before it pointless. On master it waits instead, so that
+# no release is cut off halfway.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
-  # A release is written from `git log <last tag>..HEAD --oneline`, so every
-  # subject has to say what kind of change it is. This runs the same script the
-  # commit-msg hook does, for the clones that never enabled it.
+  # Whether exactly these files went through this workflow already, on develop. Then nothing is
+  # tested again on master. A commit made on master, or a merge that mixes in something else, is.
+  tested:
+    name: Tested already?
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      same: ${{ steps.ask.outputs.same }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release.py tested >> "$GITHUB_OUTPUT"
+
+  # The version and the CHANGELOG are made from the commits since the last tag, so
+  # every subject has to say what kind of change it is. This runs the same script
+  # the commit-msg hook does, for the clones that never enabled it.
   commit-messages:
     name: Commit messages
-    if: github.event_name == 'pull_request'
+    if: github.ref != 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      - name: Check every subject on the branch
+      # Of a push, the commits that are new in it.
+      - name: Check every new subject
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          # The first push of a branch has nothing before it, and a forced one what is gone.
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=origin/master
           status=0
           for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
             git log -1 --format=%B "$sha" > "$RUNNER_TEMP/message"
@@ -43,6 +76,8 @@ jobs:
   # a job that fails for a broken build should not be the same red tick.
   lint:
     name: Lint and types
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -59,7 +94,7 @@ jobs:
 
       # Never `ruff format`: the prose in comments is wrapped by hand.
       - name: ruff
-        run: ruff check src tests
+        run: ruff check src tests .github
 
       - name: mypy
         run: mypy
@@ -70,6 +105,8 @@ jobs:
 
   tests:
     name: Tests
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -118,3 +155,79 @@ jobs:
 
       - name: pytest
         run: pytest -q
+
+  # The tests of the desktop app, on Linux. They compile all of it, so they only run if something
+  # they read is not as it was when they last passed. No package is made here: that is desktop.yml.
+  desktop:
+    name: Desktop tests
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # An empty file, kept under a name made of everything these tests read.
+      - id: before
+        uses: actions/cache/restore@v6
+        with:
+          path: .desktop-passed
+          key: desktop-passed-${{ hashFiles('desktop/**', 'src/mela_company_desk/i18n/**', 'pyproject.toml', 'Makefile') }}
+
+      - name: clippy and the tests
+        if: steps.before.outputs.cache-hit != 'true'
+        run: make desktop-test && touch .desktop-passed
+
+      - uses: actions/cache/save@v6
+        if: steps.before.outputs.cache-hit != 'true'
+        with:
+          path: .desktop-passed
+          key: ${{ steps.before.outputs.cache-primary-key }}
+
+  # The only job that may write to the repository. A push made with its token starts no workflow, so
+  # the release commit is not tested or released again.
+  release:
+    name: Release
+    needs: [tested, lint, tests, desktop]
+    if: >-
+      ${{ !cancelled() && needs.tested.result == 'success' && (needs.tested.outputs.same == 'true' ||
+      (needs.lint.result == 'success' && needs.tests.result == 'success' && needs.desktop.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version and write it
+        id: cut
+        shell: bash                      # with pipefail: a script that fails has to stop this
+        run: |
+          if [ "$(git ls-remote origin refs/heads/master | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "::notice::master has moved on; the run of the newer push makes the release"
+            exit 0
+          fi
+          python3 .github/release.py cut --notes "$RUNNER_TEMP/notes.md" | tee -a "$GITHUB_OUTPUT"
+
+      # Both or neither: a tag is never there without its commit on master.
+      - name: Commit, tag and push
+        if: steps.cut.outputs.version != ''
+        env:
+          VERSION: ${{ steps.cut.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push --atomic origin HEAD:refs/heads/master "refs/tags/v$VERSION"
+
+      - name: Create the GitHub release
+        if: steps.cut.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.cut.outputs.version }}
+        run: gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
