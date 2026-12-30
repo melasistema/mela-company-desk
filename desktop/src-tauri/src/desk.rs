@@ -70,6 +70,28 @@ struct Section {
     #[serde(default)]
     icon: Option<String>,
     buttons: Vec<Button>,
+    /// What its page shows besides the buttons. Not there on an older server.
+    #[serde(default)]
+    page: Vec<Panel>,
+}
+
+/// A part of the page of a department.
+#[derive(Clone, Deserialize)]
+struct Panel {
+    /// "figure", "chart", "ranking", "table", "documents", "search" or "findings".
+    #[serde(rename = "as")]
+    look: String,
+    /// The button whose list it is. What was found has none.
+    #[serde(default)]
+    show: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    /// In the narrow column, where there are two.
+    #[serde(default)]
+    beside: bool,
+    /// Of what was found, the kinds that belong here.
+    #[serde(default)]
+    events: Vec<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -110,6 +132,20 @@ impl Layout {
     fn button(&self, name: &str) -> Option<&Button> {
         self.sections.iter().flat_map(|s| &s.buttons).chain(&self.company_page)
             .find(|button| button.name == name)
+    }
+
+    /// None: of a newer server, or without the button that it needs.
+    fn panel(&self, panel: &Panel) -> Option<Value> {
+        let button = panel.show.as_ref().and_then(|name| self.button(name));
+        let there = match panel.look.as_str() {
+            "findings" => self.alerts && !panel.events.is_empty(),
+            "search" => self.search().is_some(),
+            "figure" | "chart" | "ranking" | "table" | "documents" => button.is_some(),
+            _ => false,
+        };
+        there.then(|| json!({
+            "look": panel.look, "name": button.map(|b| &b.name), "beside": panel.beside, "events": panel.events,
+            "title": panel.title.as_ref().or(button.map(|b| &b.title))}))
     }
 
     /// The button that searches the documents: a word typed at the top goes there too.
@@ -172,6 +208,8 @@ struct Ask {
     company: Option<i64>,
     /// Only the columns that matter most, on that page.
     brief: bool,
+    /// The same on the page of a department, where there are only a few rows.
+    panel: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -222,8 +260,9 @@ impl Desk {
             "pin" => self.pin(&word("name"), given["on"] == true),
             "figure" => self.figure(&word("name"), given["company"].as_i64()).await,
             "chart" => self.chart(&word("name"), given["company"].as_i64()).await,
+            "ranking" => self.ranking(&word("name")).await,
             "lead" => self.lead().await,
-            "attention" => self.attention().await,
+            "attention" => self.attention(&given["events"]).await,
             "sources" => self.sources().await,
             "alerts" => self.alerts().await,
             "briefing" => self.briefing(&given["id"]).await,
@@ -415,7 +454,8 @@ impl Desk {
         let sections: Vec<Value> = layout.sections.iter()
             .map(|s| json!({
                 "title": s.title, "short": s.short.as_ref().unwrap_or(&s.title), "icon": s.icon,
-                "buttons": s.buttons.iter().map(shown).collect::<Vec<_>>()}))
+                "buttons": s.buttons.iter().map(shown).collect::<Vec<_>>(),
+                "page": s.page.iter().filter_map(|panel| layout.panel(panel)).collect::<Vec<_>>()}))
             .collect();
         let home = json!({
             "company": info.company,
@@ -467,6 +507,14 @@ impl Desk {
         home::charts(&found, server.language).ok_or_else(|| self.too_different())
     }
 
+    /// The companies of a list as bars.
+    async fn ranking(&self, name: &str) -> Answer {
+        let (button, arguments) = self.asked(name, None)?;
+        let server = self.server()?;
+        let found = self.client.post(&server, &path(&button), &body(&arguments, None, Some(1))).await?;
+        home::ranking(&found, server.language, self.may()).ok_or_else(|| self.too_different())
+    }
+
     /// A button with what it asks from the start.
     fn asked(&self, name: &str, company: Option<i64>) -> Result<(Button, Map<String, Value>), Failure> {
         let button = self.button(name)?;
@@ -497,8 +545,12 @@ impl Desk {
     }
 
     /// What there is to check, in a few lines. Whoever sees it here needs no notification of it.
-    async fn attention(&self) -> Answer {
-        let (found, _) = self.found(&self.server()?).await?;
+    /// `events`: only these kinds, on the page of a department.
+    async fn attention(&self, events: &Value) -> Answer {
+        let (mut found, _) = self.found(&self.server()?).await?;
+        if let Some(events) = events.as_array() {
+            found.only(&events.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+        }
         Ok(found.brief(self.language()))
     }
 
@@ -728,7 +780,9 @@ impl Desk {
         if ask.brief {
             table.shorten();
         }
-        if table.rows.is_empty() {
+        if ask.panel {
+            table.only_what_matters();
+        } else if table.rows.is_empty() {
             shown["hint"] = self.without_filter(&button, &arguments).await;
         }
         shown["table"] = json!(table);

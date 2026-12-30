@@ -21,9 +21,10 @@ from psycopg.rows import tuple_row
 from pydantic import ValidationError
 
 from .. import i18n
-from ..config.desk import Action, Entry
+from ..config.desk import Action, Entry, Panel, Section
 from ..config.errors import format_path, suggestion
 from ..config.loader import Config
+from ..config.notify import CHECKS, Desktop
 from ..config.tools import CompanyParam, DecimalParam, IntegerParam, Param, StringParam
 from ..metrics.views import COMPANIES, OPEN_INVOICES
 from .columns import WARNINGS, headings, kinds_of, with_ids
@@ -50,6 +51,7 @@ MOST = 50_000
 
 #: Whoever may use this tool may also open the page of a company.
 _FINDER = "find_company"
+_SEARCH = "search_documents"
 _TREND, _MONTHS = "spend_trend", "spend_by_whole_month"
 #: What the large panel of the start page compares, and how many months its chart has.
 WINDOW, CHART = 3, 6
@@ -95,15 +97,47 @@ class Desk:
             tool = self._registry.button(action.tool, caller.roles)
             if isinstance(tool, Tool):
                 places.setdefault(section, []).append(self._described(action, tool, caller))
+        titles = {button["name"]: button["title"] for i in places if i is not None
+                  for button in places[i]}
         return {
             "sections": [
                 {"title": section.title[caller.language],
                  "short": (section.short or section.title)[caller.language],
-                 "icon": section.icon, "buttons": places[i]}
+                 "icon": section.icon, "buttons": places[i],
+                 "page": self._page(caller, section, places[i], titles)}
                 for i, section in enumerate(desk.sections) if i in places],
             "company_page": places.get(None, []),
-            "home": self._home(caller, {button["name"] for i in places if i is not None
-                                        for button in places[i]}), **may}
+            "home": self._home(caller, titles), **may}
+
+    def _page(self, caller: Caller, section: Section, own: list[Result],
+              titles: Mapping[str, str]) -> list[Result]:
+        """The panels of a department, as far as this caller may see them. The app asks for each
+        on its own. `events`: the findings that belong here, by their kind."""
+        found: list[Result] = []
+        for part in section.page:
+            if isinstance(part, Panel):
+                if part.show in titles:
+                    docs = self._reads_documents(part.show, caller)
+                    found.append({
+                        "show": part.show, "as": "documents" if docs else part.as_,
+                        "title": part.title[caller.language] if part.title else titles[part.show],
+                        "beside": part.beside})
+            elif part == "search":
+                if _SEARCH in titles:
+                    found.append({"show": _SEARCH, "as": "search"})
+            elif events := self._events({button["name"] for button in own}):
+                found.append({"as": "findings", "events": events, "beside": True})
+        return found
+
+    def _reads_documents(self, name: str, caller: Caller) -> bool:
+        tool = self._registry.button(self._buttons[name].tool, caller.roles)
+        return isinstance(tool, Tool) and tool.reads == "docs"
+
+    def _events(self, buttons: Collection[str]) -> list[str]:
+        """What the company wants its people to be told about, if its list is one of these."""
+        wanted = (self._config.notify.desktop if self._config.notify else Desktop()).events
+        tools = {self._buttons[name].tool for name in buttons}
+        return [event for event in wanted if CHECKS[event] in tools]
 
     def lists_of(self, caller: Caller, tools: Iterable[str]) -> list[str]:
         """For each tool the button of a department that has its list, if this caller sees one.
@@ -567,6 +601,16 @@ def wrong_args(action: Action, tool: Tool[Any]) -> list[tuple[str, str]]:
         return [(format_path(error["loc"]), error["msg"].removeprefix("Value error, "))
                 for error in e.errors(include_url=False)
                 if not (error["type"] == "missing" and (tool.declared or tool.fields))]
+    return []
+
+
+def asked_first(action: Action, tool: Tool[Any]) -> list[str]:
+    """What somebody has to fill in before the list of a button is there."""
+    try:
+        tool.args.model_validate(action.args)
+    except ValidationError as e:
+        return [format_path(error["loc"]) for error in e.errors(include_url=False)
+                if error["type"] == "missing"]
     return []
 
 

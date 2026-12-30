@@ -253,6 +253,63 @@
       ],
       "type": "string"
     },
+    "Panel": {
+      "additionalProperties": false,
+      "description": "A button on the page of its department, or of another one, with what it finds.",
+      "properties": {
+        "show": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Show",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Titles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "as": {
+          "default": "table",
+          "enum": [
+            "figure",
+            "chart",
+            "ranking",
+            "table"
+          ],
+          "title": "As",
+          "type": "string"
+        },
+        "beside": {
+          "default": false,
+          "title": "Beside",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "show"
+      ],
+      "title": "Panel",
+      "type": "object"
+    },
+    "Part": {
+      "oneOf": [
+        {
+          "enum": [
+            "search",
+            "findings"
+          ],
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/Panel"
+        }
+      ]
+    },
     "Section": {
       "additionalProperties": false,
       "properties": {
@@ -280,6 +337,15 @@
             }
           ],
           "default": null
+        },
+        "page": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "maxItems": 12,
+          "title": "Page",
+          "type": "array"
         },
         "actions": {
           "items": {

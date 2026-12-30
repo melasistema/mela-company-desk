@@ -83,11 +83,35 @@ def _fits(titles: dict[str, str]) -> dict[str, str]:
     return titles
 
 
+class Panel(Model):
+    """A button on the page of its department, or of another one, with what it finds."""
+
+    #: The name of a button of the sections.
+    show: Name
+    #: Where that of the button does not fit, such as "Next to pay".
+    title: Titles | None = None
+    #: figure: the total of the list, which a click opens. chart: the months, as bars. ranking: the
+    #: companies, as bars. table: the first rows.
+    as_: Literal["figure", "chart", "ranking", "table"] = Field("table", alias="as")
+    #: In the narrow column of a wide window, above the actions.
+    beside: bool = False
+
+
+#: `search`: the large field for the documents. `findings`: what the checks found, of those whose
+#: list is a button of this department.
+type Part = Annotated[
+    Annotated[Literal["search", "findings"], Tag("<name>")] | Annotated[Panel, Tag("<action>")],
+    Discriminator(_short),
+]
+
+
 class Section(Model):
     title: Titles
     #: For the narrow bar at the side of the desktop app. Without it, the title.
     short: Annotated[Titles, AfterValidator(_fits)] | None = None
     icon: Icon | None = None
+    #: What its page in the desktop app shows besides the actions. Without it, only those.
+    page: Annotated[list[Part], Field(max_length=12)] = []
     actions: Annotated[list[Button], Field(min_length=1)]
 
 

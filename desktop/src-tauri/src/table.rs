@@ -11,6 +11,8 @@ pub struct Table {
     pub rows: Vec<Row>,
     /// "5 rows", of the whole list.
     pub count: String,
+    /// The same, "5".
+    pub total: String,
     pub totals: Vec<home::Total>,
     pub notes: Vec<String>,
     pub page: u64,
@@ -107,6 +109,7 @@ pub fn table(found: &Value, language: &Language, about_one: bool) -> Option<Tabl
     Some(Table {
         rows, totals, page, pages, cut: false,
         count: language.count(found["count"].as_u64()?, "row"),
+        total: language.number(&found["count"].as_u64()?.to_string()),
         notes: found["notes"].as_array().into_iter().flatten().map(text).collect(),
         place: (pages > 1).then(|| language.with("desk.page", &[
             ("page", &language.number(&page.to_string())),
@@ -179,6 +182,21 @@ impl Table {
         self.columns = keep.iter().filter_map(|(_, i)| columns[*i].take()).collect();
         for row in &mut self.rows {
             row.cells = keep.iter().map(|(_, i)| std::mem::take(&mut row.cells[*i])).collect();
+        }
+    }
+}
+
+impl Table {
+    /// On the page of a department: whom it is about, how much and until when. The whole list has
+    /// the rest, and one that has no such columns stays as it is.
+    pub fn only_what_matters(&mut self) {
+        let keep: Vec<bool> = self.columns.iter().map(|c| c.place != Place::Rest).collect();
+        self.cut = keep.contains(&false);
+        let mut at = keep.iter();
+        self.columns.retain(|_| *at.next().unwrap_or(&true));
+        for row in &mut self.rows {
+            let mut at = keep.iter();
+            row.cells.retain(|_| *at.next().unwrap_or(&true));
         }
     }
 }
@@ -312,6 +330,17 @@ mod tests {
         assert_eq!(found.rows.iter().map(|r| (&*r.cells[3], r.late, r.paid)).collect::<Vec<_>>(), [
             ("44 days late", true, false), ("due in 4 days", false, false), ("Unpaid", false, false),
             ("Paid", false, true), ("Credit note", false, false)]);
+    }
+
+    #[test]
+    fn on_the_page_of_a_department_only_what_matters() {
+        let mut found = table(&list(), language("en"), false).unwrap();
+        found.only_what_matters();
+        assert_eq!(found.columns.iter().map(|c| &*c.name).collect::<Vec<_>>(),
+                   ["company", "due_date", "days_overdue", "outstanding"]);
+        assert_eq!(found.rows[0].cells, ["<b>Demo</b> S.r.l.", "2026-10-17", "73 days", "-7,944.64"]);
+        // Who it is about, and how many there are of them, does not change.
+        assert_eq!((found.rows[0].company, found.cut, &*found.count), (Some(7), true, "1,201 rows"));
     }
 
     #[test]

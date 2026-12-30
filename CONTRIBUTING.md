@@ -375,6 +375,34 @@ home:
 
 All of it is optional. Whoever may not use a tool does not see its figure.
 
+`page` is what the page of a department shows in the desktop app, besides its actions:
+
+```yaml
+sections:
+  - title: { en: Purchasing, it: Acquisti }
+    page:
+      - { show: spend_by_supplier, as: figure, title: { en: "Spend, 12 months", it: "Spesa, 12 mesi" } }
+      - { show: spend_by_whole_month, as: chart }
+      - { show: top_suppliers, as: ranking, beside: true }
+      - { show: open_purchase_orders }
+      - findings
+    actions: [ … ]
+```
+
+- `show` names a button of any department, which the panel opens. It cannot be one that asks for
+  something first.
+- `as` is `figure`, the total of a tool with `totals`; `chart`, for `spend_by_whole_month` and
+  `revenue_by_whole_month`; `ranking`, companies as bars, for `top_suppliers`, `top_customers` or a
+  tool with `totals` that returns `company`, the largest first; or `table`, the default, with the
+  first five rows.
+- `title` replaces that of the button. `beside: true` puts the panel in the narrow column, where the
+  window is wide enough for two.
+- `search` is the search in the documents. `findings` is what the checks found, as far as its list
+  is a button of this department.
+
+There can be 12. Whoever may not use a tool does not see its panel, and without `page` a department
+shows its actions alone.
+
 `examples` are the questions that the assistant suggests before the first one:
 
 ```yaml

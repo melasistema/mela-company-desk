@@ -24,10 +24,20 @@ examples:
     icon: invoice
     tool: overdue_receivables
 
+# `page` is what the page of a department shows besides its actions. `show` names a button of any
+# department, which the heading of the panel opens. `as` is figure (the total), chart (the months),
+# ranking (companies as bars) or table, the default. `beside: true` puts it in the narrow column.
+# `search` is the search in the documents, and `findings` what the checks found.
 sections:
   - title: { en: Administration, it: Amministrazione }
     short: { en: Admin, it: Ammin. }
     icon: invoice
+    page:
+      - { show: unpaid_customer_invoices, as: figure, title: { en: Overdue from customers, it: Scaduto dai clienti } }
+      - { show: supplier_invoices_to_pay, as: figure, title: { en: To pay within 30 days, it: Da pagare entro 30 giorni } }
+      - findings
+      - { show: unpaid_customer_invoices, title: { en: Most overdue invoices, it: Fatture più in ritardo } }
+      - { show: supplier_invoices_to_pay, title: { en: Next to pay, it: Prossimi pagamenti } }
     actions:
       - unpaid_customer_invoices
       - supplier_invoices_to_pay
@@ -36,20 +46,39 @@ sections:
       - { tool: company_checks, title: { en: Companies to check, it: Aziende da controllare } }
   - title: { en: Purchasing, it: Acquisti }
     icon: cart
+    page:
+      - { show: spend_by_supplier, as: figure, title: { en: "Spend, 12 months", it: "Spesa, 12 mesi" } }
+      - { show: open_purchase_orders, as: figure }
+      - { show: spend_by_whole_month, as: chart, title: { en: "Spend by month, net", it: "Spesa per mese, netto" } }
+      - { show: top_suppliers, as: ranking, title: { en: Top suppliers, it: Fornitori principali }, beside: true }
+      - { show: open_purchase_orders }
     actions:
       - { tool: open_orders, name: open_purchase_orders, title: { en: Open purchase orders, it: Ordini di acquisto aperti }, args: { direction: purchase } }
       - spend_by_supplier
       - { tool: top_suppliers, title: { en: "Top suppliers, 12 months", it: "Fornitori principali, 12 mesi" }, args: { months_back: 12, limit: 20 } }
+      - { tool: spend_by_whole_month, title: { en: Spend by month, it: Spesa per mese }, args: { months_back: 12 } }
   - title: { en: Sales, it: Vendite }
     icon: sales
+    page:
+      - { show: open_sales_orders, as: figure }
+      - { show: unpaid_customer_invoices, as: figure, title: { en: Overdue from customers, it: Scaduto dai clienti } }
+      - { show: revenue_by_whole_month, as: chart, title: { en: "Revenue by month, net", it: "Fatturato per mese, netto" } }
+      - { show: top_customers, as: ranking, title: { en: Top customers, it: Clienti principali }, beside: true }
+      - { show: open_sales_orders }
+      - { show: crm_only_customers, beside: true }
     actions:
       - all_customers
       - crm_only_customers
       - { tool: open_orders, name: open_sales_orders, title: { en: Open sales orders, it: Ordini di vendita aperti }, args: { direction: sales } }
       - { tool: top_customers, title: { en: "Top customers, 12 months", it: "Clienti principali, 12 mesi" }, args: { months_back: 12, limit: 20 } }
-      - revenue_by_month
+      - { tool: revenue_by_whole_month, title: { en: Revenue by month, it: Fatturato per mese }, args: { months_back: 12 } }
   - title: { en: Documents, it: Documenti }
     icon: file
+    page:
+      - search
+      - { show: knowledge_review }
+      - { show: templates, beside: true }
+      - { show: all_documents }
     actions:
       - { tool: search_documents, title: { en: Search the documents, it: Cerca nei documenti } }
       - { tool: list_documents, name: templates, title: { en: Templates, it: Modelli }, args: { type: template } }

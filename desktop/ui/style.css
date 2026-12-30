@@ -326,6 +326,39 @@ button.key:hover { border-color: var(--line-control); }
 .only-phone { display: none; }
 .whole { white-space: nowrap; }
 
+/* The page of a department. */
+.department h2 .link { font: inherit; color: inherit; }
+.department h2 .link:hover { color: var(--text-accent); text-decoration: none; }
+.department h2 .link .icon { color: var(--text-soft); }
+.stack > .department:not(:first-child) { margin-top: 8px; }
+.stack > .department .tiles { gap: 8px; }
+.alone .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px 16px; }
+.top > .link { flex: none; }
+.aside { margin-bottom: 12px; }
+.nil { display: flex; align-items: center; gap: 8px; }
+.nil .icon { color: var(--good-text); }
+.panel > .small + .ranks, .panel > .small + .chart { margin-top: 12px; }
+.seek { margin-bottom: 16px; }
+.seek .box {
+  display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 16px; background: var(--bg-panel);
+  border: 1px solid var(--line-control); border-radius: 14px;
+}
+.seek .box:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.seek .box > .icon { color: var(--text-soft); }
+.seek input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; outline: none; font: var(--reading); }
+.seek p { margin-top: 8px; }
+.files { list-style: none; margin: 0 -16px -16px; }
+.files li { border-top: 1px solid var(--line-soft); }
+.file { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 16px; text-align: left; }
+button.file { border: 0; background: none; }
+p.file { padding-right: 44px; }    /* where the others have an arrow */
+button.file:hover { background: var(--bg-hover); }
+button.file:focus-visible { outline-offset: -2px; border-radius: 13px; }
+.file > .icon { color: var(--text-soft); }
+button.file > .icon:first-child, button.file b { color: var(--text-accent); }
+.file > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.file .what > * { display: block; }
+
 /* A list. */
 .filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
 .filters > p { margin-left: auto; }
@@ -724,6 +757,11 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .sorting select { flex: 1; min-width: 0; color: var(--text-main); font-weight: 400; }
   .cards { display: block; }
   .cards + .scroll { display: none; }
+  .seek input { min-height: 48px; }
+  .file { flex-wrap: wrap; gap: 0 12px; }
+  .file .what { flex-basis: calc(100% - 60px); flex-grow: 0; }
+  .file .state { order: 1; flex: 1 1 100%; padding-left: 28px; }
+  .department h2 .link { min-height: 40px; }
   /* Twelve names do not fit: the last month is always one of those shown. */
   .months:has(:nth-child(9)) > :nth-last-child(even) { visibility: hidden; }
   .facts > div { grid-template-columns: 88px minmax(0, 1fr); }

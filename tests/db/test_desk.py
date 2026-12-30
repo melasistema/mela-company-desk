@@ -10,6 +10,7 @@ import pytest
 from conftest import ALL, ids, sql
 
 from mela_company_desk.config.desk import Desk as Buttons
+from mela_company_desk.config.notify import Notify
 from mela_company_desk.config.roles import Roles
 from mela_company_desk.config.tools import DeclaredTool
 from mela_company_desk.db.migrate import migrate
@@ -140,7 +141,8 @@ def test_how_late_a_list_is(own, config, button, direction, args):
 
 
 def test_a_list_without_such_columns_says_no_more(demo, config, push):
-    assert set(push("spend_by_month")["totals"][0]) == {
+    months = own_button(config, f"SELECT invoice_date, currency, net FROM {VIEW}", totals=["net"])
+    assert set(pusher(demo, months)("mine")["totals"][0]) == {
         "currency", "count", "amount", "sums"}
     assert set(push("open_sales_orders")["totals"][0]) == {
         "currency", "count", "amount", "sums", "companies"}
@@ -491,6 +493,66 @@ def test_buttons_per_role(demo, config):
         "companies": False, "documents": False, "assistant": False, "examples": []}
     changed = dataclasses.replace(config, roles=Roles(tools={"staff": ["open_orders"]}))
     assert "there is no button" in pusher(demo, changed, staff)("all_suppliers", ok=False)
+
+
+def test_the_page_of_a_department(demo, config):
+    def pages(config, caller):
+        layout = Desk(config, Registry(config, demo)).layout(caller)
+        return {s["title"]: s["page"] for s in layout["sections"]}
+
+    def short(page):
+        return [(part.get("show"), part["as"]) for part in page]
+
+    every = pages(config, ALL)
+    assert short(every["Administration"]) == [
+        ("unpaid_customer_invoices", "figure"), ("supplier_invoices_to_pay", "figure"),
+        (None, "findings"), ("unpaid_customer_invoices", "table"),
+        ("supplier_invoices_to_pay", "table")]
+    # Only the findings whose list is a button of this department.
+    assert every["Administration"][2]["events"] == ["duplicate_invoice", "shared_iban"]
+    assert every["Administration"][4]["title"] == "Next to pay"
+    # Without a title it has that of the button.
+    assert every["Purchasing"][1] == {"show": "open_purchase_orders", "as": "figure",
+                                      "title": "Open purchase orders", "beside": False}
+    assert short(every["Documents"]) == [
+        ("search_documents", "search"), ("knowledge_review", "documents"),
+        ("templates", "documents"), ("all_documents", "documents")]
+
+    # A panel of a button that somebody may not use is not there.
+    staff = {title: short(page) for title, page in pages(
+        config, Caller("k", frozenset({"staff"}))).items()}
+    assert staff == {
+        "Administration": [],
+        "Purchasing": [("open_purchase_orders", "figure"), ("open_purchase_orders", "table")],
+        "Sales": [("open_sales_orders", "figure"), ("open_sales_orders", "table")],
+        "Documents": [("search_documents", "search"), ("templates", "documents"),
+                      ("all_documents", "documents")]}
+
+    quiet = dataclasses.replace(config, notify=Notify.model_validate({"desktop": {"events": []}}))
+    assert (None, "findings") not in short(pages(quiet, ALL)["Administration"])
+    # A desk.yaml from before has none.
+    plain = [section.model_copy(update={"page": []}) for section in config.desk.sections]
+    older = dataclasses.replace(config, desk=config.desk.model_copy(update={"sections": plain}))
+    assert not any(pages(older, ALL).values())
+
+
+def test_each_panel_of_a_department_has_its_list(demo, config, push):
+    for section in push.desk.layout(ALL)["sections"]:
+        for part in section["page"]:
+            if part["as"] in ("search", "findings"):
+                continue
+            outcome = push.desk.run(ALL, part["show"], {}, summary=part["as"] == "figure")
+            assert outcome.ok, part
+            found = json.loads(outcome.content)
+            if part["as"] == "figure":
+                assert found["totals"] == push(part["show"])["totals"] != []
+            if part["as"] == "chart":
+                assert [row["month"] for row in found["rows"]
+                        if row["currency"] == "EUR"] == sorted(
+                            {row["month"] for row in found["rows"]})
+            if part["as"] == "ranking":
+                nets = [Decimal(r["net"]) for r in found["rows"] if r["currency"] == "EUR"]
+                assert nets == sorted(nets, reverse=True) and len(nets) >= 5
 
 
 def test_a_button_is_not_offered_to_a_model(demo, config):

@@ -100,7 +100,10 @@ pub fn figure(found: &Value, language: &Language) -> Option<Value> {
     let late: u64 = all.iter().flat_map(|total| total["by_age"].as_array().into_iter().flatten())
         .filter(|age| age["from"].is_u64()).filter_map(|age| age["count"].as_u64()).sum();
     let oldest = all.iter().filter_map(|total| total["oldest"].as_i64()).max().unwrap_or(0);
-    let rows = language.count(count, noun(found));
+    let noun = noun(found);
+    // A list with one row for each company says it in the word for them, in the first currency.
+    let companies = all.first().and_then(|total| total["companies"].as_u64()).filter(|_| noun == "row" && count > 0);
+    let rows = companies.map_or_else(|| language.count(count, noun), |n| language.count(n, "company"));
     // How long until the first one is due, or since when it was.
     let first = all.iter().filter_map(|total| total["oldest"].as_i64()).max();
     let line = if let Some(line) = against_before(found, all, language) {
@@ -170,11 +173,37 @@ pub fn charts(found: &Value, language: &Language) -> Option<Value> {
     }
     let charts: Vec<Value> = currencies.iter().map(|currency| {
         let months: Vec<&Value> = rows.iter().filter(|row| row["currency"] == *currency).collect();
-        json!({"chart": chart(&months, currency, language), "about": language.with("app.months_shown", &[
+        json!({"chart": chart(&months, currency, language), "currency": currency, "about": language.with("app.months_shown", &[
             ("months", &language.number(&months.len().to_string())), ("currency", currency)])})
     }).filter(|one| !one["chart"].is_null()).collect();
     Some(json!({"charts": charts, "notes": notes(found)}))
 }
+
+/// The companies of a list as bars, in the order of the list, and in one currency: that of the first
+/// row, which is the one of the company if there is anything in it. None: not such a list.
+pub fn ranking(found: &Value, language: &Language, may: May) -> Option<Value> {
+    let rows = found["rows"].as_array()?;
+    let own = rows.first().map(|row| text(&row["currency"])).unwrap_or_default();
+    let by = [&found["arguments"]["rank_by"], &found["totals"][0]["amount"], &json!("net")].into_iter()
+        .filter_map(Value::as_str).find(|name| rows.first().is_none_or(|row| !row[*name].is_null()))?.to_string();
+    let all: Vec<&Value> = rows.iter().filter(|row| text(&row["currency"]) == own).collect();
+    let largest = all.iter().map(|row| figure_of(&row[&*by])).fold(0.0, f64::max);
+    let title = found["columns"].as_array()?.iter().find(|c| c["name"] == *by)
+        .and_then(|c| c["title"].as_str()).map_or_else(|| language.column(&by), String::from).to_lowercase();
+    let months = found["arguments"]["months_back"].as_u64()
+        .map(|n| language.with("app.ranked_over", &[("months", &language.number(&n.to_string()))]));
+    let about: Vec<String> = months.into_iter().chain([title, own]).filter(|said| !said.is_empty()).collect();
+    Some(json!({
+        "about": about.join(", "), "count": language.number(&found["count"].as_u64()?.to_string()),
+        "notes": notes(found),
+        "rows": all.iter().take(TOP).map(|row| json!({
+            "title": text(&row["company"]), "value": language.number(&text(&row[&*by])),
+            "company": row["company_id"].as_i64().filter(|_| may.companies),
+            "share": share(figure_of(&row[&*by]), largest)})).collect::<Vec<_>>()}))
+}
+
+/// Companies in a ranking.
+const TOP: usize = 5;
 
 /// Another currency is said, and never added.
 fn other(value: &str, currency: &str, language: &Language) -> String {
@@ -358,6 +387,38 @@ mod tests {
         some["totals"] = json!([{"currency": "EUR", "count": 6, "amount": "outstanding", "oldest": -12,
             "sums": {"outstanding": "40000.00"}, "by_age": [{"from": null, "to": 0, "count": 6, "sum": "40000.00"}]}]);
         assert_eq!(figure(&some, language("en")).unwrap()["line"], "6 invoices, the first due in 12 days");
+    }
+
+    #[test]
+    fn a_list_of_companies_says_how_many() {
+        let found = json!({"title": "Spend", "count": 13, "arguments": {"months_back": 12},
+            "columns": [{"name": "company"}, {"name": "invoices"}, {"name": "net"}], "totals": [
+                {"currency": "EUR", "count": 12, "companies": 12, "amount": "net", "sums": {"net": "900.00"}},
+                {"currency": "USD", "count": 1, "companies": 1, "amount": "net", "sums": {"net": "5.00"}}]});
+        let shown = figure(&found, language("en")).unwrap();
+        assert_eq!((&shown["line"], &shown["others"]), (&json!("12 companies"), &json!(["and 5.00 USD"])));
+    }
+
+    #[test]
+    fn a_ranking_is_in_one_currency() {
+        let row = |id: u64, currency: &str, net: &str| json!({
+            "company_id": id, "company": format!("Test {id}"), "currency": currency, "net": net});
+        let found = json!({"count": 7, "arguments": {"months_back": 12, "rank_by": "net"}, "totals": [], "notes": ["Mind."],
+            "columns": [{"name": "company", "title": "Company"}, {"name": "net", "title": "Net"}],
+            "rows": [row(1, "EUR", "8000.00"), row(2, "EUR", "2000.00"), row(3, "USD", "9000.00"), row(4, "EUR", "5.00"),
+                     row(5, "EUR", "4.00"), row(6, "EUR", "-3.00"), row(7, "EUR", "-4.00")]});
+        let may = May { companies: true, documents: false };
+        let shown = ranking(&found, language("en"), may).unwrap();
+        assert_eq!((&shown["about"], &shown["count"], &shown["notes"]), (&json!("12 months, net, EUR"), &json!("7"), &json!(["Mind."])));
+        let rows = shown["rows"].as_array().unwrap();
+        assert_eq!(rows.iter().map(|r| (r["title"].as_str().unwrap(), r["share"].as_f64().unwrap())).collect::<Vec<_>>(), [
+            ("Test 1", 100.0), ("Test 2", 25.0), ("Test 4", 0.0625), ("Test 5", 0.05), ("Test 6", 0.0)]);
+        assert_eq!((&rows[0]["value"], &rows[0]["company"]), (&json!("8,000.00"), &json!(1)));
+        let nobody = May { companies: false, documents: false };
+        assert!(ranking(&found, language("en"), nobody).unwrap()["rows"][0]["company"].is_null());
+        let empty = json!({"count": 0, "arguments": {}, "columns": [], "rows": [], "totals": []});
+        assert_eq!(ranking(&empty, language("en"), may).unwrap()["rows"], json!([]));
+        assert!(ranking(&json!({}), language("en"), may).is_none());
     }
 
     fn spend() -> Value {

@@ -34,7 +34,7 @@ function el(tag, given = {}, ...children) {
 
 // -- from one screen to another -------------------------------------------------
 
-const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, actions: drawActions, list: drawList,
+const screens = { connect: drawConnect, settings: drawConnect, home: drawHome, actions: drawActions, department: drawDepartment, list: drawList,
                   company: drawCompany, document: drawDocument, assistant: drawAssistant, alerts: drawAlerts,
                   briefing: drawBriefing };
 
@@ -135,7 +135,7 @@ const note = (text, warns, name) => el("div", { class: warns ? "note warning" : 
 /** What is marked as the current place. A list belongs to the department of its button. */
 function placeOf({ screen, section, name }) {
   if (screen === "list") section = home.sections.findIndex((one) => one.buttons.some((b) => b.name === name));
-  else if (screen !== "actions") return screen;
+  else if (screen !== "department") return screen;
   return section >= 0 ? `section ${section}` : "actions";
 }
 
@@ -154,7 +154,7 @@ function drawWays(now) {
   const settings = () => place("settings", "settings", t("app.settings"));
   $("rail").replaceChildren(el("div", { class: "mark", "aria-hidden": "true" }, "CD"), start(),
     ...(home?.sections ?? []).map((one, i) => place(`section ${i}`, one.icon, one.short,
-      () => open("actions", { section: i }))),
+      () => { if (now.screen !== "department" || now.section !== i) open("department", { section: i }); })),
     el("span", { class: "space" }),
     ...(home?.alerts ? [place("alerts", "warn", t("app.to_check"), null, true)] : []),
     ...(home?.briefing ? [place("briefing", "news", t("app.briefing"))] : []), settings());
@@ -429,8 +429,8 @@ async function drawHome(now) {
 }
 
 /** One panel of the start page, or of the page of a company. Each asks for itself, so that a slow one holds up no other. What was
-    there the last time stays until the new answer has come. */
-function part(now, tag, look, command, given, draw) {
+    there the last time stays until the new answer has come. `called`: what to name it if it fails. */
+function part(now, tag, look, command, given, draw, called) {
   const node = el(tag, { class: look || null }, loading());
   const key = JSON.stringify([command, given]);
   const known = (home.shown ??= {})[key];
@@ -440,13 +440,14 @@ function part(now, tag, look, command, given, draw) {
     if (!answer) return;
     if (answer.found) {
       home.shown[key] = answer.found;
+      node.className = look;
       node.replaceChildren(...draw(answer.found));
       if (command === "attention") refreshCount();
     } else if (answer.failure.code === "missing") node.remove();
     else {
       delete home.shown[key];
       node.classList.add("panel");
-      node.replaceChildren(failed(answer.failure, load));
+      node.replaceChildren(...(called ? [el("h2", {}, called)] : []), failed(answer.failure, load));
     }
     settle(now);
   };
@@ -480,11 +481,14 @@ function drawLead(found) {
     el("div", { class: "halves" },
       found.chart ? el("div", {}, el("h3", { class: "label" }, found.chart.title), drawChart(found.chart)) : null,
       found.suppliers.length ? el("div", {}, el("h3", { class: "label" }, found.suppliers_title),
-        el("ul", { class: "ranks" }, found.suppliers.map((one) => el("li", {}, el("div", {},
-          one.company === null ? el("span", {}, one.title)
-            : el("button", { class: "link", onclick: () => open("company", { id: one.company }) }, one.title),
-          el("b", {}, one.value)), bar(one.share))))) : null)];
+        drawRanks(found.suppliers)) : null)];
 }
+
+/** Companies as bars, and the way to each. */
+const drawRanks = (rows) => el("ul", { class: "ranks" }, rows.map((one) => el("li", {}, el("div", {},
+  one.company === null ? el("span", {}, one.title)
+    : el("button", { class: "link", onclick: () => open("company", { id: one.company }) }, one.title),
+  el("b", {}, one.value)), bar(one.share))));
 
 /** Bars from zero. Places are in percent, so it fits any width without being drawn again. */
 function drawChart({ ticks, bars }) {
@@ -515,17 +519,21 @@ function drawChart({ ticks, bars }) {
     el("div", { class: "months", "aria-hidden": "true" }, bars.map((one) => el("span", {}, one.title))));
 }
 
+/** One line of what waits, and the way there. */
+const waitingLine = (drawn, look, name, about, to) => el("li", {}, el("button", { onclick: () => open(to) },
+  el("span", { class: `kind ${look}` }, icon(drawn)),
+  el("span", { class: "grow" }, el("b", {}, name), el("span", { class: "soft" }, about)), icon("right")));
+
+const waitingLines = (found) => found.lines.map((one) => {
+  const [drawn, look] = KINDS[one.event] ?? ["warn", "warning"];
+  return waitingLine(drawn, one.failed ? "warning" : look, one.title, one.about, "alerts");
+});
+
 /** What waits for somebody, and the latest briefing. */
 function drawAttention(found) {
-  const line = (drawn, look, name, about, to) => el("li", {}, el("button", { onclick: () => open(to) },
-    el("span", { class: `kind ${look}` }, icon(drawn)),
-    el("span", { class: "grow" }, el("b", {}, name), el("span", { class: "soft" }, about)), icon("right")));
-  const lines = found.lines.map((one) => {
-    const [drawn, look] = KINDS[one.event] ?? ["warn", "warning"];
-    return line(drawn, one.failed ? "warning" : look, one.title, one.about, "alerts");
-  });
+  const lines = waitingLines(found);
   if (home.briefing) {
-    lines.push(line("news", "", home.briefing_of ?? t("app.briefing"), t("app.briefing_ready"), "briefing"));
+    lines.push(waitingLine("news", "", home.briefing_of ?? t("app.briefing"), t("app.briefing_ready"), "briefing"));
   }
   return [el("div", { class: "top" }, el("h2", {}, t("app.attention")),
     found.count ? el("button", { class: "link", onclick: () => open("alerts") }, found.all) : null),
@@ -534,20 +542,134 @@ function drawAttention(found) {
     el("ul", { class: "waits" }, lines)].filter(Boolean);
 }
 
+/** The name of a department leads to its page, if that has more than these actions. */
 const departments = () => home.sections.length
-  ? el("div", { class: "departments" }, home.sections.map((one) => el("section", { class: "department" },
-    el("div", { class: "top" }, icon(one.icon), el("h2", { tabindex: "-1" }, one.title)),
+  ? el("div", { class: "departments" }, home.sections.map((one, i) => el("section", { class: "department" },
+    el("div", { class: "top" }, icon(one.icon), el("h2", {}, one.page.length
+      ? el("button", { class: "link", onclick: () => open("department", { section: i }) }, one.title, " ", icon("right"))
+      : one.title)),
     el("div", { class: "tiles" }, one.buttons.map(tile)))))
   : el("p", {}, t("app.no_buttons"));
 
-/** `now.section`: the department that somebody chose at the side. */
 function drawActions(now) {
   const heading = title(t("app.actions"));
   $("main").replaceChildren(head(heading), departments());
-  const chosen = document.querySelectorAll(".department")[now.section];
-  (chosen?.querySelector("h2") ?? heading).focus({ preventScroll: true });
-  if (now.scroll) settle(now);
-  else chosen?.querySelector(".top").scrollIntoView();
+  heading.focus({ preventScroll: true });
+  settle(now);
+}
+
+// -- the page of a department ---------------------------------------------------
+
+const roomy = window.matchMedia("(min-width: 1024px)");
+
+/** Its figures, then what waits and its lists, then its actions. In two columns where there is room. */
+function drawDepartment(now) {
+  const section = home.sections[now.section];
+  // The language or the roles may have changed since.
+  if (!section) {
+    open("home");
+    return;
+  }
+  const heading = title(section.title);
+  const of = (look) => section.page.filter((one) => one.look === look);
+  const figures = of("figure").map((one) =>
+    part(now, "div", "", "figure", { name: one.name }, (found) => drawFigure(one, found), one.title));
+  const search = of("search").length ? drawSeek(now) : null;
+  const panels = section.page.filter((one) => !["figure", "search"].includes(one.look))
+    .map((one) => ({ beside: one.beside, first: one.look === "findings", node: drawPanel(now, one) }));
+  const actions = section.buttons.filter((one) => !search || one.name !== home.search);
+  const acts = actions.length ? el("section", { class: "department" },
+    el("div", { class: "top" }, el("h2", {}, t("app.actions"))), el("div", { class: "tiles" }, actions.map(tile))) : null;
+  now.drawn = true;
+
+  const body = el("div", { class: "departed" });
+  const top = figures.length ? el("div", { class: "figures" }, figures) : null;
+  const nodes = (some) => some.map((one) => one.node);
+  // The nodes move, so the keyboard goes through them in the order in which they are seen.
+  const place = () => {
+    const left = [top, ...nodes(panels.filter((one) => !one.beside))].filter(Boolean);
+    const right = [...nodes(panels.filter((one) => one.beside)), acts].filter(Boolean);
+    const two = roomy.matches && left.length > 0 && right.length > 0;
+    body.className = two ? "sides" : left.length + right.length > 1 ? "stack" : "alone";
+    body.replaceChildren(...(two ? [left, right].map((some) => el("div", { class: "stack" }, some))
+      : [top, ...nodes(panels.filter((one) => one.first)), ...nodes(panels.filter((one) => !one.first)), acts].filter(Boolean)));
+  };
+  place();
+  const moved = () => { if (trail.at(-1) === now && body.isConnected) place(); else roomy.removeEventListener("change", moved); };
+  roomy.addEventListener("change", moved);
+  $("main").replaceChildren(...[head(heading, { back: "phone" }), search, body].filter(Boolean));
+  heading.focus({ preventScroll: true });
+  settle(now);
+}
+
+function drawPanel(now, one) {
+  const made = (look, command, given, draw) => part(now, "section", look, command, given, draw, one.title ?? t("app.to_check"));
+  switch (one.look) {
+    case "findings": return made("panel", "attention", { events: one.events }, drawToCheck);
+    case "chart": return made("panel", "chart", { name: one.name }, (found) => drawTrend(one, found));
+    case "ranking": return made("panel", "ranking", { name: one.name }, (found) => drawRanking(one, found));
+    case "documents": return made("panel about", "list", { name: one.name }, ({ table }) => drawFiles(one, table));
+    default: return made("panel about", "list", { name: one.name, panel: true }, ({ table }) => table.rows.length
+      ? [headed(one, table.total), ...table.notes.map((text) => el("p", { class: "soft small aside" }, text)),
+        ...drawRows({ ...table, notes: [] }, { most: FEW })] : [headed(one), ...nothing(table.notes)]);
+  }
+}
+
+/** The name of a panel, and the way to its whole list. `count`: how many are in it. */
+const headed = (one, count) => el("div", { class: "top" }, el("h2", {}, one.title), count === undefined ? null
+  : wholeList(one.title, count === null ? t("app.show_all") : t("app.show", { count }), () => open("list", { name: one.name })));
+const wholeList = (name, text, to) => el("button", { class: "link", "aria-label": `${name}: ${text}`, onclick: to },
+  text, " ", icon("right"));
+
+/** An empty list. With a note it is not known that there is nothing, and only that is said. */
+const nothing = (notes) => notes.length ? notes.map((text) => note(text))
+  : [el("p", { class: "soft nil" }, icon("check"), t("app.none_now"))];
+
+const drawToCheck = (found) => [el("div", { class: "top" }, el("h2", {}, t("app.to_check")),
+  wholeList(t("app.to_check"), t("app.show_all"), () => open("alerts"))),
+  found.lines.length ? el("ul", { class: "waits" }, waitingLines(found)) : nothing([])[0]];
+
+/** The months in one currency, which the heading names. Those in another one are in the list. */
+function drawTrend(one, { charts: [own], notes }) {
+  if (!own) return [headed(one), ...nothing(notes)];
+  return [headed({ ...one, title: `${one.title}, ${own.currency}` }, null),
+    ...notes.map((text) => el("p", { class: "soft small" }, text)), drawChart(own.chart)];
+}
+
+const drawRanking = (one, found) => found.rows.length ? [headed(one, found.count),
+  el("p", { class: "soft small" }, found.about), ...found.notes.map((text) => el("p", { class: "soft small" }, text)),
+  drawRanks(found.rows)] : [headed(one), ...nothing(found.notes)];
+
+/** Documents: what each is, and beside it what there is to do or how it stands. */
+function drawFiles(one, table) {
+  if (!table.rows.length) return [headed(one), ...nothing(table.notes)];
+  const named = ({ cells }, name) => cells[table.columns.findIndex((column) => column.name === name)] || null;
+  const review = table.columns.some((column) => column.name === "to_do");
+  const version = table.columns.find((column) => column.name === "version")?.title;
+  return [headed(one, table.total), ...table.notes.map((text) => el("p", { class: "soft small aside" }, text)),
+    el("ul", { class: "files" }, table.rows.slice(0, FEW).map((row) => {
+      const about = review ? [named(row, "folder"), named(row, "owner")]
+        : one.beside ? [named(row, "version") && `${version} ${named(row, "version")}`, named(row, "owner")]
+          : [named(row, "type"), named(row, "folder")];
+      const said = review ? named(row, "to_do") : one.beside ? null : named(row, "state");
+      const inside = [icon("file"), el("span", { class: "what" }, el("b", {}, named(row, "title")),
+        el("span", { class: "soft small" }, about.filter(Boolean).join(", "))), said ? el("span", { class: "state" }, said) : null];
+      return el("li", {}, row.document === null ? el("p", { class: "file" }, inside)
+        : el("button", { class: "file", onclick: () => open("document", { id: row.document }) }, inside, icon("right")));
+    }))];
+}
+
+/** The search in the documents, in large. */
+function drawSeek(now) {
+  const field = el("input", { type: "search", id: "seek", placeholder: t("app.look_for"), "aria-label": t("app.look_for"),
+    "aria-describedby": "seek-hint", maxlength: 500, autocomplete: "off", value: now.typed ?? "", oninput: () => { now.typed = field.value; } });
+  return el("form", { class: "seek", role: "search", onsubmit: (event) => {
+    event.preventDefault();
+    const query = field.value.trim();
+    if (query) open("list", { name: home.search, arguments: { query } });
+    else field.focus();
+  } }, el("div", { class: "box" }, icon("search", 20), field, el("button", { class: "plain" }, t("app.search_now"))),
+    el("p", { class: "soft small", id: "seek-hint" }, t("app.look_for_hint")));
 }
 
 const tile = (button) => el("div", { class: "tile" },

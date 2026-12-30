@@ -108,7 +108,11 @@ fn answers() -> Vec<(&'static str, u16, Value)> {
                 {"name": "above", "type": "decimal", "title": "Above", "required": false},
                 {"name": "late", "type": "boolean", "title": "Late", "required": false,
                  "default": true}]},
-            {"name": "attivita", "title": "Attività", "params": []}]},
+            {"name": "attivita", "title": "Attività", "params": []}],
+            "page": [{"show": "to_pay", "as": "figure", "title": "Entro 30 giorni", "beside": false},
+                     {"as": "findings", "events": ["shared_iban"], "beside": true}, {"show": "to_pay", "as": "table"},
+                     {"show": "search_documents", "as": "search"}, {"show": "to_pay", "as": "of a newer server"},
+                     {"show": "gone", "as": "table"}]},
             {"title": "Documenti", "buttons": [{"name": "search_documents", "title": "Cerca", "params": [
                 {"name": "query", "type": "string", "title": "Cosa", "required": true, "max_length": 500},
                 {"name": "type", "type": "string", "title": "Tipo", "required": false,
@@ -215,6 +219,31 @@ async fn the_first_start() {
     assert_eq!(home["sections"][0]["buttons"][0], json!({"name": "to_pay", "title": "Da pagare"}));
     assert!(fake.last().to_lowercase().contains("accept-language: en"));
     assert_eq!(it.desk.call("start", json!({})).await.unwrap()["connected"], true);
+}
+
+#[tokio::test]
+async fn the_page_of_a_department() {
+    let (it, fake) = connected().await;
+    let home = it.desk.call("home", json!({})).await.unwrap();
+    let page = &home["sections"][0]["page"];
+    // What this app cannot draw, and what has no button, is left out.
+    assert_eq!(page.as_array().unwrap().iter().map(|p| (p["look"].as_str().unwrap(), p["title"].clone())).collect::<Vec<_>>(), [
+        ("figure", json!("Entro 30 giorni")), ("findings", Value::Null), ("table", json!("Da pagare")), ("search", json!("Cerca"))]);
+    assert_eq!((&page[1]["events"], &page[1]["beside"], &page[2]["name"]), (&json!(["shared_iban"]), &json!(true), &json!("to_pay")));
+    assert_eq!(home["sections"][1]["page"], json!([]));
+
+    let all = it.desk.call("attention", json!({})).await.unwrap();
+    let some = it.desk.call("attention", json!({"events": ["shared_iban"]})).await.unwrap();
+    assert_eq!((all["lines"].as_array().unwrap().len(), &all["count"]), (2, &json!(1)));
+    assert_eq!((some["lines"].as_array().unwrap().len(), &some["count"], &some["lines"][0]["event"]), (1, &json!(0), &json!("shared_iban")));
+    // The number in the rail is that of all kinds.
+    assert_eq!(it.desk.open_findings(), Some(1));
+
+    // The list of a panel starts as the one that its heading opens.
+    let panel = it.desk.call("list", json!({"name": "to_pay", "panel": true})).await.unwrap();
+    assert_eq!(fake.body(), json!({"arguments": {"days": 30, "late": true}, "page": 1}));
+    assert_eq!(panel["table"]["rows"][0]["cells"], json!(["1,234.50"]));
+    assert_eq!(it.desk.call("ranking", json!({"name": "to_pay"})).await.unwrap()["about"], "net");
 }
 
 #[tokio::test]

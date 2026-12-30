@@ -163,6 +163,11 @@ impl Seen {
 const FEW: usize = 2;
 
 impl Found {
+    /// Leaves out the other kinds. What is notified of, and counted, was all of them.
+    pub fn only(&mut self, events: &[&str]) {
+        self.checks.retain(|check| events.contains(&check.event.as_str()));
+    }
+
     /// For the start page: a line for each, and the rest is on the page of its own.
     pub fn brief(&self, language: &Language) -> Value {
         let mut lines = Vec::new();

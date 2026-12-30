@@ -377,6 +377,38 @@ def test_what_the_start_page_shows(folder, home, path, message):
     assert error.startswith(f"desk.yaml: home.{path}: ") and message in error
 
 
+@pytest.mark.parametrize(("part", "path", "message"), [
+    ({"show": "by_month"}, None, None),
+    ({"show": "by_month", "as": "figure", "title": {"it": "Spesa"}, "beside": True}, None, None),
+    ({"show": "by_month", "as": "ranking"}, ".as", "does not rank companies"),
+    ({"show": "top_suppliers", "as": "ranking"}, None, None),
+    ({"show": "top_suppliers", "as": "figure"}, ".as", "has no `totals`"),
+    ({"show": "top_suppliers", "as": "chart"}, ".as", "has no months to draw"),
+    ({"show": "top_suppliers", "as": "bars"}, ".as", "figure"),
+    ({"show": "months", "as": "chart"}, None, None),
+    ({"show": "spend"}, ".show", "asks for company_id first"),
+    ({"show": "by_mont"}, ".show", 'button in the sections "by_mont"; did you mean'),
+    ({"show": "by_month", "title": {"en": "Spend"}}, ".title", "missing in: it"),
+    ("search", "", "search_documents"),
+    ("findings", "", "invoice_checks, company_checks, knowledge_review"),
+    ("graph", "", "findings"),
+])
+def test_what_the_page_of_a_department_shows(folder, part, path, message):
+    folder.set(TOOL, "totals", ["net"])
+    folder.set("desk.yaml", "sections", 0, "actions", [
+        "by_month",
+        {"tool": "top_suppliers", "title": {"it": "Primi"}, "args": {"months_back": 12}},
+        {"tool": "spend_by_whole_month", "name": "months", "title": {"it": "Mesi"}},
+        {"tool": "supplier_spend", "name": "spend", "title": {"it": "Voce"},
+         "args": {"months_back": 12}}])
+    folder.set("desk.yaml", "sections", 0, "page", [part])
+    errors = folder.errors()
+    assert len(errors) == (1 if message else 0), errors
+    if message:
+        assert errors[0].startswith(f"desk.yaml: sections[0].page[0]{path}: ")
+        assert message in errors[0]
+
+
 @pytest.mark.parametrize(("entry", "path", "message"), [
     ({"side": "both"}, "side", "supplier"),
     ({"as": "bars"}, "as", "figure"),

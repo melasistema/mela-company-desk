@@ -19,7 +19,7 @@ from .connectors import (
     SqlConnector,
     TransformStep,
 )
-from .desk import Entry
+from .desk import Action, Entry, Panel
 from .errors import Problem, suggestion
 from .loader import Config
 from .metrics import Metric
@@ -556,6 +556,7 @@ def _desk(config: Config, tools: set[str]) -> Iterator[Problem]:
         for arg, message in wrong_args(action, tool):
             yield Problem("desk.yaml", f"{path}.args" + (f".{arg}" if arg else ""), message)
     yield from _home(config, metrics)
+    yield from _pages(config, built_in)
     asked = {tool.name for tool in BUILT_IN_TOOLS if not tool.only_a_button}
     asked |= {name for name, own in config.tools.items() if own.for_ != "desk"}
     for i, example in enumerate(config.desk.examples):
@@ -624,6 +625,66 @@ def _home(config: Config, metrics: Collection[str] | None) -> Iterator[Problem]:
     if home.lead_list and home.lead_list not in buttons:
         yield Problem("desk.yaml", "home.lead_list",
                       _unknown("button in the sections", home.lead_list, set(buttons)))
+
+
+def _pages(config: Config, built_in: Mapping[str, Tool[Any]]) -> Iterator[Problem]:
+    """The panels of the departments: each names a button, which nobody has to fill in first."""
+    assert config.desk
+    buttons = {action.id: action for _, place, action in config.desk.actions()
+               if place is not None}
+    for i, section in enumerate(config.desk.sections):
+        own = {b if isinstance(b, str) else b.tool for b in section.actions}
+        for j, part in enumerate(section.page):
+            path = f"sections[{i}].page[{j}]"
+            if part == "search":
+                if "search_documents" not in buttons:
+                    yield Problem("desk.yaml", path, "needs the button search_documents in one of "
+                                                     "the sections")
+            elif part == "findings":
+                if not own.intersection(CHECKS.values()):
+                    yield Problem("desk.yaml", path, "has nothing to show: none of the actions of "
+                                                     "this department is one of these: "
+                                                     f"{', '.join(CHECKS.values())}")
+            elif isinstance(part, Panel):
+                if part.title:
+                    yield from _titles(config, "desk.yaml", f"{path}.title", part.title)
+                if part.show not in buttons:
+                    yield Problem("desk.yaml", f"{path}.show",
+                                  _unknown("button in the sections", part.show, set(buttons)))
+                elif tool := _tool_of(config, buttons[part.show], built_in):
+                    yield from _panel(path, part, buttons[part.show], tool)
+
+
+def _tool_of(config: Config, action: Action, built_in: Mapping[str, Tool[Any]]) -> Tool[Any] | None:
+    """None: it is unknown or cannot be read, which was said."""
+    from ..tools import declared
+
+    if own := config.tools.get(action.tool):
+        return declared.tool(own) if _readable(own.sql) else None
+    return built_in.get(action.tool)
+
+
+def _panel(path: str, part: Panel, action: Action, tool: Tool[Any]) -> Iterator[Problem]:
+    from ..tools.desk import asked_first
+    from ..tools.sql_check import returned
+
+    sums = tool.declared.totals if tool.declared else []
+    if part.as_ == "figure" and not sums:
+        yield Problem("desk.yaml", f"{path}.as", f'the tool "{action.tool}" has no `totals`, so '
+                                                 "there is no figure to show")
+    elif part.as_ == "chart" and tool.table != "months":
+        yield Problem("desk.yaml", f"{path}.as",
+                      f'"{action.tool}" has no months to draw; a chart is for spend_by_whole_month '
+                      "or revenue_by_whole_month")
+    elif part.as_ == "ranking" and not (
+            sums and "company" in (returned(tool.declared.sql) or ["company"]) if tool.declared
+            else tool.table == "companies"):
+        yield Problem("desk.yaml", f"{path}.as",
+                      f'"{action.tool}" does not rank companies; a ranking is for top_suppliers, '
+                      "top_customers, or a tool with `totals` that returns `company`")
+    for name in asked_first(action, tool):
+        yield Problem("desk.yaml", f"{path}.show",
+                      f'"{part.show}" asks for {name} first; put it in the `args` of the button')
 
 
 def _readable(sql: str) -> bool:

@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Each department has a page of its own in the desktop app, with its figures,
+  its lists, the months as bars, its largest suppliers or customers and what
+  there is to check, next to its actions. The page of the documents starts with
+  a large search. A company chooses what is on them under `page` in `desk.yaml`:
+  every panel is a button that exists, so its figure always equals the list that
+  it opens, and nobody sees a panel of a list that is not for them. Without
+  `page` a department shows its actions alone.
+- The ready-made settings have a list of the revenue by month.
+
+### Changed
+
+- The button "Spend by month" shows whole calendar months, as the chart does, and
+  no longer has a field for how many. The assistant answers as before.
+- A figure from a list with one row for each company says how many companies
+  there are, and not how many rows.
+
+### Fixed
+
+- A figure that failed and was asked for again kept a second frame around it.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added
