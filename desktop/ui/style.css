@@ -90,6 +90,7 @@
   --code: 400 11px/16px ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --gutter: 24px;
   --gap: 16px;
+  --wide: min(920px, calc((100% - var(--gap)) * 2 / 3));   /* an answer, beside what is behind it */
   --control: 40px;
   --action: 32px;
   --round: 8px;
@@ -323,6 +324,7 @@ button.key:hover { border-color: var(--line-control); }
 .tile:hover .pin, .pin:focus-visible, .pin[aria-pressed=true] { opacity: 1; }
 .pin[aria-pressed=true] { color: var(--text-accent); }
 .only-phone { display: none; }
+.whole { white-space: nowrap; }
 
 /* A list. */
 .filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
@@ -393,6 +395,26 @@ td .link { overflow-wrap: break-word; }
 td.at-amount { font-weight: 600; }
 td.at-currency, td.at-late, td.at-rest { color: var(--text-soft); }
 td.at-late .badge { margin: -2px -8px -2px 0; }
+
+/* The same list where there is no room for its columns: each row has two lines and opens. */
+.cards { background: var(--bg-panel); border: 1px solid var(--line-soft); border-radius: 14px; overflow: hidden; }
+.cards li + li { border-top: 1px solid var(--line-soft); }
+.cards li:has([aria-expanded=true]) { background: var(--bg-hover); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%;
+       min-height: 48px; padding: 12px 16px; border: 0; background: none; text-align: left; }
+.row:focus-visible { outline-offset: -2px; border-radius: 14px; }
+.row .name { overflow-wrap: anywhere; }
+.row .value { font: var(--body); font-weight: 600; }
+.row > .soft { font: var(--small); overflow-wrap: anywhere; }
+.row .line { grid-column: 1; }
+.row .short { display: inline-block; white-space: normal; }
+.row > :is(.value, .badge, .late) { justify-self: end; }
+.more { padding: 0 16px 4px; }
+.more dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
+.more dt { color: var(--text-soft); }
+.more dd { text-align: right; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.more .link { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; }
+
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 16px; }
 .pages .soft { margin-right: 4px; }
 
@@ -509,12 +531,13 @@ button.way:hover b { text-decoration: underline; }
 .examples button > .icon:first-child { color: var(--text-accent); }
 body[data-screen=assistant] #main { display: flex; flex-direction: column; padding-bottom: 0; }
 #talk { flex: 1; }
-#talk, .ask { width: 100%; max-width: 920px; }
+#talk, .ask { width: 100%; }
+.ask, .turn { max-width: 920px; }
 #talk > p { max-width: 720px; font: var(--reading); }
 #talk > p + p { margin-top: 12px; }
 .item { margin-bottom: 32px; scroll-margin-top: 80px; }
-.item > * + * { margin-top: 16px; }
-.item > h2 {
+.turn > * + * { margin-top: 16px; }
+.turn > h2 {
   width: fit-content; max-width: 85%; margin-left: auto; padding: 12px 16px; border-radius: 14px; font: var(--reading); font-weight: 600;
   background: var(--bg-selected); white-space: pre-wrap; user-select: text; -webkit-user-select: text;
 }
@@ -530,16 +553,40 @@ body[data-screen=assistant] #main { display: flex; flex-direction: column; paddi
 .answer blockquote { margin-left: 0; margin-right: 0; padding: 12px 16px; border-radius: 8px; background: var(--bg-hover); }
 .answer pre { white-space: pre-wrap; }
 .answer code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: .9em; }
-.answer .scroll { font: var(--body); }
+.answer .scroll { font: var(--body); overflow-wrap: break-word; }
 .fine { display: flex; align-items: center; gap: 8px; color: var(--good-text); font-weight: 600; }
-.behind h3 { margin-bottom: 8px; font: var(--head); }
+.behind { min-width: 0; max-width: 920px; margin-top: 24px; }
+.behind h3 { margin-bottom: 12px; font: var(--head); }
+.behind > * + .panel, .behind > * + details { margin-top: 12px; }
 .behind details { padding: 0 16px; background: var(--bg-panel); border: 1px solid var(--line-soft); border-radius: 14px; }
-.behind details + details { margin-top: 12px; }
-.behind summary { padding: 12px 0; cursor: pointer; color: var(--text-accent); font-weight: 600; }
-.behind summary .soft { font-weight: 400; }
-.behind details .scroll { margin: 0 -16px; border-width: 1px 0 0; border-radius: 0 0 13px 13px; }
+.behind summary { display: flex; align-items: flex-start; gap: 12px; padding: 14px 0; cursor: pointer; list-style: none; border-radius: 4px; }
+.behind summary::-webkit-details-marker { display: none; }
+.behind .way { align-items: flex-start; gap: 12px; }
+.behind .way .grow, .behind summary .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.behind .way .grow > *, .behind summary .grow > * { display: block; }
+.behind p.way b, .behind summary b { color: var(--text-accent); }
+.behind summary:hover b { text-decoration: underline; }
+.behind .way .soft, .behind summary .soft { font: var(--small); }
+.behind .way > .icon, .behind summary > .icon { margin-top: 2px; color: var(--text-accent); }
+.behind .way > .icon:last-child:not(:first-child), .behind summary > .icon:last-child { color: var(--text-soft); }
+.behind [open] > summary > .icon:last-child { transform: rotate(90deg); }
+.behind .to { align-items: center; min-height: 40px; }
+.behind .to > .icon { margin-top: 0; }
+.behind dl { margin: 12px 0 0; }
+.behind .panel dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
+.behind .panel dt { color: var(--text-soft); }
+.behind .panel dd { text-align: right; font-weight: 600; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.behind .panel dd small { line-height: 1; font-weight: 400; color: var(--text-soft); }
+.behind .panel > .note { margin: 12px 0 0; }
+.behind details .scroll, .behind details .cards { margin: 0 -16px; border-width: 1px 0 0; border-radius: 0 0 13px 13px; }
 .behind .items { padding-bottom: 16px; }
-.behind .items .text { margin-top: 8px; padding: 12px; border-radius: 8px; white-space: pre-wrap; background: var(--bg-hover); }
+.quoted { margin-top: 12px; }
+.quoted .link { margin-top: 8px; }
+.items .quoted { margin-top: 8px; }
+.quote { padding: 12px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-hover);
+         user-select: text; -webkit-user-select: text; }
+.quote p { outline: none; }
+.quote .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
 .by { font: var(--small); }
 .ask { position: sticky; bottom: var(--foot); z-index: 1; padding: 12px 0 16px; background: var(--bg-ground); }
 .ask .box { display: flex; align-items: center; gap: 8px; padding: 7px; background: var(--bg-panel);
@@ -601,6 +648,12 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
 }
 @media (min-width: 1024px) {
   #bar .main .brief { display: none; }
+  /* The question field is as wide as the answers, and the rest is for what is behind them. */
+  .item { display: grid; grid-template-columns: minmax(0, var(--wide)) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+  .ask { width: var(--wide); }
+  .behind { margin-top: 0; }
+  .behind .cards { display: block; }
+  .behind .cards + .scroll { display: none; }
   .today:has(.lead):has(.attention) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .today .figures { grid-column: 1 / -1; }
   .sum:has(.ages) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
@@ -669,30 +722,14 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   .sorting:empty { display: none; }
   .sorting label { flex: 1; display: flex; align-items: center; gap: 12px; color: var(--text-soft); font-weight: 600; }
   .sorting select { flex: 1; min-width: 0; color: var(--text-main); font-weight: 400; }
+  .cards { display: block; }
   .cards + .scroll { display: none; }
-  .cards { display: block; background: var(--bg-panel); border: 1px solid var(--line-soft); border-radius: 14px; overflow: hidden; }
-  .cards li + li { border-top: 1px solid var(--line-soft); }
-  .cards li:has([aria-expanded=true]) { background: var(--bg-hover); }
   /* Twelve names do not fit: the last month is always one of those shown. */
   .months:has(:nth-child(9)) > :nth-last-child(even) { visibility: hidden; }
   .facts > div { grid-template-columns: 88px minmax(0, 1fr); }
   .company .top:has(> .small) { flex-wrap: wrap; }
   .company .top:has(> .small) h2 { flex-basis: 100%; }
   .company .top > .small { flex: 1; }
-  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%;
-         min-height: 48px; padding: 12px 16px; border: 0; background: none; text-align: left; }
-  .row:focus-visible { outline-offset: -2px; border-radius: 14px; }
-  .row .name { overflow-wrap: anywhere; }
-  .row .value { font: var(--body); font-weight: 600; }
-  .row > .soft { font: var(--small); overflow-wrap: anywhere; }
-  .row .line { grid-column: 1; }
-  .row .short { display: inline-block; white-space: normal; }
-  .row > :is(.value, .badge, .late) { justify-self: end; }
-  .more { padding: 0 16px 4px; }
-  .more dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
-  .more dt { color: var(--text-soft); }
-  .more dd { text-align: right; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-  .more .link { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; }
   .about .cards { margin: 0 -16px -16px; border-width: 1px 0 0; border-radius: 0 0 13px 13px; }
   .has-pinned .departments { display: none; }
   .pin { width: 44px; opacity: 1; }
@@ -720,7 +757,7 @@ body[data-screen=connect] .settings { width: 100%; margin: 8vh auto 0; }
   /* What is the same is in the words under it. */
   .compare .said { display: none; }
   .all { min-height: 48px; }
-  .item > h2 { max-width: 92%; }
+  .turn > h2 { max-width: 92%; }
   .ask { bottom: var(--tabs); }
   #foot { position: static; padding: 8px var(--gutter) 16px; background: none; }
   /* Old data has to be known on every screen, before anybody scrolls. */

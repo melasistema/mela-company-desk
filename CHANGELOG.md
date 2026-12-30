@@ -44,6 +44,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one after the other, and never one sum of the two. In `desk.yaml` an entry of
   `company_page` says with `side` whom it is for, and with `as` whether it is a
   `figure`, a `table` or a `chart`; without them it is a table, as before.
+- What is behind an answer of the assistant stands beside it, or under it in a
+  narrow window. A result with a single row is a short list of facts that opens
+  the page of the company. A document that the answer names is quoted there and
+  opens at that page; what else was read is folded away.
 - `mela-company-desk briefing` says what it is doing while a model writes, which
   can take minutes, and that nothing was stored if it is stopped.
 - `POST /desk/{button}` takes `summary: true`, for the totals of a list without

@@ -196,6 +196,7 @@ texts:
   app.new_talk: "Nuova conversazione"
   app.fitting: "Questo elenco può rispondere subito:"
   app.behind: "Da dove viene la risposta"
+  app.whole_passage: "Mostra tutto il passaggio"
   app.answered_by: "{model}, {seconds} s"
   app.waited: "{seconds} s"
   app.to_check: "Da controllare"

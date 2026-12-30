@@ -47,12 +47,13 @@ both sides, one after the other.
 
 **An assistant for the rest.** For a question that no list answers, people ask in their own
 words. One answer can join what was spent with a supplier, from the invoices, and what the
-contract with them says. It shows what it is looking up, then the text, the result of the check,
-the lists the figures come from and the pages of the documents. If a list already has the
+contract with them says. It shows what it is looking up, then the text and the result of the
+check. Beside the text stand the figures it comes from and the words of the documents, each a click
+away from the company or the page. If a list already has the
 answer, it is offered first. It suggests questions to start from, which a company writes
 itself, and a company can leave the assistant out.
 
-![The assistant: what was spent with a supplier, next to the price in the contract, with the document and the list behind it](docs/assistant.png)
+![The assistant: what was spent with a supplier, next to the price in the contract, with the figures and the passage behind it beside the text](docs/assistant.png)
 
 **One window instead of three logins.** A desktop app for macOS, Windows and Linux
 shows the figures, the lists and the companies. One search field finds a company, a list or

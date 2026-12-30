@@ -191,6 +191,7 @@ texts:
   app.new_talk: "New conversation"
   app.fitting: "This list may answer it at once:"
   app.behind: "Behind this answer"
+  app.whole_passage: "Show the whole passage"
   app.answered_by: "{model}, {seconds} s"
   app.waited: "{seconds} s"
   app.to_check: "To check"

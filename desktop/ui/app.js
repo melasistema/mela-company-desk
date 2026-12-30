@@ -790,7 +790,7 @@ function card(table, row) {
     sum ? el("span", { class: "value" }, amount(sum.cell, currency?.cell ?? "")) : null,
     // A date alone does not say which it is.
     line.length || late ? el("span", { class: "soft line" }, line.flatMap((one, i) => [i ? " · " : "",
-      el("span", { class: "short" }, /^\d{4}-\d\d-\d\d$/.test(one.cell) ? `${one.title} ${one.cell}` : one.cell)])) : null,
+      el("span", { class: "short" }, /^\d{4}-\d\d-\d\d$/.test(one.cell) ? [`${one.title} `, el("span", { class: "whole" }, one.cell)] : one.cell)])) : null,
     late ? el("span", { class: row.late ? "late" : "soft late" }, drawLate(row, late.cell)) : null];
   const ways = [row.company === null ? null : [t("app.open_company"), "company", { id: row.company }],
     row.document === null ? null : [t("app.open_document"), "document", { id: row.document, page: row.document_page }],
@@ -1240,17 +1240,21 @@ const drawExamples = () => el("section", { class: "panel examples" }, el("h2", {
   } }, icon(one.icon ?? "chat"), el("span", { class: "grow" }, one.question), icon("right"))))));
 
 function drawItem(item) {
-  item.node = el("article", { class: "item" }, el("h2", {}, item.text));
+  // What is behind the answer stands beside it, or under it where the window is narrow.
+  const said = el("div", { class: "turn" }, el("h2", {}, item.text));
+  item.node = el("article", { class: "item" }, said);
   if (item.failure) {
     // The same words again, unless another question is at work.
-    item.node.append(failed(item.failure, talk.working ? null : () => {
+    said.append(failed(item.failure, talk.working ? null : () => {
       talk.draft = item.text;
       talk.items = talk.items.filter((one) => one !== item);
       question();
     }));
-  } else if (item.stopped) item.node.append(el("p", { class: "soft" }, t("app.stopped")));
-  else if (item.answer) item.node.append(...drawAnswer(item.answer));
-  else item.node.append(drawSteps(item));
+  } else if (item.stopped) said.append(el("p", { class: "soft" }, t("app.stopped")));
+  else if (item.answer) {
+    said.append(...drawAnswer(item.answer));
+    if (item.answer.used.length) item.node.append(drawBehind(item.answer.used));
+  } else said.append(drawSteps(item));
   return item.node;
 }
 
@@ -1270,23 +1274,72 @@ function drawAnswer(answer) {
       : el("p", { class: "fine" }, icon("check"), answer.check.text),
     answer.sources.length ? el("p", {}, `${t("ask.documents")} `, answer.sources.flatMap((one, i) => [
       i ? "; " : "", named(one), one.place ? `, ${one.place}` : ""])) : null,
-    answer.used.length ? el("section", { class: "behind" }, el("h3", {}, t("app.behind")),
-      answer.used.map((one) => el("details", { open: one.table?.rows.length <= FEW },
-        el("summary", {}, one.title, one.about ? el("span", { class: "soft" }, ` ${one.about}`) : null),
-        one.table ? drawRows(one.table, { most: one.table.rows.length })
-          : el("div", { class: "items" }, one.passages.map(drawPassage))))) : null,
     el("p", { class: "soft by" }, answer.by)].filter(Boolean);
+}
+
+const drawBehind = (used) => el("section", { class: "behind" }, el("h3", {}, t("app.behind")), used.map((one) =>
+  one.quotes ? drawSource(one) : one.facts ? drawResult(one) : drawFound(one)));
+
+const toCompany = (one) => one.company == null ? null : () => open("company", { id: one.company });
+
+/** What it is and what it is about, and the way there if there is one. */
+function drawName(look, name, about, to) {
+  const inside = [icon(look), el("span", { class: "grow" }, el("b", {}, name),
+    about.filter(Boolean).map((text) => el("span", { class: "soft" }, text)))];
+  return to ? el("button", { class: "way", onclick: to }, inside, icon("right", 14)) : el("p", { class: "way" }, inside);
+}
+
+/** A result of one row. */
+const drawResult = (one) => el("div", { class: "panel" },
+  drawName("invoice", one.title, one.about, toCompany(one)
+    ?? (one.document === null ? null : () => open("document", { id: one.document, page: one.document_page ?? undefined }))),
+  one.notes.map((text) => note(text)),
+  el("dl", {}, one.facts.map(([name, value, currency]) => el("div", {}, el("dt", {}, name),
+    el("dd", {}, currency ? amount(value, currency) : value)))));
+
+/** A document that the answer names, with what it says. */
+const drawSource = (one) => el("div", { class: "panel" },
+  drawName("file", one.title, [[one.folder, one.place].filter(Boolean).join(", ")],
+    one.id ? () => open("document", { id: one.id, page: one.page ?? undefined }) : null),
+  one.quotes.map(drawQuote));
+
+/** A list, or what else was read. */
+const drawFound = (one) => el("details", { open: one.table?.rows.length <= FEW },
+  el("summary", {}, icon(one.table ? "invoice" : "file"), el("span", { class: "grow" }, el("b", {}, one.title),
+    (one.about ?? []).map((text) => el("span", { class: "soft" }, text))), icon("right", 14)),
+  one.table ? drawRows(one.table, { most: one.table.rows.length })
+    : el("div", { class: "items" }, one.passages.map(drawPassage)),
+  toCompany(one) ? el("button", { class: "way to", onclick: toCompany(one) }, el("b", {}, t("app.open_company")),
+    icon("right", 14)) : null);
+
+/** The start of a passage, and the rest of it with a push. Whether there is a rest depends on the width. */
+const lengths = new ResizeObserver((seen) => seen.forEach(({ target }) => {
+  target.parentNode.nextElementSibling.hidden = target.scrollHeight <= target.clientHeight + 1;
+}));
+function drawQuote(text) {
+  const quote = el("p", { class: "cut" }, text);
+  const all = el("button", { class: "link", hidden: true, onclick: () => {
+    lengths.unobserve(quote);
+    quote.classList.remove("cut");
+    quote.tabIndex = -1;
+    quote.focus({ preventScroll: true });
+    all.remove();
+  } }, t("app.whole_passage"));
+  lengths.observe(quote);
+  return el("div", { class: "quoted" }, el("div", { class: "quote" }, quote), all);
 }
 
 const named = (one) => one.id ? documentLink(one.title, one.id, one.page ?? undefined) : one.title;
 
 const drawPassage = (one) => el("article", {}, icon("file"), el("div", { class: "grow" }, el("p", {}, named(one),
-  one.place ? el("span", { class: "soft" }, ` ${one.place}`) : null), el("p", { class: "text" }, one.text)));
+  one.place ? el("span", { class: "soft" }, ` ${one.place}`) : null), drawQuote(one.text)));
 
 /** What the assistant wrote. The app's core has made elements of a few kinds of it, or text. */
 function drawNode(node) {
   if (typeof node === "string") return node;
   const made = el(node.tag, { start: node.start }, node.children.map(drawNode));
+  // A figure or a date in a table stays on one line, and the table scrolls if it has to.
+  if (node.tag === "td" && made.textContent.length < 20) made.className = "whole";
   return node.tag === "table" ? el("div", { class: "scroll" }, made) : made;
 }
 
